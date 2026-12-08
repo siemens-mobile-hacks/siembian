@@ -1,0 +1,48 @@
+rem PMB8876 (S-Gold2) TextShell ROM for the EL71 (paths from the simba root): the kernel side, then the user side
+rem of kernel/eka/rombuild/base.iby and user.iby that a text shell needs.
+rem The values follow template_variant/rom/header.iby, with the moving memory model layout of its mmboot.h.
+
+romname=build/rom/pmb8876.img
+version=0.01
+memmodel moving 0x100000 0x1000
+debugport 0
+kerneltrace 0x80000000
+nowrapper
+multikernel
+
+bootbinary=build/bootstrap/bootstrap.bin
+romsize=0x01000000
+romlinearbase=0xF8000000
+romalign=0x10
+kerneldataaddress=0x64000000
+kernelheapmin=0x1000
+kernelheapmax=0x00FFF000
+dataaddress=0x400000
+defaultstackreserve=0x200000
+romchecksum=0x12345678
+
+primary[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_ekern.exe		\sys\bin\ekern.exe
+variant[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_kapmb8876.dll	\sys\bin\kapmb8876.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_dma_v2.dll		\sys\bin\dma.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_lcd.dll			\sys\bin\lcd.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/elocd.ldd				\sys\bin\elocd.ldd
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_medint.pdd		\sys\bin\medint.pdd
+extension[0x09880001]=	build/epoc32/release/armv5/urel/exstart.dll				\sys\bin\exstart.dll
+
+file=					build/epoc32/release/armv5/urel/euser.dll				\sys\bin\euser.dll
+file=					build/epoc32/release/armv5/urel/drtaeabi.dll			\sys\bin\drtaeabi.dll
+file=					build/epoc32/release/armv5/urel/scppnwdl.dll			\sys\bin\scppnwdl.dll
+file=					build/epoc32/release/armv5/urel/_pmb8876_hal.dll		\sys\bin\hal.dll
+file=					build/epoc32/release/armv5/urel/_pmb8876_ekdata.dll		\sys\bin\ekdata.dll
+file=					build/epoc32/release/armv5/urel/ektran.dll				\sys\bin\ektran.dll
+secondary=				build/epoc32/release/armv5/urel/efile.exe				\sys\bin\efile.exe		fixed heapmax=0x40000
+file=					build/epoc32/release/armv5/urel/efsrv.dll				\sys\bin\efsrv.dll
+file=					build/epoc32/release/armv5/urel/efat32.fsy				\sys\bin\elocal.fsy
+file=					build/epoc32/release/armv5/urel/e32strt.exe				\sys\bin\estart.exe		heapmax=0x10000
+file=					build/epoc32/release/armv5/urel/domainsrv.exe			\sys\bin\domainsrv.exe	heapmax=0x20000
+file=					build/epoc32/release/armv5/urel/domaincli.dll			\sys\bin\domaincli.dll
+file=					build/epoc32/release/armv5/urel/domainpolicy.dll		\sys\bin\domainpolicy.dll
+file=					build/epoc32/release/armv5/urel/econs.dll				\sys\bin\econs.dll
+file=					build/epoc32/release/armv5/urel/ewsrv.exe				\sys\bin\ewsrv.exe		fixed heapmax=0x40000
+file=					build/epoc32/release/armv5/urel/edisp.dll				\sys\bin\edisp.dll
+file=					build/epoc32/release/armv5/urel/eshell.exe				\sys\bin\eshell.exe		heapmax=0x20000

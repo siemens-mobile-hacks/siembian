@@ -1,0 +1,20 @@
+// PMB8876 (S-Gold2) keyboard data for the EL71, after template_variant/cakdtemplate.mmp. The template key map
+// translates the standard scan codes of e32keys.h, which a keypad driver reports, into key codes.
+
+#include <variant.mmh>
+
+target				VariantTarget(ekdata,dll)
+targettype			dll
+linkas				ekdata.dll
+
+sourcepath			../../symbian/oss.FCL.sf.os.kernelhwsrv/bsptemplate/asspandvariant/template_variant/specific
+source				keymap.cpp
+
+OS_LAYER_SYSTEMINCLUDE_SYMBIAN
+
+library				euser.lib
+deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/ekdata.def
+nostrictdef
+uid					0x1000008d 0x100039e0
+capability			all
+vendorid			0x70000001

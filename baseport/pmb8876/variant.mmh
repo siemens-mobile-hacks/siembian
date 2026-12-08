@@ -7,3 +7,4 @@ SYMBIAN_BASE_SYSTEMINCLUDE(memmodel/epoc/moving)
 SYMBIAN_BASE_SYSTEMINCLUDE(memmodel/epoc/moving/arm)
 
 #define VariantTarget(name,ext) _pmb8876_##name.ext
+#define VariantMediaDefIncludePath SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(pmb8876)

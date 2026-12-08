@@ -35,31 +35,49 @@ VARIANT_HRH = os.path.join(INCLUDE, "variant", "Symbian_OS.hrh")
 # arm.xml PLATMACROS with gcce.xml PLATMACROS.TOOLCHAIN; raptor_meta.py adds SBSV2
 PLATMACROS = ["SBSV2", "GCCE", "EPOC32", "MARM", "EABI", "GENERIC_MARM", "MARM_ARMV5"]
 
-# arm.xml CDEFS with ARMMACROS, gcce.xml appends __GCCE__
-CDEFS = ["__SUPPORT_CPP_EXCEPTIONS__", "_UNICODE", "__SYMBIAN32__", "__EPOC32__", "__MARM__", "__EABI__",
-	"__MARM_ARMV5__", "__GCCE__"]
+# gcce.xml COMPILER_INTERWORK_DEFINES, then arm.xml CDEFS with ARMMACROS, gcce.xml appends __GCCE__
+CDEFS = ["__MARM_INTERWORK__", "__SUPPORT_CPP_EXCEPTIONS__", "_UNICODE", "__SYMBIAN32__", "__EPOC32__", "__MARM__",
+	"__EABI__", "__MARM_ARMV5__", "__GCCE__"]
 
 # gcce.xml: CC.ARMV5, AAPCS_OPTION, CC_WARNINGS_CONTROL_OPTION, REL_OPTIMISATION, COMPILER_FPU_OPTION soft.
 # There is no -fvisibility: arm-none-symbianelf-gcc hid all symbols but the EXPORT_C ones yet kept class data
 # (vtables, typeinfo) visible, which arm-none-eabi-gcc cannot do; the frozen .def files decide the exports.
+# arm-none-symbianelf-gcc kept the Symbian ABI of RVCT (rvct.xml --enum_is_int, 2-byte wchar_t for TText);
+# arm-none-eabi-gcc defaults to the bare-metal AAPCS variant, so the two options restore it.
+# GCC 6 and later drop the stores to an object before a placement new that constructs it again, which
+# GCC 4.4 of the release kept and Symbian relies on (new(this) RBuf8(...) after setting iEPtrType).
 CC_FLAGS = ["-march=armv5t", "-mapcs", "-mthumb-interwork", "-Wall", "-Wno-unknown-pragmas", "-O2",
-	"-mfloat-abi=soft", "-pipe"]
+	"-mfloat-abi=soft", "-pipe", "-fshort-wchar", "-fno-short-enums", "-fno-lifetime-dse"]
 # The C++ dialect is the default one of the GCCE compiler of the release, GCC 4.4
 CPP_LANG = ["-x", "c++", "-std=gnu++98", "-Wno-ctor-dtor-privacy"]
 C_LANG = ["-x", "c"]
 
-# gcce.xml LINKER_DEFAULT_LIBS, from the GCC multilib of the compile options
-GCC_LIBS = [subprocess.run(["arm-none-eabi-gcc"] + CC_FLAGS + ["-marm", f"-print-file-name={library}"],
-	capture_output=True, text=True, check=True).stdout.strip() for library in ("libsupc++.a", "libgcc.a")]
+# gcce.xml LINKER_DEFAULT_LIBS, from the GCC multilib of the compile options, each preceded by the objects that
+# tools/build-gcc-runtime.sh builds for the Symbian ABI
+GCC_RUNTIME = os.path.join(BUILD, "gcc-runtime")
+GCC_LIBS = []
+for library in ("libsupc++", "libgcc"):
+	GCC_LIBS.append(os.path.join(GCC_RUNTIME, library + "_symbian.a"))
+	GCC_LIBS.append(subprocess.run(["arm-none-eabi-gcc"] + CC_FLAGS + ["-marm", f"-print-file-name={library}.a"],
+		capture_output=True, text=True, check=True).stdout.strip())
 
 # Kernel-side binaries also link the C functions libsupc++ needs, which RVCT took from its own libraries
 KERNEL_GCCE_RUNTIME = "ksrt_gcce.lib"
 
-# e32abiv2*.flm: per target type the post-link type, the entry point library, the static runtime, the defines
+# User-side binaries import operator new and delete (arm.xml DEFAULT_SYMBIAN_NEWLIB, standard.xml
+# HAS_DEDICATED_OP_NEWDEL_LIB) and the runtime DLLs of variants.xml RUNTIME_LIBS_LIST. dfpaeabi.dso is left out:
+# libgcc builds the soft-float functions hidden, so no GCCE dfpaeabi.dll can export them and every binary keeps
+# them static.
+USER_NEWLIB = "scppnwdl"
+USER_RUNTIME_LIBS = ["drtaeabi"]
+
+# e32abiv2*.flm: per target type the post-link type, the entry point library, the stub library
+# (LINKER_STUB_LIBRARY), the static runtime, the defines
 TARGET_TYPES = {
 	"exe": dict(postlink="EXE", firstlib="eexe.lib", runtime="usrt3_1.lib", defines=["__EXE__"]),
 	"exexp": dict(postlink="EXEXP", firstlib="eexe.lib", runtime="usrt3_1.lib", defines=["__EXE__"], exports=True),
-	"dll": dict(postlink="DLL", firstlib="edll.lib", runtime="usrt3_1.lib", defines=["__DLL__"], exports=True),
+	"dll": dict(postlink="DLL", firstlib="edll.lib", stub="edllstub.lib", runtime="usrt3_1.lib", defines=["__DLL__"],
+		exports=True),
 	"var": dict(postlink="VAR", firstlib="evar.lib", runtime="ksrt3_1.lib", kernel=True, exports=True,
 		defines=["__DLL__"], sysdef="_Z17VariantInitialisev,1;"),
 	"kext": dict(postlink="KEXT", firstlib="eext.lib", runtime="ksrt3_1.lib", kernel=True, exports=True,
@@ -67,9 +85,11 @@ TARGET_TYPES = {
 	"kdll": dict(postlink="DLL", firstlib="ekll.lib", runtime="ksrt3_1.lib", kernel=True, exports=True,
 		defines=["__DLL__"]),
 	"ldd": dict(postlink="LDD", firstlib="edev.lib", runtime="ksrt3_1.lib", kernel=True,
-		defines=["__DLL__"], sysdef="_Z19CreateLogicalDevicev,1;"),
+		defines=["__DLL__"], sysdef="_Z19CreateLogicalDevicev,1;", uid2=0x100000af, exports="deffile"),
 	"pdd": dict(postlink="PDD", firstlib="edev.lib", runtime="ksrt3_1.lib", kernel=True,
-		defines=["__DLL__"], sysdef="_Z20CreatePhysicalDevicev,1;"),
+		defines=["__DLL__"], sysdef="_Z20CreatePhysicalDevicev,1;", uid2=0x100039d0, exports="deffile"),
+	"fsy": dict(postlink="FSY", firstlib="edll.lib", stub="edllstub.lib", runtime="usrt3_1.lib", defines=["__DLL__"],
+		sysdef="CreateFileSystem,1;", uid2=0x100039df, exports="deffile"),
 	"implib": dict(),
 	"lib": dict(),
 	"klib": dict(kernel=True),
@@ -127,6 +147,18 @@ def preprocess(path, include_dirs):
 	return lines
 
 
+def find_case_insensitive(path):
+	"""The metadata was written for Windows: find a file whose name differs only in case."""
+	if os.path.exists(path):
+		return path
+	directory = find_case_insensitive(os.path.dirname(path))
+	name = os.path.basename(path).lower()
+	for entry in os.listdir(directory):
+		if entry.lower() == name:
+			return os.path.join(directory, entry)
+	sys.exit(f"missing {path}")
+
+
 def epoc_path(path):
 	"""Map an /epoc32/... path of the metadata into the build tree."""
 	return os.path.join(BUILD, path.replace("\\", "/").lstrip("/"))
@@ -168,7 +200,7 @@ def cmd_export(args):
 			if destination.endswith("/"):
 				destination = os.path.join(destination, os.path.basename(source))
 			os.makedirs(os.path.dirname(destination), exist_ok=True)
-			shutil.copy(source, destination)
+			shutil.copy(find_case_insensitive(source), destination)
 
 
 def run_genexec(options):
@@ -181,7 +213,20 @@ def run_genexec(options):
 		"-k", os.path.join(include, "kernel", "exec_kernel.h")])
 
 
-EXTENSIONS = {"base/genexec": run_genexec}
+def run_config(options):
+	"""kernel/eka/extension/config.mk: generate the HAL values and configuration of a variant."""
+	halcfg = os.path.join(options["HALPATH"], "hal", "halcfg.pl")
+	header = os.path.join(INCLUDE, "platform", "hal_data.h")
+	output = epoc_path("/epoc32/build/generatedcpp/hal")
+	os.makedirs(output, exist_ok=True)
+	prefix = options["PREFIX"]
+	run(["perl", halcfg, header, os.path.join(options["SOURCE"], "values.hda"),
+		os.path.join(output, prefix + "values.cpp")])
+	run(["perl", halcfg, "-x", header, os.path.join(options["SOURCE"], "config.hcf"),
+		os.path.join(output, prefix + "config.cpp")])
+
+
+EXTENSIONS = {"base/genexec": run_genexec, "base/config": run_config}
 
 
 def cmd_extension(args):
@@ -282,11 +327,12 @@ class Mmp:
 			elif keyword == "targettype":
 				self.targettype = values[0].lower()
 			elif keyword == "sourcepath":
-				sourcepath = resolve(values[0])
+				sourcepath = epoc_path(values[0]) if values[0].startswith(("/", "\\")) else resolve(values[0])
 			elif keyword == "source":
 				self.sources += [os.path.join(sourcepath, value) for value in values]
 			elif keyword == "userinclude":
-				self.userinclude += [resolve(value) for value in values]
+				self.userinclude += [epoc_path(value) if value.startswith(("/", "\\")) else resolve(value)
+					for value in values]
 			elif keyword == "systeminclude":
 				self.systeminclude += [epoc_path(value) if value.startswith(("/", "\\")) else resolve(value)
 					for value in values]
@@ -381,7 +427,8 @@ def build_mmp(mmp, keep_going):
 	os.makedirs(objdir, exist_ok=True)
 	objects = compile_all(mmp, kind, objdir, keep_going)
 
-	link_as = mmp.linkas or mmp.target
+	# e32abiv2implib.flm: an import library fronts a DLL (REQUESTEDTARGETEXT dll) unless LINKAS names one
+	link_as = mmp.linkas or (stem + ".dll" if mmp.targettype == "implib" else mmp.target)
 	link_as_stem, link_as_ext = os.path.splitext(link_as)
 	link_as_versioned = f"{link_as_stem}{{000a0000}}{link_as_ext}"
 	import_library = mmp.exportlibrary or stem
@@ -413,15 +460,26 @@ def build_mmp(mmp, keep_going):
 	firstlib = mmp.firstlib or kind["firstlib"]
 	entry = "_E32Startup" if kind["postlink"] in ("EXE", "EXEXP") else "_E32Dll"
 	# e32abiv2.flm linkandpostlink with gcce.xml options, run by the BPABI linker of the GCCE toolchain
-	command = [SYMBIAN_LD, "-shared", "--no-undefined", "-Ttext", "0x8000", "-Tdata", "0x400000",
+	# libgcc and libsupc++ come in the bare-metal AAPCS variant; no enum or wchar_t object crosses their
+	# interfaces, so their build attributes may differ from the Symbian ones
+	command = [SYMBIAN_LD, "-shared", "--no-undefined", "--no-enum-size-warning", "--no-wchar-size-warning",
+		"-Ttext", "0x8000", "-Tdata", "0x400000",
 		"--default-symver", "-soname", link_as_versioned, "--entry", entry, "-u", entry, os.path.join(RELEASE, firstlib),
 		"-o", elf, "-Map", elf + ".map"]
 	command += objects
+	if "stub" in kind:
+		command.append(os.path.join(RELEASE, kind["stub"]))
 	command += [os.path.join(RELEASE, library) for library in mmp.staticlibraries]
 	runtime = [os.path.join(RELEASE, kind["runtime"])]
 	if kind.get("kernel"):
 		runtime.append(os.path.join(RELEASE, KERNEL_GCCE_RUNTIME))
-	command += [os.path.join(LIBDIR, os.path.splitext(library)[0] + "{000a0000}.dso") for library in mmp.libraries]
+	imports = [os.path.splitext(library)[0] for library in mmp.libraries]
+	if not kind.get("kernel"):
+		# e32abiv2.flm: a runtime DLL does not link its own import library, nor the new and delete library
+		if stem not in USER_RUNTIME_LIBS and stem != USER_NEWLIB:
+			imports.append(USER_NEWLIB)
+		imports += [library for library in USER_RUNTIME_LIBS if library != stem]
+	command += [os.path.join(LIBDIR, library + "{000a0000}.dso") for library in imports]
 	command += ["--start-group"] + runtime + GCC_LIBS + ["--end-group"]
 	run(command)
 
@@ -432,7 +490,7 @@ def build_mmp(mmp, keep_going):
 	postlink = [ELF2E32, f"--sid=0x{int(mmp.secureid, 0) if mmp.secureid else uid3:08x}",
 		f"--version={mmp.version}", f"--capability={mmp.capability}", f"--linkas={link_as_versioned}", "--fpu=softvfp",
 		f"--targettype={kind['postlink']}", f"--output={os.path.join(RELEASE, mmp.target)}", f"--elfinput={elf}",
-		f"--uid1=0x{uid1:08x}", f"--uid2=0x{uids[0] if uids else 0:08x}", f"--uid3=0x{uid3:08x}",
+		f"--uid1=0x{uid1:08x}", f"--uid2=0x{kind.get('uid2', uids[0] if uids else 0):08x}", f"--uid3=0x{uid3:08x}",
 		"--compressionmethod=inflate", f"--libpath={LIBDIR}"]
 	if mmp.vendorid:
 		postlink.append(f"--vid=0x{int(mmp.vendorid, 0):08x}")
@@ -446,7 +504,9 @@ def build_mmp(mmp, keep_going):
 		postlink.append(f"--priority={mmp.epocprocesspriority}")
 	if "sysdef" in kind:
 		postlink.append(f"--sysdef={kind['sysdef']}")
-	if kind.get("exports"):
+	# e32abiv2ldd.flm and the other fixed export types: frozen exports only with an explicit DEFFILE
+	exports = kind.get("exports") == "deffile" and mmp.deffile or kind.get("exports") is True
+	if exports:
 		deffile = mmp.resolved_deffile()
 		if deffile:
 			postlink.append(f"--definput={deffile}")
@@ -455,7 +515,7 @@ def build_mmp(mmp, keep_going):
 		postlink += [f"--defoutput={os.path.join(objdir, stem + '.def')}",
 			f"--dso={os.path.join(dso_dir, import_library + '{000a0000}.dso')}"]
 	run(postlink)
-	if kind.get("exports") and not mmp.noexportlibrary:
+	if exports and not mmp.noexportlibrary:
 		dso = os.path.join(LIBDIR, import_library + "{000a0000}.dso")
 		shutil.copy(dso, os.path.join(LIBDIR, import_library + ".dso"))
 	print(f"built {os.path.join(RELEASE, mmp.target)}")

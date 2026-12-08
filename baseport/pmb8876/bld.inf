@@ -1,0 +1,22 @@
+// PMB8876 (S-Gold2) variant for the EL71, after template_variant/bld.inf. The bootstrap is built by
+// tools/build-bootstrap.sh, which follows kernel/eka/extension/bootstrap.mk.
+
+PRJ_PLATFORMS
+ARMV5
+
+PRJ_EXPORTS
+inc/variantmediadef.h		SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(pmb8876/variantmediadef.h)
+
+PRJ_EXTENSIONS
+start		extension		base/config
+option		HALPATH			$(EXTENSION_ROOT)/../../symbian/oss.FCL.sf.os.kernelhwsrv/halservices
+option		PREFIX			_pmb8876_
+option		SOURCE			$(EXTENSION_ROOT)/hal
+end
+
+PRJ_MMPFILES
+kapmb8876
+dma
+lcd
+hal/hal
+ekdata
