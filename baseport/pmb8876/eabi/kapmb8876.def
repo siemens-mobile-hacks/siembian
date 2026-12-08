@@ -7,3 +7,9 @@ EXPORTS
 	_ZN9Interrupt6EnableEi @ 6 NONAME
 	_ZN9Interrupt6UnbindEi @ 7 NONAME
 	_ZN9Interrupt7DisableEi @ 8 NONAME
+	_ZN12AsspRegister6Read64Em @ 9 NONAME
+	_ZN12AsspRegister7Modify8Emhh @ 10 NONAME
+	_ZN12AsspRegister7Write64Emy @ 11 NONAME
+	_ZN12AsspRegister8Modify16Emtt @ 12 NONAME
+	_ZN12AsspRegister8Modify32Emmm @ 13 NONAME
+	_ZN12AsspRegister8Modify64Emyy @ 14 NONAME

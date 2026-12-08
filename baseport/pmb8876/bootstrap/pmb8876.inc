@@ -8,11 +8,13 @@ KHwRamSize			EQU	0x01000000		; 16 MB on the EL71
 KHwBaseEbu			EQU	0xF0000000
 KHwBaseUsart0		EQU	0xF1000000
 KHwBaseVic			EQU	0xF2800000
+KHwBaseDmac			EQU	0xF3000000
 KHwBaseGpio			EQU	0xF4300000
 KHwBaseScu			EQU	0xF4400000
 KHwBaseTpu			EQU	0xF6400000
+KHwBaseDif			EQU	0xF7100000
 
-; GetHwBanks maps each module as one 4 KB page, in this order, from KPrimaryIOBase (inc/pmb8876.h has the same map)
+; GetHwBanks maps the modules in this order from KPrimaryIOBase, one 4 KB page each but DIF (inc/pmb8876.h has the same map)
 KHwLinSeparation	EQU	0x1000
 KHwLinBaseUsart0	EQU	KPrimaryIOBase + 0*KHwLinSeparation
 

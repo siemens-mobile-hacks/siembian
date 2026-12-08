@@ -8,12 +8,10 @@ targettype			var
 linkas				kapmb8876.dll
 
 systeminclude		inc
-SYMBIAN_BASE_SYSTEMINCLUDE(memmodel/epoc/moving)
-SYMBIAN_BASE_SYSTEMINCLUDE(memmodel/epoc/moving/arm)
 
 sourcepath			specific
-source				assp.cpp interrupts.cpp
-source				interrupts.cia
+source				assp.cpp interrupts.cpp register.cpp
+source				interrupts.cia register.cia
 
 deffile				./~/kapmb8876.def
 nostrictdef

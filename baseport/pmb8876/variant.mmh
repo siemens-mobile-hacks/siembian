@@ -3,5 +3,7 @@
 macro __CPU_ARM926J__
 
 #define MM_MOVING
+SYMBIAN_BASE_SYSTEMINCLUDE(memmodel/epoc/moving)
+SYMBIAN_BASE_SYSTEMINCLUDE(memmodel/epoc/moving/arm)
 
 #define VariantTarget(name,ext) _pmb8876_##name.ext

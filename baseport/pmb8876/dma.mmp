@@ -1,0 +1,23 @@
+// PMB8876 (S-Gold2) DMA extension: the version 2 DMA framework with the PL080 PSL, after template_assp/dma_v2.mmp.
+
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(dma_v2,dll)
+targettype			kext
+linkas				dma.dll
+noexportlibrary
+
+systeminclude		inc
+
+sourcepath			../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/drivers/dma
+source				dma2_pil.cpp dma2_shared.cpp
+sourcepath			specific
+source				dmapsl.cpp
+
+library				VariantTarget(kapmb8876,lib)
+deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/dma2.def
+epocallowdlldata
+capability			all
+vendorid			0x70000001
+macro				DMA_APIV2

@@ -1,0 +1,22 @@
+// PMB8876 (S-Gold2) LCD extension for the EL71, after template_variant/exlcdtemplate.mmp.
+
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(lcd,dll)
+targettype			kext
+romtarget			lcd.dll
+
+systeminclude		inc
+
+sourcepath			specific
+source				lcd.cpp
+
+library				dma2.lib
+noexportlibrary
+deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/empty.def
+epocallowdlldata
+uid					0x1000008d 0x100039e8
+capability			all
+vendorid			0x70000001
+macro				DMA_APIV2
