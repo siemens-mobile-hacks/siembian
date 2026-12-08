@@ -1,0 +1,20 @@
+[submodule "symbian/oss.FCL.sf.os.kernelhwsrv"]
+	path = symbian/oss.FCL.sf.os.kernelhwsrv
+	url = https://github.com/yet-another-org-with-forks/oss.FCL.sf.os.kernelhwsrv.git
+	branch = simba
+[submodule "symbian/oss.FCL.sftools.dev.build"]
+	path = symbian/oss.FCL.sftools.dev.build
+	url = https://github.com/yet-another-org-with-forks/oss.FCL.sftools.dev.build.git
+	branch = simba
+[submodule "symbian/oss.FCL.sf.os.deviceplatformrelease"]
+	path = symbian/oss.FCL.sf.os.deviceplatformrelease
+	url = https://github.com/yet-another-org-with-forks/oss.FCL.sf.os.deviceplatformrelease.git
+	branch = simba
+# boost-1.39.0 commits include/boost/thread/tss.hpp with CRLF under "* text=auto", so its worktree always looks modified
+[submodule "third_party/boost-thread"]
+	path = third_party/boost-thread
+	url = https://github.com/boostorg/thread.git
+	ignore = dirty
+[submodule "third_party/boost-regex"]
+	path = third_party/boost-regex
+	url = https://github.com/boostorg/regex.git
