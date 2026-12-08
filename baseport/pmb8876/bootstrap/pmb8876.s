@@ -115,7 +115,8 @@ GetRamBanks	ROUT
 		DCD		0, 0
 
 ;*******************************************************************************
-; Get the list of ROM banks: the NOR flash from its first byte; SetupRomBank sets the size.
+; Get the list of ROM banks: the whole NOR flash, which SetupRomBank trims to the ROM image (a bank of zero size
+; ends the list).
 ; Enter with r10 = super page, r12 = ROM header, r13 = stack.
 ; Leave with r0 = list of SRomBank entries ending with four zero words; nothing else modified.
 ;*******************************************************************************
@@ -123,7 +124,7 @@ GetRomBanks	ROUT
 		adr		r0, %FT1
 		mov		pc, lr
 1
-		ROM_BANK	KHwRomBaseAddr, 0, 0, ROM_WIDTH_16, ERomTypeXIPFlash, 0, 0
+		ROM_BANK	KHwRomBaseAddr, KHwRomSize, 0, ROM_WIDTH_16, ERomTypeXIPFlash, 0, 0
 		DCD		0, 0, 0, 0
 
 ;*******************************************************************************
@@ -136,6 +137,8 @@ GetHwBanks	ROUT
 		mov		pc, lr
 1
 		HW_MAPPING	KHwBaseUsart0,	1,	HW_MULT_4K
+		HW_MAPPING	KHwBaseVic,		1,	HW_MULT_4K
+		HW_MAPPING	KHwBaseTpu,		1,	HW_MULT_4K
 		DCD		0
 
 ;*******************************************************************************

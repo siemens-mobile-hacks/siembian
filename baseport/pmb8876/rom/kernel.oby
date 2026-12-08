@@ -1,0 +1,26 @@
+rem PMB8876 (S-Gold2) kernel ROM for the EL71: the bootstrap, the kernel, the variant and EXSTART, which starts
+rem the file server (paths from the simba root).
+rem The values follow template_variant/rom/header.iby, with the moving memory model layout of its mmboot.h.
+
+romname=build/rom/pmb8876.img
+version=0.01
+memmodel moving 0x100000 0x1000
+debugport 0
+kerneltrace 0x80000000
+nowrapper
+multikernel
+
+bootbinary=build/bootstrap/bootstrap.bin
+romsize=0x01000000
+romlinearbase=0xF8000000
+romalign=0x10
+kerneldataaddress=0x64000000
+kernelheapmin=0x1000
+kernelheapmax=0x00FFF000
+dataaddress=0x400000
+defaultstackreserve=0x200000
+romchecksum=0x12345678
+
+primary[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_ekern.exe		\sys\bin\ekern.exe
+variant[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_kapmb8876.dll	\sys\bin\kapmb8876.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/exstart.dll				\sys\bin\exstart.dll

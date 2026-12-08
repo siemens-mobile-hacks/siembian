@@ -1,0 +1,484 @@
+#!/usr/bin/env python3
+"""Build Symbian components for ARMV5 with GCCE as Raptor (sbsv2) does it.
+
+The steps follow sbsv2/raptor: the metadata is preprocessed like raptor_meta.py does it, the compiler and linker
+options come from lib/config/gcce.xml and arm.xml, the link and post-link recipes from lib/flm/e32abiv2*.flm and
+e32postlink.mk. Only the urel variant of ARMV5 is built.
+
+	mmpbuild.py prepare                      the product configuration (tools_utils_cedar) and the compiler
+	                                         runtime the GCCE build links with (compsupp/rt_3_1.zip)
+	mmpbuild.py export BLD.INF...            PRJ_EXPORTS
+	mmpbuild.py extension BLD.INF...         PRJ_EXTENSIONS (the base/genexec template)
+	mmpbuild.py build [-I DIR]... MMP...     compile, link and post-link
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+BUILD = os.path.join(ROOT, "build")
+EPOC32 = os.path.join(BUILD, "epoc32")
+INCLUDE = os.path.join(EPOC32, "include")
+RELEASE = os.path.join(EPOC32, "release", "armv5", "urel")
+LIBDIR = os.path.join(EPOC32, "release", "armv5", "lib")
+OBJ = os.path.join(BUILD, "obj")
+ELF2E32 = os.path.join(BUILD, "hosttools", "elf2e32")
+SYMBIAN_LD = os.path.join(BUILD, "binutils-install", "bin", "arm-none-symbianelf-ld")
+CEDARUTILS = os.path.join(ROOT, "symbian", "oss.FCL.sf.os.deviceplatformrelease", "symbianosbld", "cedarutils")
+KERNELHWSRV = os.path.join(ROOT, "symbian", "oss.FCL.sf.os.kernelhwsrv")
+VARIANT_HRH = os.path.join(INCLUDE, "variant", "Symbian_OS.hrh")
+
+# arm.xml PLATMACROS with gcce.xml PLATMACROS.TOOLCHAIN; raptor_meta.py adds SBSV2
+PLATMACROS = ["SBSV2", "GCCE", "EPOC32", "MARM", "EABI", "GENERIC_MARM", "MARM_ARMV5"]
+
+# arm.xml CDEFS with ARMMACROS, gcce.xml appends __GCCE__
+CDEFS = ["__SUPPORT_CPP_EXCEPTIONS__", "_UNICODE", "__SYMBIAN32__", "__EPOC32__", "__MARM__", "__EABI__",
+	"__MARM_ARMV5__", "__GCCE__"]
+
+# gcce.xml: CC.ARMV5, AAPCS_OPTION, CC_WARNINGS_CONTROL_OPTION, REL_OPTIMISATION, COMPILER_FPU_OPTION soft.
+# There is no -fvisibility: arm-none-symbianelf-gcc hid all symbols but the EXPORT_C ones yet kept class data
+# (vtables, typeinfo) visible, which arm-none-eabi-gcc cannot do; the frozen .def files decide the exports.
+CC_FLAGS = ["-march=armv5t", "-mapcs", "-mthumb-interwork", "-Wall", "-Wno-unknown-pragmas", "-O2",
+	"-mfloat-abi=soft", "-pipe"]
+# The C++ dialect is the default one of the GCCE compiler of the release, GCC 4.4
+CPP_LANG = ["-x", "c++", "-std=gnu++98", "-Wno-ctor-dtor-privacy"]
+C_LANG = ["-x", "c"]
+
+# gcce.xml LINKER_DEFAULT_LIBS, from the GCC multilib of the compile options
+GCC_LIBS = [subprocess.run(["arm-none-eabi-gcc"] + CC_FLAGS + ["-marm", f"-print-file-name={library}"],
+	capture_output=True, text=True, check=True).stdout.strip() for library in ("libsupc++.a", "libgcc.a")]
+
+# Kernel-side binaries also link the C functions libsupc++ needs, which RVCT took from its own libraries
+KERNEL_GCCE_RUNTIME = "ksrt_gcce.lib"
+
+# e32abiv2*.flm: per target type the post-link type, the entry point library, the static runtime, the defines
+TARGET_TYPES = {
+	"exe": dict(postlink="EXE", firstlib="eexe.lib", runtime="usrt3_1.lib", defines=["__EXE__"]),
+	"exexp": dict(postlink="EXEXP", firstlib="eexe.lib", runtime="usrt3_1.lib", defines=["__EXE__"], exports=True),
+	"dll": dict(postlink="DLL", firstlib="edll.lib", runtime="usrt3_1.lib", defines=["__DLL__"], exports=True),
+	"var": dict(postlink="VAR", firstlib="evar.lib", runtime="ksrt3_1.lib", kernel=True, exports=True,
+		defines=["__DLL__"], sysdef="_Z17VariantInitialisev,1;"),
+	"kext": dict(postlink="KEXT", firstlib="eext.lib", runtime="ksrt3_1.lib", kernel=True, exports=True,
+		defines=["__DLL__"]),
+	"kdll": dict(postlink="DLL", firstlib="ekll.lib", runtime="ksrt3_1.lib", kernel=True, exports=True,
+		defines=["__DLL__"]),
+	"ldd": dict(postlink="LDD", firstlib="edev.lib", runtime="ksrt3_1.lib", kernel=True,
+		defines=["__DLL__"], sysdef="_Z19CreateLogicalDevicev,1;"),
+	"pdd": dict(postlink="PDD", firstlib="edev.lib", runtime="ksrt3_1.lib", kernel=True,
+		defines=["__DLL__"], sysdef="_Z20CreatePhysicalDevicev,1;"),
+	"implib": dict(),
+	"lib": dict(),
+	"klib": dict(kernel=True),
+}
+
+# e32abiv2var.flm and friends add these to SYSTEMINCLUDE for kernel-side binaries
+KERNEL_SYSTEMINCLUDE = ["nkern", "kernel/arm", "memmodel/epoc", "kernel", "nkern/arm"]
+
+
+def run(command, **kwargs):
+	result = subprocess.run(command, **kwargs)
+	if result.returncode != 0:
+		sys.exit(f"failed: {' '.join(command)}")
+
+
+def compile_all(mmp, kind, objdir, keep_going):
+	"""Compile every source of the .mmp; with keep_going report every failing source before stopping."""
+	objects = []
+	failed = []
+	for source in mmp.sources:
+		try:
+			objects.append(compile_source(mmp, kind, source, objdir))
+		except SystemExit:
+			if not keep_going:
+				raise
+			failed.append(source)
+	if failed:
+		sys.exit("failed sources:\n" + "\n".join(failed))
+	return objects
+
+
+def preprocess(path, include_dirs):
+	"""Preprocess a bld.inf or .mmp file as raptor_meta.py does; return (file, line) tuples."""
+	command = ["cpp", "-undef", "-nostdinc", "-x", "c", "-include", VARIANT_HRH, "-D__GNUC__=3",
+		"-I", os.path.dirname(path)]
+	for directory in include_dirs + [INCLUDE, os.path.join(INCLUDE, "variant")]:
+		command += ["-I", directory]
+	command += [f"-D{macro}=_____{macro}" for macro in PLATMACROS]
+	command.append(path)
+	output = subprocess.run(command, capture_output=True, text=True)
+	if output.returncode != 0:
+		sys.exit(f"cpp failed for {path}:\n{output.stderr}")
+
+	protected = re.compile(r"([\\/ ]|) ?_____(" + "|".join(PLATMACROS) + r")\s*")
+	current = path
+	lines = []
+	for line in output.stdout.splitlines():
+		marker = re.match(r'#\s*\d+\s+"([^"]+)"', line)
+		if marker:
+			current = marker.group(1)
+			continue
+		line = protected.sub(r"\1\2", line).strip()
+		if line:
+			lines.append((current, line))
+	return lines
+
+
+def epoc_path(path):
+	"""Map an /epoc32/... path of the metadata into the build tree."""
+	return os.path.join(BUILD, path.replace("\\", "/").lstrip("/"))
+
+
+def cmd_prepare(_args):
+	"""Install the product configuration (tools_utils_cedar.mrp) and the compiler runtime (compsupp/bld.inf)."""
+	os.makedirs(os.path.join(INCLUDE, "variant"), exist_ok=True)
+	shutil.copy(os.path.join(CEDARUTILS, "inc", "Symbian_OS_tb101sf.hrh"), VARIANT_HRH)
+	shutil.copy(os.path.join(CEDARUTILS, "platform_paths.hrh"), os.path.join(INCLUDE, "variant", "platform_paths.hrh"))
+	with zipfile.ZipFile(os.path.join(KERNELHWSRV, "kernel", "eka", "compsupp", "rt_3_1.zip")) as runtime:
+		runtime.extractall(os.path.join(EPOC32, "release"))
+
+
+def cmd_export(args):
+	for bldinf in args.bldinf:
+		bldinf = os.path.abspath(bldinf)
+		section = None
+		for source_file, line in preprocess(bldinf, []):
+			if line.upper().startswith("PRJ_"):
+				section = line.upper()
+				continue
+			if section != "PRJ_EXPORTS":
+				continue
+			base = os.path.dirname(source_file)
+			words = line.split()
+			if words[0].lower() == ":zip":
+				with zipfile.ZipFile(os.path.join(base, words[1])) as archive:
+					target = epoc_path(words[2]) if len(words) > 2 else BUILD
+					archive.extractall(target)
+				continue
+			source = os.path.normpath(os.path.join(base, words[0].replace("\\", "/")))
+			if len(words) == 1:
+				destination = os.path.join(INCLUDE, os.path.basename(source))
+			elif words[1].startswith(("/", "\\")):
+				destination = epoc_path(words[1])
+			else:
+				destination = os.path.join(INCLUDE, words[1].replace("\\", "/"))
+			if destination.endswith("/"):
+				destination = os.path.join(destination, os.path.basename(source))
+			os.makedirs(os.path.dirname(destination), exist_ok=True)
+			shutil.copy(source, destination)
+
+
+def run_genexec(options):
+	"""kernel/eka/extension/genexec.mk: generate the executive call headers from execs.txt."""
+	source = options["EXTRA_SRC_PATH"]
+	include = options["INC_PATH"]
+	os.makedirs(os.path.join(include, "kernel"), exist_ok=True)
+	run(["perl", os.path.join(source, "genexec.pl"), "-i", os.path.join(source, "execs.txt"),
+		"-e", os.path.join(include, "exec_enum.h"), "-u", os.path.join(include, "exec_user.h"),
+		"-k", os.path.join(include, "kernel", "exec_kernel.h")])
+
+
+EXTENSIONS = {"base/genexec": run_genexec}
+
+
+def cmd_extension(args):
+	for bldinf in args.bldinf:
+		bldinf = os.path.abspath(bldinf)
+		section = None
+		template = None
+		options = {}
+		for source_file, line in preprocess(bldinf, []):
+			words = line.split()
+			if words[0].upper().startswith("PRJ_"):
+				section = words[0].upper()
+				continue
+			if section != "PRJ_EXTENSIONS":
+				continue
+			keyword = words[0].lower()
+			if keyword == "start":
+				template = words[2]
+				options = {}
+			elif keyword == "option":
+				value = " ".join(words[2:])
+				value = value.replace("$(EPOCROOT)", BUILD + "/").replace("$(EXTENSION_ROOT)", os.path.dirname(source_file))
+				options[words[1]] = os.path.normpath(value)
+			elif keyword == "end":
+				if template not in EXTENSIONS:
+					sys.exit(f"{bldinf}: unsupported extension template {template}")
+				EXTENSIONS[template](options)
+				template = None
+
+
+class Mmp:
+	"""The keywords of an .mmp file that the ARMV5 build uses."""
+
+	def __init__(self, path, include_dirs):
+		self.path = os.path.abspath(path)
+		self.target = None
+		self.targettype = None
+		self.sources = []
+		self.userinclude = []
+		self.systeminclude = []
+		self.macros = []
+		self.libraries = []
+		self.staticlibraries = []
+		self.firstlib = None
+		self.deffile = None
+		self.nostrictdef = False
+		self.uids = []
+		self.secureid = None
+		self.vendorid = None
+		self.capability = "none"
+		self.linkas = None
+		self.epocallowdlldata = False
+		self.always_build_as_arm = False
+		self.noexportlibrary = False
+		self.exportlibrary = None
+		self.epocstacksize = None
+		self.epocheapsize = None
+		self.epocprocesspriority = None
+		self.version = "10.0"
+		self.parse(preprocess(self.path, include_dirs))
+
+	def resolved_deffile(self):
+		"""raptor_meta.py resolveDefFile for ARMV5: the .def file the exports are frozen in, or None."""
+		target_stem = os.path.splitext(self.target)[0]
+		if not self.deffile:
+			name = target_stem
+		elif self.deffile.endswith("/"):
+			name = self.deffile + target_stem
+		else:
+			name = os.path.splitext(self.deffile)[0].replace("~", "eabi")
+		if not self.nostrictdef:
+			name += "u"
+		name += os.path.splitext(self.deffile or "")[1] or ".def"
+		if "/" not in (self.deffile or ""):
+			name = "../eabi/" + name
+		path = os.path.normpath(os.path.join(os.path.dirname(self.path), name))
+		return path if os.path.exists(path) else None
+
+	def parse(self, lines):
+		sourcepath = os.path.dirname(self.path)
+		block = None
+		for source_file, line in lines:
+			words = line.split()
+			keyword = words[0].lower()
+			values = words[1:]
+			base = os.path.dirname(source_file)
+			if block:
+				if keyword == "end":
+					block = None
+				continue
+			if keyword == "start":
+				block = values[0].lower()
+				print(f"{os.path.basename(self.path)}: skipping START {values[0]} block")
+				continue
+			resolve = lambda value: os.path.normpath(os.path.join(base, value.replace("\\", "/")))
+			if keyword == "target":
+				self.target = values[0]
+			elif keyword == "targettype":
+				self.targettype = values[0].lower()
+			elif keyword == "sourcepath":
+				sourcepath = resolve(values[0])
+			elif keyword == "source":
+				self.sources += [os.path.join(sourcepath, value) for value in values]
+			elif keyword == "userinclude":
+				self.userinclude += [resolve(value) for value in values]
+			elif keyword == "systeminclude":
+				self.systeminclude += [epoc_path(value) if value.startswith(("/", "\\")) else resolve(value)
+					for value in values]
+			elif keyword == "macro":
+				self.macros += values
+			elif keyword == "library":
+				self.libraries += values
+			elif keyword == "staticlibrary":
+				self.staticlibraries += values
+			elif keyword == "firstlib":
+				self.firstlib = values[0]
+			elif keyword == "deffile":
+				self.deffile = values[0].replace("\\", "/")
+			elif keyword == "nostrictdef":
+				self.nostrictdef = True
+			elif keyword == "uid":
+				self.uids = values
+			elif keyword == "secureid":
+				self.secureid = values[0]
+			elif keyword == "vendorid":
+				self.vendorid = values[0]
+			elif keyword == "capability":
+				self.capability = "+".join(values)
+			elif keyword == "linkas":
+				self.linkas = values[0]
+			elif keyword == "epocallowdlldata":
+				self.epocallowdlldata = True
+			elif keyword == "always_build_as_arm":
+				self.always_build_as_arm = True
+			elif keyword == "exportlibrary":
+				self.exportlibrary = values[0]
+			elif keyword == "noexportlibrary":
+				self.noexportlibrary = True
+			elif keyword == "epocstacksize":
+				self.epocstacksize = values[0]
+			elif keyword == "epocheapsize":
+				self.epocheapsize = values
+			elif keyword == "epocprocesspriority":
+				self.epocprocesspriority = values[0]
+			elif keyword == "version":
+				self.version = values[0]
+			else:
+				print(f"{os.path.basename(self.path)}: ignoring {keyword}")
+
+
+def compile_source(mmp, kind, source, objdir):
+	kernel = kind.get("kernel", False)
+	arm = mmp.always_build_as_arm or kernel
+	defines = CDEFS + mmp.macros + kind.get("defines", [])
+	if kernel:
+		defines.append("__KERNEL_MODE__")
+	cia = source.lower().endswith(".cia")
+	if cia:
+		defines.append("__CIA__")
+	command = ["arm-none-eabi-g++"] + CC_FLAGS
+	command += ["-fno-exceptions"] if kernel else ["-fexceptions"]
+	command += ["-marm"] if arm or cia else ["-mthumb", "-D__MARM_THUMB__"]
+	command += [f"-D{define}" for define in defines]
+	command += [f'-D__PRODUCT_INCLUDE__="{VARIANT_HRH}"']
+	command += ["-include", os.path.join(ROOT, "toolchain", "gcce_prefix.h")]
+	command += ["-include", os.path.join(INCLUDE, "gcce", "gcce.h")]
+	for directory in mmp.userinclude:
+		command += ["-I", directory]
+	systeminclude = list(mmp.systeminclude)
+	if kernel:
+		systeminclude += [os.path.join(INCLUDE, directory) for directory in KERNEL_SYSTEMINCLUDE]
+	for directory in systeminclude + [os.path.join(INCLUDE, "variant")]:
+		command += ["-I", directory]
+	command += (C_LANG if source.lower().endswith(".c") else CPP_LANG)
+	obj = os.path.join(objdir, os.path.basename(source) + ".o")
+	run(command + ["-c", source, "-o", obj])
+	return obj
+
+
+def cmd_build(args):
+	for path in args.mmp:
+		build_mmp(Mmp(path, args.include), args.keep_going)
+
+
+def target_kind(mmp):
+	"""The settings of the target type; e32abiv2exexp.flm makes an exexp with the kc_exe first library kernel-side."""
+	kind = dict(TARGET_TYPES[mmp.targettype])
+	if mmp.targettype == "exexp" and mmp.firstlib and "kc_exe" in mmp.firstlib.lower():
+		kind.update(kernel=True, runtime="ksrt3_1.lib")
+	return kind
+
+
+def build_mmp(mmp, keep_going):
+	kind = target_kind(mmp)
+	stem = os.path.splitext(mmp.target)[0]
+	objdir = os.path.join(OBJ, mmp.target)
+	os.makedirs(objdir, exist_ok=True)
+	objects = compile_all(mmp, kind, objdir, keep_going)
+
+	link_as = mmp.linkas or mmp.target
+	link_as_stem, link_as_ext = os.path.splitext(link_as)
+	link_as_versioned = f"{link_as_stem}{{000a0000}}{link_as_ext}"
+	import_library = mmp.exportlibrary or stem
+	os.makedirs(LIBDIR, exist_ok=True)
+
+	if mmp.targettype == "implib":
+		# e32importlib.mk importlibtargetversioned_arm: the import library straight from the frozen .def file
+		deffile = mmp.resolved_deffile()
+		if not deffile:
+			sys.exit(f"{mmp.path}: the .def file of the import library is missing")
+		uids = [int(uid, 0) for uid in mmp.uids]
+		dso = os.path.join(LIBDIR, import_library + "{000a0000}.dso")
+		run([ELF2E32, f"--sid=0x{uids[1] if len(uids) > 1 else 0:08x}", f"--version={mmp.version}",
+			f"--definput={deffile}", f"--dso={dso}", f"--linkas={link_as_versioned}"])
+		shutil.copy(dso, os.path.join(LIBDIR, import_library + ".dso"))
+		print(f"built {dso}")
+		return
+
+	if mmp.targettype in ("lib", "klib"):
+		os.makedirs(RELEASE, exist_ok=True)
+		library = os.path.join(RELEASE, mmp.target)
+		if os.path.exists(library):
+			os.remove(library)
+		run(["arm-none-eabi-ar", "cr", library] + objects)
+		print(f"built {library}")
+		return
+
+	elf = os.path.join(objdir, mmp.target + ".sym")
+	firstlib = mmp.firstlib or kind["firstlib"]
+	entry = "_E32Startup" if kind["postlink"] in ("EXE", "EXEXP") else "_E32Dll"
+	# e32abiv2.flm linkandpostlink with gcce.xml options, run by the BPABI linker of the GCCE toolchain
+	command = [SYMBIAN_LD, "-shared", "--no-undefined", "-Ttext", "0x8000", "-Tdata", "0x400000",
+		"--default-symver", "-soname", link_as_versioned, "--entry", entry, "-u", entry, os.path.join(RELEASE, firstlib),
+		"-o", elf, "-Map", elf + ".map"]
+	command += objects
+	command += [os.path.join(RELEASE, library) for library in mmp.staticlibraries]
+	runtime = [os.path.join(RELEASE, kind["runtime"])]
+	if kind.get("kernel"):
+		runtime.append(os.path.join(RELEASE, KERNEL_GCCE_RUNTIME))
+	command += [os.path.join(LIBDIR, os.path.splitext(library)[0] + "{000a0000}.dso") for library in mmp.libraries]
+	command += ["--start-group"] + runtime + GCC_LIBS + ["--end-group"]
+	run(command)
+
+	os.makedirs(RELEASE, exist_ok=True)
+	uids = [int(uid, 0) for uid in mmp.uids]
+	uid1 = 0x1000007A if kind["postlink"] in ("EXE", "EXEXP") else 0x10000079
+	uid3 = uids[1] if len(uids) > 1 else 0
+	postlink = [ELF2E32, f"--sid=0x{int(mmp.secureid, 0) if mmp.secureid else uid3:08x}",
+		f"--version={mmp.version}", f"--capability={mmp.capability}", f"--linkas={link_as_versioned}", "--fpu=softvfp",
+		f"--targettype={kind['postlink']}", f"--output={os.path.join(RELEASE, mmp.target)}", f"--elfinput={elf}",
+		f"--uid1=0x{uid1:08x}", f"--uid2=0x{uids[0] if uids else 0:08x}", f"--uid3=0x{uid3:08x}",
+		"--compressionmethod=inflate", f"--libpath={LIBDIR}"]
+	if mmp.vendorid:
+		postlink.append(f"--vid=0x{int(mmp.vendorid, 0):08x}")
+	if mmp.epocallowdlldata or kind["postlink"] == "EXEXP":	# e32abiv2exexp.flm sets EPOCALLOWDLLDATA
+		postlink.append("--dlldata")
+	if mmp.epocstacksize:
+		postlink.append(f"--stack={mmp.epocstacksize}")
+	if mmp.epocheapsize:
+		postlink.append(f"--heap={mmp.epocheapsize[0]},{mmp.epocheapsize[1]}")
+	if mmp.epocprocesspriority:
+		postlink.append(f"--priority={mmp.epocprocesspriority}")
+	if "sysdef" in kind:
+		postlink.append(f"--sysdef={kind['sysdef']}")
+	if kind.get("exports"):
+		deffile = mmp.resolved_deffile()
+		if deffile:
+			postlink.append(f"--definput={deffile}")
+		# with NOEXPORTLIBRARY the generated import library stays in the intermediate directory
+		dso_dir = objdir if mmp.noexportlibrary else LIBDIR
+		postlink += [f"--defoutput={os.path.join(objdir, stem + '.def')}",
+			f"--dso={os.path.join(dso_dir, import_library + '{000a0000}.dso')}"]
+	run(postlink)
+	if kind.get("exports") and not mmp.noexportlibrary:
+		dso = os.path.join(LIBDIR, import_library + "{000a0000}.dso")
+		shutil.copy(dso, os.path.join(LIBDIR, import_library + ".dso"))
+	print(f"built {os.path.join(RELEASE, mmp.target)}")
+
+
+def main():
+	parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+	commands = parser.add_subparsers(dest="command", required=True)
+	commands.add_parser("prepare").set_defaults(handler=cmd_prepare)
+	export = commands.add_parser("export")
+	export.add_argument("bldinf", nargs="+")
+	export.set_defaults(handler=cmd_export)
+	extension = commands.add_parser("extension")
+	extension.add_argument("bldinf", nargs="+")
+	extension.set_defaults(handler=cmd_extension)
+	build = commands.add_parser("build")
+	build.add_argument("-I", dest="include", action="append", default=[], help="include directory for the metadata")
+	build.add_argument("-k", "--keep-going", action="store_true", help="compile every source before stopping")
+	build.add_argument("mmp", nargs="+")
+	build.set_defaults(handler=cmd_build)
+	args = parser.parse_args()
+	args.handler(args)
+
+
+if __name__ == "__main__":
+	main()

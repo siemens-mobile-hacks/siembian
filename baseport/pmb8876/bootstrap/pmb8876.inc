@@ -1,15 +1,18 @@
 ; PMB8876 physical memory map, register values for the EL71 and the linear addresses of the bootstrap I/O mappings
 
 KHwRomBaseAddr		EQU	0xA0000000		; NOR flash on EBU CS0, the ROM image starts at its first byte
-KHwRamBaseAddr		EQU	0xA8000000		; SDRAM on EBU CS1, at the address the EL71 firmware uses
+KHwRomSize			EQU	0x04000000		; 64 MB on the EL71
+KHwRamBaseAddr		EQU	0xB0000000		; SDRAM on EBU CS1
 KHwRamSize			EQU	0x01000000		; 16 MB on the EL71
 
 KHwBaseEbu			EQU	0xF0000000
 KHwBaseUsart0		EQU	0xF1000000
+KHwBaseVic			EQU	0xF2800000
 KHwBaseGpio			EQU	0xF4300000
 KHwBaseScu			EQU	0xF4400000
+KHwBaseTpu			EQU	0xF6400000
 
-; GetHwBanks maps each module as one 4 KB page, in this order, from KPrimaryIOBase
+; GetHwBanks maps each module as one 4 KB page, in this order, from KPrimaryIOBase (inc/pmb8876.h has the same map)
 KHwLinSeparation	EQU	0x1000
 KHwLinBaseUsart0	EQU	KPrimaryIOBase + 0*KHwLinSeparation
 

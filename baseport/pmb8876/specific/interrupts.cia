@@ -1,0 +1,40 @@
+// PMB8876 (S-Gold2) variant: the interrupt dispatchers and the idle wait.
+
+#include <e32cia.h>
+#include "pmb8876_priv.h"
+
+// Called by the nanokernel IRQ handler with r0-r3, r12 and the return address on the IRQ stack.
+// Runs the handler of the interrupt the VIC reports and acknowledges it; preserves r4-r11.
+__NAKED__ void Pmb8876Interrupt::IrqDispatch()
+	{
+	asm("stmfd	sp!, {r4, lr} ");
+	asm("ldr	r4, __KHwBaseVic ");
+	asm("ldr	r12, [r4, #%a0]" : : "i" (KHoVicIrqCurrent));
+	asm("ldr	r3, __KHandlers ");
+	asm("add	r3, r3, r12, lsl #3 ");		// sizeof(SInterruptHandler) == 8
+	asm("adr	lr, 1f ");
+	asm("ldmia	r3, {r0, pc} ");			// iIsr(iPtr)
+	asm("1: ");
+	asm("mov	r0, #1 ");
+	asm("str	r0, [r4, #%a0]" : : "i" (KHoVicIrqAck));
+	__POPRET("r4,");
+
+	asm("__KHwBaseVic: ");
+	asm(".word	%a0" : : "i" (KHwBaseVic));
+	asm("__KHandlers: ");
+	asm(".word	%a0" : : "i" (&Handlers[0]));
+	}
+
+// No interrupt is routed to FIQ
+__NAKED__ void Pmb8876Interrupt::FiqDispatch()
+	{
+	__JUMP(,lr);
+	}
+
+// ARM926EJ-S wait for interrupt: wakes on a pending interrupt even while the CPSR masks it
+__NAKED__ void Pmb8876WaitForInterrupt()
+	{
+	asm("mov	r0, #0 ");
+	asm("mcr	p15, 0, r0, c7, c0, 4 ");
+	__JUMP(,lr);
+	}

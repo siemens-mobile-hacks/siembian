@@ -1,0 +1,23 @@
+// PMB8876 (S-Gold2) variant: Asic, interrupt dispatch and the system tick, as one variant DLL like kasyborg.
+
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(kapmb8876,dll)
+targettype			var
+linkas				kapmb8876.dll
+
+systeminclude		inc
+SYMBIAN_BASE_SYSTEMINCLUDE(memmodel/epoc/moving)
+SYMBIAN_BASE_SYSTEMINCLUDE(memmodel/epoc/moving/arm)
+
+sourcepath			specific
+source				assp.cpp interrupts.cpp
+source				interrupts.cia
+
+deffile				./~/kapmb8876.def
+nostrictdef
+epocallowdlldata
+uid					0x1000008d 0x100039e8
+vendorid			0x70000001
+capability			all

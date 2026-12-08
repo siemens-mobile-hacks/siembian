@@ -1,0 +1,7 @@
+// PMB8876 (S-Gold2) variant: CPU, memory model and binary names, as template_variant/variant.mmh describes them.
+
+macro __CPU_ARM926J__
+
+#define MM_MOVING
+
+#define VariantTarget(name,ext) _pmb8876_##name.ext
