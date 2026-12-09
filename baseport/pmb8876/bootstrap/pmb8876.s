@@ -143,6 +143,7 @@ GetHwBanks	ROUT
 		HW_MAPPING	KHwBaseScu,		1,	HW_MULT_4K
 		HW_MAPPING	KHwBaseDmac,	1,	HW_MULT_4K
 		HW_MAPPING	KHwBaseDif,		9,	HW_MULT_4K
+		HW_MAPPING	KHwBaseKeypad,	1,	HW_MULT_4K
 		DCD		0
 
 ;*******************************************************************************

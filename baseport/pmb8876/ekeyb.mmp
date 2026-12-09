@@ -1,0 +1,20 @@
+// PMB8876 (S-Gold2) keyboard extension for the EL71, after template_variant/exkey_inttemplate.mmp.
+
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(ekeyb,dll)
+targettype			kext
+romtarget			ekeyb.dll
+
+systeminclude		inc
+
+sourcepath			specific
+source				keyboard.cpp
+
+library				VariantTarget(kapmb8876,lib)
+noexportlibrary
+deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/empty.def
+uid					0x100039cf 0x100000db
+capability			all
+vendorid			0x70000001

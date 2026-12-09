@@ -25,6 +25,7 @@ primary[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_ekern.exe		\sys\bi
 variant[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_kapmb8876.dll	\sys\bin\kapmb8876.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_dma_v2.dll		\sys\bin\dma.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_lcd.dll			\sys\bin\lcd.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_ekeyb.dll		\sys\bin\ekeyb.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/elocd.ldd				\sys\bin\elocd.ldd
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_medint.pdd		\sys\bin\medint.pdd
 extension[0x09880001]=	build/epoc32/release/armv5/urel/exstart.dll				\sys\bin\exstart.dll

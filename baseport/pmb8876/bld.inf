@@ -18,5 +18,6 @@ PRJ_MMPFILES
 kapmb8876
 dma
 lcd
+ekeyb
 hal/hal
 ekdata
