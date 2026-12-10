@@ -28,6 +28,7 @@ public:
 	IMPORT_C static void SetCpuLevel(TPmb8876CpuLevel aLevel);
 	IMPORT_C static TUint CpuClockInKHz();
 	IMPORT_C static TUint16 RunNorCommand(TNorCommand& aCommand);
+	IMPORT_C static TUint32 NorFlashSize();
 protected:
 	IMPORT_C virtual void MsTick();
 	IMPORT_C virtual TInt MsTickIdleLimit();

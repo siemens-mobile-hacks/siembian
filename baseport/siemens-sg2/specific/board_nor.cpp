@@ -2,6 +2,7 @@
 #include <platform.h>
 #include <pmb8876.h>
 #include <pmb8876_nor.h>
+#include <pmb8876_assp.h>
 
 // M58PR512J and M18: 64 MiB on CS0 with 256 KiB blocks; the bootcore starts the ROM at 0xA0080000 and EEFULL and
 // EXIT end the 64 MiB. C: takes the banks after the ROM up to EEFULL, or, on a larger flash (the bootstrap widens the
@@ -14,13 +15,8 @@ const TUint32 KRomBase = 0xA0080000;
 const TUint32 KDriveBase = 0xA3000000;
 const TUint32 KDriveEnd = 0xA3F40000;
 
-static TUint32 FlashWindowSize() {
-	TUint32 mask = (EBU_ADDRSEL(0) & EBU_ADDRSEL_MASK) >> EBU_ADDRSEL_MASK_SHIFT;
-	return 1u << (27 - mask);
-}
-
 TInt NorBoardArea(TNorArea& aArea) {
-	TUint32 flashSize = FlashWindowSize();
+	TUint32 flashSize = Pmb8876Assp::NorFlashSize();
 	TUint32 driveBase = flashSize > KPhoneFlashSize ? KFlashBase + KPhoneFlashSize : KDriveBase;
 	TUint32 driveEnd = flashSize > KPhoneFlashSize ? KFlashBase + flashSize : KDriveEnd;
 	TUint32 romEnd = KRomBase + Epoc::RomHeader().iRomSize;

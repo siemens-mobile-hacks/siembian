@@ -1,6 +1,7 @@
 #include <kernel/kernel.h>
 #include <pmb8876.h>
 #include <siemens_board.h>
+#include <siemens_eeprom.h>
 
 const TInt KHwDetMobType1 = GPIO_PIPESTAT0;
 const TInt KHwDetMobType2 = GPIO_PIPESTAT1;
@@ -61,6 +62,7 @@ void SiemensBoard::Init1() {
 
 void SiemensBoard::Init3() {
 	Pmb8876Assp::Init3();
+	SiemensEeprom::Init();
 	Kern::Printf("Siemens %s, HWID %02X, bluetooth %d, band %d", iModel->iName, iHwid, iBluetooth, iBand);
 }
 

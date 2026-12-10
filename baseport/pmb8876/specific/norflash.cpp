@@ -16,6 +16,12 @@ void Pmb8876NorInit() {
 	NorRun = reinterpret_cast<TNorFlashRun>(run);
 }
 
+// The size of the EBU CS0 window over the NOR flash, as the bootstrap set it to the flash
+EXPORT_C TUint32 Pmb8876Assp::NorFlashSize() {
+	TUint32 mask = (EBU_ADDRSEL(0) & EBU_ADDRSEL_MASK) >> EBU_ADDRSEL_MASK_SHIFT;
+	return 1u << (27 - mask);
+}
+
 EXPORT_C TUint16 Pmb8876Assp::RunNorCommand(TNorCommand& aCommand) {
 	return NorRun(&aCommand);
 }

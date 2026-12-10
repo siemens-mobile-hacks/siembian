@@ -7,4 +7,4 @@ targettype			klib
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 sourcepath			specific
-source				siemens_board.cpp
+source				siemens_board.cpp siemens_eeprom.cpp
