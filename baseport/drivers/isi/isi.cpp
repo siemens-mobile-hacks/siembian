@@ -379,6 +379,8 @@ DECLARE_STANDARD_EXTENSION() {
 	if (r == KErrNone)
 		r = LightsStart();
 	if (r == KErrNone)
+		r = AccessoryStart();
+	if (r == KErrNone)
 		r = IscInstallDevices();
 	return r;
 }
