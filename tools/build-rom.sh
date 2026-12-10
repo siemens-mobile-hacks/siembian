@@ -14,6 +14,9 @@ if [ ! -f "${SIMBA_BASE_FULLFLASH:-}" ]; then
 fi
 OUT="$PWD/build/rom"
 mkdir -p "$OUT"
-build/hosttools/rombuild -logfile="$OUT/rombuild.log" "$VARIANT_DIR/rom/textshell.oby"
-python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/$VARIANT.img" "$IMAGE"
+sed "s/^romsize=.*/romsize=$ROM_SIZE/" "$VARIANT_DIR/rom/textshell.oby" | cat - "$VARIANT_DIR/rom/system.oby" \
+	> "$OUT/textshell.oby"
+build/hosttools/rombuild -logfile="$OUT/rombuild.log" "$OUT/textshell.oby"
+python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/$VARIANT.img" "$IMAGE" --flash-size "$FLASH_SIZE" \
+	--rom-size "$ROM_SIZE"
 echo "built $IMAGE"

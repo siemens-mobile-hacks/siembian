@@ -26,6 +26,12 @@ static TUint32 EbuAddrSelMask(TUint32 aSize) {
 	return mask;
 }
 
+// The bootcore leaves the flash chip select as wide as the phone's 64 MiB; a larger flash needs a wider window
+void Pmb8876StartFlash(TUint32 aBase, TUint32 aSize, TUint32 aBusCon) {
+	EBU_ADDRSEL(0) = aBase | (EbuAddrSelMask(aSize) << EBU_ADDRSEL_MASK_SHIFT) | EBU_ADDRSEL_REGENAB;
+	EBU_BUSCON(0) = aBusCon;
+}
+
 // SDRAM chips of the boards differ in geometry: when the first word does not survive a write 0x200 bytes further
 // on, the chip needs aAltControl
 void Pmb8876StartSdram(TUint32 aBase, TUint32 aSize, TUint32 aBusCon, TUint32 aRefresh, TUint32 aMode,

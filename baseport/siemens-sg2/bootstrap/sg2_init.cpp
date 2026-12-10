@@ -19,7 +19,7 @@ void BoardInitialiseHardware() {
 	Pmb8876StopWatchdog();
 	if ((GPIO_PIN(KEl71GpioPmWadog) & (GPIO_PS | GPIO_DIR)) != (GPIO_PS_MANUAL | GPIO_DIR_OUT))
 		GPIO_PIN(KEl71GpioPmWadog) = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH;
-	EBU_BUSCON(0) = KEl71FlashBusCon;
+	Pmb8876StartFlash(KHwFlashBaseAddr, KHwFlashSize, KEl71FlashBusCon);
 	Pmb8876StartSdram(KHwRamBaseAddr, KHwRamSize, KEl71SdramBusCon, KEl71SdramRefresh, KEl71SdramMode,
 		KEl71SdramControl, KEl71SdramAltControl);
 	Pmb8876StartPll();

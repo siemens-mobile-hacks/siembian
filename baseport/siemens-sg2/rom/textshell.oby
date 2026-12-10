@@ -17,43 +17,7 @@ dataaddress=0x400000
 defaultstackreserve=0x200000
 romchecksum=0x12345678
 
-primary[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_ekern.exe		\sys\bin\ekern.exe
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_kapmb8876.dll		\sys\bin\kapmb8876.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_resmanpsl.pdd		\sys\bin\resman.pdd
-variant[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_ecust.dll			\sys\bin\ecust.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_dma_v2.dll		\sys\bin\dma.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_gpio.dll			\sys\bin\gpio.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/iic.dll					\sys\bin\iic.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_i2c.dll			\sys\bin\i2c.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_pmic.dll			\sys\bin\pmic.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_power.dll			\sys\bin\power.dll
-device[0x09880001]=		build/epoc32/release/armv5/urel/ecomm.ldd				\sys\bin\ecomm.ldd
-device[0x09880001]=		build/epoc32/release/armv5/urel/_sg2_euart.pdd			\sys\bin\euart.pdd
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_lcd.dll			\sys\bin\lcd.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_ekeyb.dll		\sys\bin\ekeyb.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/elocd.ldd				\sys\bin\elocd.ldd
-extension[0x09880001]=	build/epoc32/release/armv5/urel/epbussd.dll				\sys\bin\epbusm.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_epbusv.dll			\sys\bin\epbusv.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/emmcptn.dll				\sys\bin\emmcptn.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/medmmc.pdd				\sys\bin\medmmc.pdd
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_mednor.pdd		\sys\bin\mednor.pdd
-extension[0x09880001]=	build/epoc32/release/armv5/urel/exstart.dll				\sys\bin\exstart.dll
-
-file=					build/epoc32/release/armv5/urel/euser.dll				\sys\bin\euser.dll
-file=					build/epoc32/release/armv5/urel/drtaeabi.dll			\sys\bin\drtaeabi.dll
-file=					build/epoc32/release/armv5/urel/scppnwdl.dll			\sys\bin\scppnwdl.dll
-file=					build/epoc32/release/armv5/urel/_sg2_hal.dll		\sys\bin\hal.dll
 file=					build/epoc32/release/armv5/urel/_sg2_ekdata.dll		\sys\bin\ekdata.dll
-file=					build/epoc32/release/armv5/urel/ektran.dll				\sys\bin\ektran.dll
-secondary=				build/epoc32/release/armv5/urel/efile.exe				\sys\bin\efile.exe		fixed heapmax=0x100000
-file=					build/epoc32/release/armv5/urel/efsrv.dll				\sys\bin\efsrv.dll
-file=					build/epoc32/release/armv5/urel/efat32.fsy				\sys\bin\elocal.fsy
-file=					build/epoc32/release/armv5/urel/sieffs.fsy				\sys\bin\sieffs.fsy
-file=					build/epoc32/release/armv5/urel/e32strt.exe				\sys\bin\estart.exe		heapmax=0x10000
-data=					baseport/siemens-sg2/rom/estart.txt				\sys\data\estart.txt
-file=					build/epoc32/release/armv5/urel/domainsrv.exe			\sys\bin\domainsrv.exe	heapmax=0x20000
-file=					build/epoc32/release/armv5/urel/domaincli.dll			\sys\bin\domaincli.dll
-file=					build/epoc32/release/armv5/urel/domainpolicy.dll		\sys\bin\domainpolicy.dll
 file=					build/epoc32/release/armv5/urel/econs.dll				\sys\bin\econs.dll
 file=					build/epoc32/release/armv5/urel/ewsrv.exe				\sys\bin\ewsrv.exe		fixed heapmax=0x40000
 file=					build/epoc32/release/armv5/urel/edisp.dll				\sys\bin\edisp.dll

@@ -10,7 +10,10 @@ extern "C" {
 // what the firmware's volumes left in the drive is no part of it: a drive without a block of it is not formatted.
 _LIT(KSieFfsName, "SieFfs");
 const char KVolumeName[] = "FFS_C";
-const TInt KIndexSlots = 32768;
+// The index takes 3/4 of its slots: 256 slots a block hold what the EL71's own volume keeps in a block (about 180
+// records)
+const TInt KIndexSlotsPerBlock = 256;
+const TInt KMinIndexSlots = 32768;
 const TInt KDefaultChunkSize = 2048;
 const TInt KCopySize = 4096;
 // sieffs reads its records a few bytes at a time, and each local drive request costs tens of microseconds
@@ -361,8 +364,11 @@ void CSieFfsMountCB::SetUpVolumeL() {
 		User::Leave(KErrNotSupported);
 	TInt blocks = I64LOW(caps().iSize) / blockSize;
 
-	iKeys = static_cast<TUint32*>(User::AllocL(KIndexSlots * sizeof(TUint32)));
-	iVals = static_cast<TUint32*>(User::AllocL(KIndexSlots * sizeof(TUint32)));
+	TInt slots = KMinIndexSlots;
+	while (slots < blocks * KIndexSlotsPerBlock)
+		slots *= 2;
+	iKeys = static_cast<TUint32*>(User::AllocL(slots * sizeof(TUint32)));
+	iVals = static_cast<TUint32*>(User::AllocL(slots * sizeof(TUint32)));
 	iBlocks = static_cast<sieffs_block_t*>(User::AllocZL(blocks * sizeof(sieffs_block_t)));
 	iScratch = static_cast<TUint8*>(User::AllocL(sieffs_scratch_size()));
 	iCache = new(ELeave) TFlashCache;
@@ -379,7 +385,7 @@ void CSieFfsMountCB::SetUpVolumeL() {
 	iConfig.chunk_size = KDefaultChunkSize;
 	iConfig.index.keys = iKeys;
 	iConfig.index.vals = iVals;
-	iConfig.index.n = KIndexSlots;
+	iConfig.index.n = slots;
 	iConfig.blocks = iBlocks;
 	iConfig.scratch = iScratch;
 	iConfig.scratch_size = sieffs_scratch_size();
