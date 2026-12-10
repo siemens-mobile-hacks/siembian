@@ -3,22 +3,37 @@
 #include <battery.h>
 #include <siemens_eeprom.h>
 #include <siemens_board.h>
+#include "siemens_battery_tables.h"
 
-// Battery voltage and temperature as the phone firmware measures them (its AMC driver): the ADC words of its channel
-// table, and a linear correction per channel from EELITE block 67. The temperature input is measured both ways round:
-// the mean of the two samples gives the preamplifier offset, which corrects every sample. NTC table and formulas of
-// the firmware.
+// The battery as the phone firmware measures and gauges it without the radio transmitting (its AMC and PWCS
+// drivers). Measurement: the ADC words of its channel table and a linear correction per channel from EELITE block 67;
+// the temperature input is measured both ways round, and the mean of the two samples gives the preamplifier offset
+// that corrects every sample. Gauge: the battery type by its BSI resistor, its capacity table against the idle
+// reference voltage from EEFULL block 5093, the firmware voltage filter, a capacity that only falls while
+// discharging, and the firmware remap to the shown percentage. The firmware waits 400 and 250 ticks of a timer of
+// unknown rate after selecting a BSI current; 1 ms is assumed.
 const TUint32 KAdcBatteryVoltage = 0x0002;
 const TUint32 KAdcBatteryTemperature = 0x4018;
+const TUint32 KAdcBsi = 0x4008;
+const TUint32 KAdcBsiPrecharge = 0x7008;
+const TUint32 KAdcBsiLowCurrent = 0x2008;
 const TUint32 KAdcInverted = 0x0040;
 const TInt KAdcMidpoint = 0x800;
 const TInt KAdcOffsetLimit = 30;
 const TInt KSamples = 8;
+const TInt KBsiSettleNs = 1000000;
+const TInt KBsiLowCurrentFromIndex = 20;
+const TInt KBsiNoValue = 0xFFFE;
+
+enum TCalibrationEntry {
+	EEntryBatteryVoltage = 0,
+	EEntryBsi = 2,
+	EEntryBatteryTemperature = 4
+};
 
 const TInt KCalibrationBlock = 67;
 const TInt KCalibrationBlockMaxSize = 512;
 const TInt KCalibrationEntries = 12;
-const TInt KV1HeaderWordSize = 4;
 const TInt KV1RecordCountOffset = 6;
 const TInt KV1MapWordsOffset = 9;
 const TInt KV1MapOffset = 0x1C;
@@ -31,11 +46,6 @@ const TInt KV0Entry2Offset = 0x10;
 struct TAdcCorrection {
 	TUint16 iGain;
 	TUint16 iOffset;
-};
-
-enum TCalibrationEntry {
-	EEntryBatteryVoltage = 0,
-	EEntryBatteryTemperature = 4
 };
 
 // Calibration without the EEPROM block, from the firmware; the temperature entry copies entry 3 as in version 0
@@ -55,6 +65,25 @@ static const TInt16 KNtcTable[] = {
 };
 const TInt KNtcPoints = sizeof(KNtcTable) / sizeof(KNtcTable[0]);
 
+const TInt KGaugePeriodMs = 5000;
+const TInt KVoltageMin = 2900;
+const TInt KVoltageMax = 5500;
+const TInt KVoltageNoValue = 4200;
+const TInt KFilterBase = 3000;
+const TInt KFilterMax = 4500;
+const TInt KFilterSlots = 10;
+const TInt KFilterFromCapacity = 10;
+const TInt KCapacityFull = 100;
+const TInt KLowBatteryCapacity = 6;
+
+// The reference voltages the firmware learnt while transmitting, per band, and the band it used last
+const TInt KVrefBlock = 5093;
+const TInt KVrefBlockSize = 0x4C;
+const TInt KVrefBandsOffset = 0x38;
+const TInt KVrefLastBandOffset = 0x4A;
+const TInt KVrefBandEntrySize = 4;
+const TInt KVrefBands = 5;
+
 struct TBatteryCalibration {
 	TBool iLinearVoltage;
 	TUint16 iVoltage[4];
@@ -62,6 +91,28 @@ struct TBatteryCalibration {
 };
 
 static TBatteryCalibration Calibration;
+
+struct TVoltageFilterState {
+	TInt16 iSlots[KFilterSlots];
+	TInt iIndex;
+	TInt iAverage;
+};
+
+struct TGauge {
+	const TGaugeProfile* iProfile;
+	const TBatteryDef* iBattery;
+	TInt iIdleVref;
+	TInt iVoltage;
+	TInt iCapacity;
+	TVoltageFilterState iFilters[EVoltageFilterCount];
+	NTimer iTimer;
+	TDfc* iDfc;
+	TDfc* iObserver;
+	NFastMutex iStateLock;
+	TBatteryInfo iState;
+};
+
+static TGauge Gauge;
 
 static TUint16 ReadU16(const TDesC8& aData, TInt aOffset) {
 	return aData[aOffset] | (aData[aOffset + 1] << 8);
@@ -107,7 +158,7 @@ static TBool ParseV1(const TDesC8& aData) {
 	return ETrue;
 }
 
-void SiemensBatteryInit() {
+static void LoadCalibration() {
 	TBuf8<KCalibrationBlockMaxSize> block;
 	TInt version = 0;
 	TInt r = SiemensEeprom::ReadBlock(KCalibrationBlock, block, version);
@@ -123,20 +174,40 @@ void SiemensBatteryInit() {
 		Calibration.iEntries[i] = KDefaultCorrection;
 }
 
-static TInt MeasureMean(TUint32 aControl, TInt& aMean) {
+static TInt Correct(TInt aSample, const TAdcCorrection& aCorrection) {
+	return aSample * aCorrection.iGain / 1000 - aCorrection.iOffset;
+}
+
+struct TSamples {
+	TInt iMean;
+	TInt iMax;
+};
+
+static TInt MeasureSamples(TUint32 aControl, TInt aSettleNs, TSamples& aSamples) {
 	TInt sum = 0;
+	aSamples.iMax = 0;
 	for (TInt i = 0; i < KSamples; ++i) {
-		TInt sample = Pmb8876Assp::MeasureAdc(aControl);
+		TInt sample = Pmb8876Assp::MeasureAdc(aControl, i == 0 ? aSettleNs : 0);
 		if (sample < 0)
 			return sample;
 		sum += sample;
+		aSamples.iMax = Max(aSamples.iMax, sample);
 	}
-	aMean = sum / KSamples;
+	aSamples.iMean = sum / KSamples;
 	return KErrNone;
 }
 
-static TInt Correct(TInt aSample, const TAdcCorrection& aCorrection) {
-	return aSample * aCorrection.iGain / 1000 - aCorrection.iOffset;
+// The preamplifier offset, from the temperature input measured both ways round; aTemperature gets its normal mean
+static TInt MeasureOffset(TInt& aOffset, TSamples& aTemperature) {
+	TSamples inverted;
+	TInt r = MeasureSamples(KAdcBatteryTemperature, 0, aTemperature);
+	if (r == KErrNone)
+		r = MeasureSamples(KAdcBatteryTemperature | KAdcInverted, 0, inverted);
+	if (r != KErrNone)
+		return r;
+	TInt offset = (aTemperature.iMean + inverted.iMean) / 2 - KAdcMidpoint;
+	aOffset = Max(-KAdcOffsetLimit, Min(KAdcOffsetLimit, offset));
+	return KErrNone;
 }
 
 static TInt NtcToDeciKelvin(TInt aValue) {
@@ -151,30 +222,242 @@ static TInt NtcToDeciKelvin(TInt aValue) {
 	return KNtcFirstDeciKelvin + i * KNtcStepDeciKelvin + fraction;
 }
 
-EXPORT_C TInt Battery::Measure(TBatteryMeasurement& aMeasurement) {
-	TInt temperature;
-	TInt temperatureInverted;
-	TInt voltage;
-	TInt r = MeasureMean(KAdcBatteryTemperature, temperature);
+static TInt SampleToMilliVolts(TInt aSample) {
+	if (Calibration.iLinearVoltage)
+		return Correct(aSample, Calibration.iEntries[EEntryBatteryVoltage]) & 0xFFFF;
+	const TUint16* v = Calibration.iVoltage;
+	return v[1] + (v[2] - aSample) * v[3] / (v[0] - v[2]);
+}
+
+// Battery voltage (the highest sample, as the firmware takes the highest outside transmit bursts) and temperature
+static TInt MeasureBattery(TInt& aMilliVolts, TInt& aDeciKelvin) {
+	TSamples temperature;
+	TSamples voltage;
+	TInt offset;
+	TInt r = MeasureOffset(offset, temperature);
 	if (r == KErrNone)
-		r = MeasureMean(KAdcBatteryTemperature | KAdcInverted, temperatureInverted);
-	if (r == KErrNone)
-		r = MeasureMean(KAdcBatteryVoltage, voltage);
+		r = MeasureSamples(KAdcBatteryVoltage, 0, voltage);
 	if (r != KErrNone)
 		return r;
-
-	TInt offset = (temperature + temperatureInverted) / 2 - KAdcMidpoint;
-	offset = Max(-KAdcOffsetLimit, Min(KAdcOffsetLimit, offset));
-	voltage -= offset;
-	temperature -= offset;
-
-	if (Calibration.iLinearVoltage) {
-		aMeasurement.iMilliVolts = Correct(voltage, Calibration.iEntries[EEntryBatteryVoltage]) & 0xFFFF;
-	} else {
-		const TUint16* v = Calibration.iVoltage;
-		aMeasurement.iMilliVolts = v[1] + (v[2] - voltage) * v[3] / (v[0] - v[2]);
-	}
-	TInt16 ntc = (TInt16) Correct(temperature, Calibration.iEntries[EEntryBatteryTemperature]);
-	aMeasurement.iDeciKelvin = NtcToDeciKelvin(ntc) - KNtcTemperatureBias;
+	aMilliVolts = SampleToMilliVolts(voltage.iMax - offset);
+	TInt16 ntc = (TInt16) Correct(temperature.iMean - offset, Calibration.iEntries[EEntryBatteryTemperature]);
+	aDeciKelvin = NtcToDeciKelvin(ntc) - KNtcTemperatureBias;
 	return KErrNone;
+}
+
+// The BSI resistor in ohm at 120 uA after a precharge at 210 uA, or at 60 uA for the large resistors; without a
+// sample, the firmware's no-value code, which selects the unknown battery
+static TInt MeasureBsi(TBool aLowCurrent, TInt aOffset) {
+	TSamples bsi;
+	TInt r;
+	if (aLowCurrent) {
+		r = MeasureSamples(KAdcBsiLowCurrent, KBsiSettleNs, bsi);
+	} else {
+		Pmb8876Assp::MeasureAdc(KAdcBsiPrecharge, KBsiSettleNs);
+		r = MeasureSamples(KAdcBsi, KBsiSettleNs, bsi);
+	}
+	if (r != KErrNone)
+		return KBsiNoValue;
+	const TAdcCorrection& correction = Calibration.iEntries[EEntryBsi];
+	TInt resistor = correction.iOffset - (bsi.iMean - aOffset) * correction.iGain / 1000;
+	return aLowCurrent ? 2 * (resistor & 0x7FFF) : resistor;
+}
+
+// The firmware walk: the next battery while the resistor reaches the midpoint to it
+static const TBatteryDef* DetectBattery(TInt aOffset) {
+	TInt resistor = MeasureBsi(EFalse, aOffset);
+	TInt i = 0;
+	for (; i < KBatteryDefCount - 1; ++i) {
+		if (i == KBsiLowCurrentFromIndex)
+			resistor = MeasureBsi(ETrue, aOffset);
+		if (resistor < (KBatteryDefs[i].iResistor + KBatteryDefs[i + 1].iResistor) / 2)
+			break;
+	}
+	Kern::Printf("Battery: BSI %d ohm, id %d", resistor, KBatteryDefs[i].iId);
+	return &KBatteryDefs[i];
+}
+
+static const TGaugeProfile* SelectProfile(TInt aHwid) {
+	for (TInt i = 0; i < KHwidGaugeProfileCount; ++i) {
+		if (KHwidGaugeProfiles[i].iHwid == aHwid)
+			return &KGaugeProfiles[KHwidGaugeProfiles[i].iProfile];
+	}
+	return &KGaugeProfiles[KDefaultGaugeProfile];
+}
+
+// The idle reference voltage the firmware learnt for its last band, or the profile's default
+static TInt LoadIdleVref(const TGaugeProfile& aProfile) {
+	TBuf8<KVrefBlockSize> block;
+	TInt version;
+	if (SiemensEeprom::ReadBlock(KVrefBlock, block, version) != KErrNone || block.Length() < KVrefBlockSize)
+		return aProfile.iIdleVrefDefault;
+	TInt band = ReadU16(block, KVrefLastBandOffset);
+	if (band >= KVrefBands)
+		return aProfile.iIdleVrefDefault;
+	TInt idle = ReadU16(block, KVrefBandsOffset + band * KVrefBandEntrySize);
+	TInt tx = ReadU16(block, KVrefBandsOffset + band * KVrefBandEntrySize + 2);
+	if (tx < aProfile.iTxVrefMin || tx > aProfile.iTxVrefMax)
+		return aProfile.iIdleVrefDefault;
+	if (idle < aProfile.iIdleVrefMin || idle > aProfile.iIdleVrefMax)
+		return aProfile.iIdleVrefDefault;
+	return idle;
+}
+
+static TInt ShiftSigned(TInt aValue, TInt aShift) {
+	TInt magnitude = Abs(aValue);
+	magnitude = aShift > 0 ? magnitude << aShift : magnitude >> -aShift;
+	return aValue < 0 ? -magnitude : magnitude;
+}
+
+static TInt EvaluatePwl(const TPwlTable& aTable, TInt aX) {
+	TInt i = 0;
+	TInt y;
+	for (;;) {
+		const TPwlSegment& segment = aTable.iSegments[i];
+		if (aX >= segment.iX0 && aX < segment.iX1) {
+			y = segment.iY0 + ShiftSigned(segment.iSlope * (aX - segment.iX0), segment.iShift);
+			break;
+		}
+		TInt next = aX < segment.iX0 ? i - 1 : i + 1;
+		if (next < 0 || next >= aTable.iCount) {
+			y = segment.iY0;
+			break;
+		}
+		i = next;
+	}
+	return ShiftSigned(y, aTable.iOutputShift);
+}
+
+static TInt VoltageToCapacity(TInt aMilliVolts) {
+	TInt reference = Max(EvaluatePwl(Gauge.iBattery->iCapacity, Gauge.iIdleVref), 1);
+	TInt depth = EvaluatePwl(Gauge.iBattery->iCapacity, aMilliVolts);
+	return KCapacityFull - Min(KCapacityFull, KCapacityFull * depth / reference);
+}
+
+static void FilterInit(TInt aMilliVolts) {
+	TInt base = aMilliVolts >= KFilterBase ? aMilliVolts - KFilterBase : 0;
+	for (TInt f = 0; f < EVoltageFilterCount; ++f) {
+		TVoltageFilterState& filter = Gauge.iFilters[f];
+		filter.iAverage = base + KVoltageFilters[f].iInitOffset;
+		for (TInt i = 0; i < KFilterSlots; ++i)
+			filter.iSlots[i] = filter.iAverage;
+		filter.iIndex = 0;
+	}
+}
+
+static void FilterFill(TVoltageFilterState& aFilter, TInt aValue) {
+	for (TInt i = 0; i < KFilterSlots; ++i)
+		aFilter.iSlots[i] = aValue;
+	aFilter.iAverage = aValue;
+}
+
+// One voltage into the firmware filter: steps are limited and compressed above a knee, and a filter far from its
+// partner restarts from the sample
+static void FilterPush(TVoltageFilter aIndex, TInt aMilliVolts, TBool aCharging) {
+	if (aMilliVolts < KFilterBase || aMilliVolts > KFilterMax)
+		return;
+	TVoltageFilterState& filter = Gauge.iFilters[aIndex];
+	const TVoltageFilterParams& p = KVoltageFilters[aIndex];
+	TInt sample = aMilliVolts - KFilterBase;
+	TInt step = (TInt16) (sample - filter.iAverage);
+	if (step == 0)
+		return;
+
+	if (step < 0) {
+		if (filter.iAverage + p.iMarginDown > Gauge.iFilters[p.iPartnerDown].iAverage && p.iChargingDown == aCharging) {
+			FilterFill(filter, sample);
+			step = Min(0, sample - filter.iAverage);
+		}
+		step = Max(step, -p.iMaxDown);
+		if (step <= -p.iKneeDown)
+			step = (step + p.iKneeDown) * p.iPercentDown / 100 - p.iKneeDown;
+	} else {
+		if (filter.iAverage + p.iMarginUp < Gauge.iFilters[p.iPartnerUp].iAverage && p.iChargingUp == aCharging) {
+			FilterFill(filter, sample);
+			step = Max(0, sample - filter.iAverage);
+		}
+		step = Min(step, p.iMaxUp);
+		if (step >= p.iKneeUp)
+			step = (step - p.iKneeUp) * p.iPercentUp / 100 + p.iKneeUp;
+	}
+
+	filter.iSlots[filter.iIndex] = filter.iAverage + step;
+	filter.iIndex = (filter.iIndex + 1) % KFilterSlots;
+	TInt sum = 0;
+	for (TInt i = 0; i < KFilterSlots; ++i)
+		sum += filter.iSlots[i];
+	filter.iAverage = sum / KFilterSlots;
+}
+
+static TInt ReadVoltage(TInt& aDeciKelvin) {
+	TInt milliVolts;
+	if (MeasureBattery(milliVolts, aDeciKelvin) == KErrNone && milliVolts >= KVoltageMin && milliVolts <= KVoltageMax)
+		Gauge.iVoltage = milliVolts;
+	return Gauge.iVoltage;
+}
+
+// Publish a new state; returns whether an observer must hear of it
+static TBool PublishState(TInt aMilliVolts, TInt aDeciKelvin) {
+	TBatteryInfo state;
+	state.iMilliVolts = aMilliVolts;
+	state.iDeciKelvin = aDeciKelvin;
+	state.iCapacity = EvaluatePwl(KCapacityRemap, Gauge.iCapacity);
+	state.iLow = state.iCapacity < KLowBatteryCapacity;
+
+	NKern::FMWait(&Gauge.iStateLock);
+	TBool changed = state.iCapacity != Gauge.iState.iCapacity || state.iLow != Gauge.iState.iLow;
+	Gauge.iState = state;
+	NKern::FMSignal(&Gauge.iStateLock);
+	return changed;
+}
+
+static void GaugeUpdate(TAny*) {
+	TInt deciKelvin = Gauge.iState.iDeciKelvin;
+	TInt milliVolts = ReadVoltage(deciKelvin);
+	FilterPush(EVoltageFilterIdle, milliVolts, EFalse);
+	TInt gaugeVoltage = Gauge.iCapacity >= KFilterFromCapacity ?
+		Gauge.iFilters[EVoltageFilterIdle].iAverage + KFilterBase : milliVolts;
+	Gauge.iCapacity = Min(Gauge.iCapacity, VoltageToCapacity(gaugeVoltage));
+
+	TBool changed = PublishState(milliVolts, deciKelvin);
+	if (changed && Gauge.iObserver != NULL)
+		Gauge.iObserver->Enque();
+	Gauge.iTimer.OneShot(NKern::TimerTicks(KGaugePeriodMs), *Gauge.iDfc);
+}
+
+void SiemensBatteryInit(TInt aHwid) {
+	LoadCalibration();
+	Gauge.iProfile = SelectProfile(aHwid);
+	Gauge.iIdleVref = LoadIdleVref(*Gauge.iProfile);
+	Gauge.iVoltage = KVoltageNoValue;
+
+	TSamples temperature;
+	TInt offset = 0;
+	TInt r = MeasureOffset(offset, temperature);
+	if (r != KErrNone)
+		Kern::Printf("Battery: no ADC sample (%d)", r);
+	Gauge.iBattery = DetectBattery(r == KErrNone ? offset : 0);
+
+	TInt deciKelvin = 0;
+	TInt milliVolts = ReadVoltage(deciKelvin) + Gauge.iProfile->iVoltageBootAdd;
+	Gauge.iCapacity = VoltageToCapacity(milliVolts);
+	FilterInit(milliVolts);
+	PublishState(milliVolts, deciKelvin);
+	Kern::Printf("Battery: %d mV, %d.%d C, idle Vref %d mV, capacity %d %%", milliVolts, (deciKelvin - 2730) / 10,
+		Abs(deciKelvin - 2730) % 10, Gauge.iIdleVref, Gauge.iState.iCapacity);
+
+	Gauge.iDfc = new TDfc(GaugeUpdate, NULL, Kern::DfcQue0(), 1);
+	if (Gauge.iDfc == NULL)
+		Kern::Fault("BatteryInit", KErrNoMemory);
+	Gauge.iTimer.OneShot(NKern::TimerTicks(KGaugePeriodMs), *Gauge.iDfc);
+}
+
+EXPORT_C void Battery::GetState(TBatteryInfo& aState) {
+	NKern::FMWait(&Gauge.iStateLock);
+	aState = Gauge.iState;
+	NKern::FMSignal(&Gauge.iStateLock);
+}
+
+EXPORT_C void Battery::NotifyChange(TDfc* aDfc) {
+	Gauge.iObserver = aDfc;
 }

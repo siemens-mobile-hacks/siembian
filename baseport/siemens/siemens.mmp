@@ -8,4 +8,4 @@ SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			specific
-source				siemens_battery.cpp siemens_board.cpp siemens_eeprom.cpp
+source				siemens_battery.cpp siemens_battery_tables.cpp siemens_board.cpp siemens_eeprom.cpp

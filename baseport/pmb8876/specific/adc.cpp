@@ -20,10 +20,13 @@ void Pmb8876AdcInit() {
 	Kern::NanoWait(KAdcPowerUpNs);
 }
 
-// One sample with aControl giving the input (MX, INV) and the current source (TC)
-EXPORT_C TInt Pmb8876Assp::MeasureAdc(TUint32 aControl) {
+// One sample with aControl giving the input (MX, INV) and the current source (TC), started aSettleNs after the input
+// is selected
+EXPORT_C TInt Pmb8876Assp::MeasureAdc(TUint32 aControl, TInt aSettleNs) {
 	NKern::FMWait(&AdcLock);
 	ADC_CTRL = ADC_CTRL_ADCON | ADC_CTRL_ENSTOP | aControl;
+	if (aSettleNs > 0)
+		Kern::NanoWait(aSettleNs);
 	ADC_CTRL |= ADC_CTRL_START;
 	TInt polls = 0;
 	while ((ADC_STAT & ADC_STAT_READY) == 0 && polls < KAdcPollLimit) {
