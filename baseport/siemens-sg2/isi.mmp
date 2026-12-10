@@ -8,7 +8,7 @@ linkas				isi.dll
 
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			../drivers/isi
-source				isi.cpp isc.cpp mtc.cpp nameservice.cpp phoneinfo.cpp
+source				isi.cpp isc.cpp mtc.cpp nameservice.cpp phoneinfo.cpp energy.cpp
 
 library				VariantTarget(ecust,lib)
 noexportlibrary

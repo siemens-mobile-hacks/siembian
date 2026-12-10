@@ -59,5 +59,6 @@ TInt IscInstallDevices();
 TInt MtcStart();
 TInt NameServiceStart();
 TInt PhoneInfoStart();
+TInt EnergyStart();
 
 #endif
