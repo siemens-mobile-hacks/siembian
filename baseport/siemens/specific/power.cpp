@@ -1,6 +1,7 @@
 #include <kernel/kernel.h>
 #include <kernel/kpower.h>
 #include <pmic.h>
+#include <battery.h>
 #include <siemens_board.h>
 
 NONSHARABLE_CLASS(DSiemensPowerController) : public DPowerController {
@@ -14,7 +15,8 @@ public:
 };
 
 // With a power controller the kernel passes the power HAL group to the registered power HAL; the text window server
-// reads any error from it as a test boot and does not start the shell
+// reads any error from it as a test boot and does not start the shell. The supply information comes from the battery
+// gauge; there is no charger model yet and no backup battery.
 NONSHARABLE_CLASS(DSiemensPowerHal) : public DPowerHal {
 public:
 	DSiemensPowerHal();
@@ -25,10 +27,28 @@ DSiemensPowerHal::DSiemensPowerHal() {
 	Register();
 }
 
-TInt DSiemensPowerHal::PowerHalFunction(TInt aFunction, TAny* /*a1*/, TAny* /*a2*/) {
-	if (aFunction == EPowerHalTestBootSequence)
-		return EFalse;
-	return KErrNotSupported;
+static TInt GetSupplyInfo(TDes8& aInfo) {
+	TBatteryInfo battery;
+	Battery::GetState(battery);
+	TSupplyInfoV1 info;
+	memclr(&info, sizeof(info));
+	info.iMainBatteryStatus = battery.iLow ? ELow : EGood;
+	info.iMainBatteryMilliVolts = battery.iMilliVolts;
+	info.iBackupBatteryStatus = EZero;
+	info.iExternalPowerPresent = EFalse;
+	Kern::InfoCopy(aInfo, reinterpret_cast<const TUint8*>(&info), sizeof(info));
+	return KErrNone;
+}
+
+TInt DSiemensPowerHal::PowerHalFunction(TInt aFunction, TAny* a1, TAny* /*a2*/) {
+	switch (aFunction) {
+		case EPowerHalTestBootSequence:
+			return EFalse;
+		case EPowerHalSupplyInfo:
+			return GetSupplyInfo(*static_cast<TDes8*>(a1));
+		default:
+			return KErrNotSupported;
+	}
 }
 
 DSiemensPowerController::DSiemensPowerController() {
