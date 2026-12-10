@@ -1,6 +1,3 @@
-// PMB8876 (S-Gold2) ASSP, after template_assp/template_assp.inf: the ASSP headers, with the generated register
-// header of pmb887x-dev they build on, and the ASSP binaries. A variant's bld.inf includes this file.
-
 PRJ_PLATFORMS
 ARMV5
 

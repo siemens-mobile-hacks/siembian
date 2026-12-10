@@ -1,5 +1,3 @@
-// BenQ-Siemens EL71 variant DLL on the PMB8876 ASSP, after template_variant/vtemplate.mmp.
-
 #define __USING_ASSP_REGISTER_API__
 #define __USING_ASSP_INTERRUPT_API__
 

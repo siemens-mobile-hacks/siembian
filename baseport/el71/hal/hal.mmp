@@ -1,5 +1,3 @@
-// PMB8876 (S-Gold2) variant HAL, after template_variant/hal/hal.mmp.
-
 #include <variant.mmh>
 
 target				VariantTarget(hal,dll)

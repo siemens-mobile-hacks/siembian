@@ -1,5 +1,3 @@
-// PMB8876 (S-Gold2) variant: 64-bit register accesses as one load or store multiple, after template_assp.cia.
-
 #include <e32cia.h>
 #include <assp.h>
 

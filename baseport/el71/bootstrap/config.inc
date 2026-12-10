@@ -1,5 +1,3 @@
-; PMB8876 (S-Gold2) bootstrap configuration
-
 	GBLL	CFG_DebugBootRom
 	GBLL	CFG_CPU_ARM926J
 

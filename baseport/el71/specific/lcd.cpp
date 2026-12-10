@@ -1,11 +1,3 @@
-// PMB8876 (S-Gold2) LCD extension for the EL71, after template_variant/specific/lcd.cpp: a 240x320 RGB565
-// frame buffer in RAM that DMA copies through the display interface (DIF) into the JBT6K71 panel controller.
-//
-// The pins, the DIF set-up and the JBT6K71 start-up follow the hardware-validated pmb887x-emu BSP tests
-// (bsp/unit/dif-v2/lcd-transport.c, bsp/unit/lcd/jbt6k71.c). The frame transfer follows the EL71 firmware
-// (traced with --trace-io DIF,DMAC): four bus bytes per 32-bit word, with the DIF bit multiplexer swapping
-// the bytes of each 16-bit pixel so that the panel gets the high byte first.
-
 #include <videodriver.h>
 #include <kernel/kernel.h>
 #include <kernel/kern_priv.h>
@@ -18,9 +10,8 @@
 
 const TUint32 KModClcRmc1 = 0x00000100;
 
-// GPIO
 const TUint KHoGpioClc = 0x00;
-const TUint KHoGpioPin = 0x20;					// one word per pin
+const TUint KHoGpioPin = 0x20;
 const TUint32 KGpioIsAlt0 = 0x00000001;
 const TUint32 KGpioOsAlt0 = 0x00000010;
 const TUint32 KGpioPsManual = 0x00000100;
@@ -47,7 +38,6 @@ enum TDifPin {
 	EGpioDifVd = 100
 };
 
-// DIF
 const TUint KHoDifClc = 0x00;
 const TUint KHoDifRunCtrl = 0x10;
 const TUint KHoDifCon = 0x20;
@@ -56,7 +46,7 @@ const TUint KHoDifCsReg = 0x28;
 const TUint KHoDifLcdTim1 = 0x2C;
 const TUint KHoDifLcdTim2 = 0x30;
 const TUint KHoDifStat = 0x38;
-const TUint KHoDifBmReg0 = 0x50;				// DIF_BMREG0 to DIF_BMREG5, one word each
+const TUint KHoDifBmReg0 = 0x50;
 const TUint KHoDifTxFifoCfg = 0xA0;
 const TUint KHoDifImsc = 0xC4;
 const TUint KHoDifIsr = 0xD0;
@@ -75,7 +65,7 @@ const TUint32 KDifStatBsy = 0x00000001;
 const TUint32 KDifTxFifoCfgTxbs8Word = 0x00000003;
 const TUint32 KDifTxFifoCfgTxfa4 = 0x00000200;
 const TUint32 KDifTxFifoCfgTxfc = 0x00010000;
-const TUint32 KDifTxBreq = 0x00000080;			// TXBREQ in DIF_IMSC, DIF_ISR and DIF_DMAE
+const TUint32 KDifTxBreq = 0x00000080;
 
 const TInt KDifBmRegCount = 6;
 static const TUint32 KDifBmRegIdentity[KDifBmRegCount] = {
@@ -86,7 +76,6 @@ static const TUint32 KDifBmRegPixelByteSwap[KDifBmRegCount] = {
 	0x358B2928, 0x0C4101EE, 0x670718A4, 0x7FDD737A, 0x56934A30, 0x000002F6
 };
 
-// JBT6K71 registers
 enum TJbtRegister {
 	EJbtOscillation = 0x000,
 	EJbtDriverOutputControl = 0x001,
@@ -385,7 +374,6 @@ void DLcdPowerHandler::PowerDownLcd() {
 		KDifTxFifoCfgTxfc, KDifBmRegIdentity);
 }
 
-// Point the panel at the start of its memory, then let DMA move the whole frame buffer as 32-bit words
 void DLcdPowerHandler::SendFrame() {
 	if (!iDisplayOn || iFrameInProgress)
 		return;
@@ -534,7 +522,6 @@ void DLcdPowerHandler::InitialisePanel() {
 	WriteJbtRegister(EJbtDisplayControl, 0xF7FE);
 }
 
-// Eight vertical bars of the primary colours, black and white, over a horizontal grey ramp
 void DLcdPowerHandler::SplashScreen() {
 	static const TUint16 KBars[] = {
 		0xFFFF, 0xFFE0, 0x07FF, 0x07E0, 0xF81F, 0xF800, 0x001F, 0x0000
@@ -591,7 +578,6 @@ void DLcdPowerHandler::HandleMsg() {
 	msg->Complete(KErrNone, ETrue);
 }
 
-// Block the calling thread until the LCD thread has switched the display
 void DLcdPowerHandler::WsSwitchScreen(TBool aOn) {
 	TThreadMessage& m = Kern::Message();
 	m.iValue = aOn;

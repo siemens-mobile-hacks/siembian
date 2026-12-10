@@ -1,6 +1,3 @@
-// PMB8876 (S-Gold2) GPIO extension: the GPIO API on the pins of the GPIO module and the SCU external interrupt
-// lines, after template_assp/gpio.mmp.
-
 #include <variant.mmh>
 #include "kernel/kern_ext.mmh"
 

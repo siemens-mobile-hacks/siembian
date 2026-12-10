@@ -1,5 +1,3 @@
-// PMB8876 (S-Gold2) ASSP: the Asic functions common to every PMB8876 board, after template_assp/assp.cpp.
-
 #include "pmb8876_priv.h"
 
 DECLARE_STANDARD_ASSP()
@@ -59,7 +57,6 @@ EXPORT_C TInt Pmb8876Assp::MsTickPeriod() {
 	return KMsTickPeriod;
 }
 
-// The real time clock is not supported yet
 EXPORT_C TInt Pmb8876Assp::SystemTimeInSecondsFrom2000(TInt& /*aTime*/) {
 	return KErrNotSupported;
 }
@@ -68,7 +65,6 @@ EXPORT_C TInt Pmb8876Assp::SetSystemTimeInSecondsFrom2000(TInt /*aTime*/) {
 	return KErrNotSupported;
 }
 
-// Nanoseconds of two CPU cycles, one iteration of the NanoWait loop
 EXPORT_C TUint32 Pmb8876Assp::NanoWaitCalibration() {
-	return 2000000000u / KHwCpuHz;
+	return KNanoWaitLoopCycles * 1000000000u / KHwCpuHz;
 }

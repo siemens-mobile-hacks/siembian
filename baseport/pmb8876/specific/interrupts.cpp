@@ -1,5 +1,3 @@
-// PMB8876 (S-Gold2) variant: the Interrupt API on the VIC.
-
 #include "pmb8876_priv.h"
 
 __ASSERT_COMPILE(sizeof(SInterruptHandler) == 8);	// Pmb8876Interrupt::IrqDispatch indexes the table

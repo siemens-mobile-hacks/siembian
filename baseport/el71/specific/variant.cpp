@@ -1,5 +1,3 @@
-// BenQ-Siemens EL71 variant: the board class on the PMB8876 ASSP, after template_variant/specific/variant.cpp.
-
 #include <pmb8876_assp.h>
 
 NONSHARABLE_CLASS(El71) : public Pmb8876Assp {

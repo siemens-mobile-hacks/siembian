@@ -1,7 +1,3 @@
-// PMB8876 (S-Gold2) ASSP: the Asic functions common to every PMB8876 board, as template_assp's TemplateAssp
-// provides them. A variant derives its board class from Pmb8876Assp and adds VariantHal() and
-// MachineConfiguration().
-
 #ifndef __PMB8876_ASSP_H__
 #define __PMB8876_ASSP_H__
 

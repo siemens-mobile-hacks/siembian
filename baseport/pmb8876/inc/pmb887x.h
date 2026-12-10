@@ -1,6 +1,3 @@
-// PMB8876 (S-Gold2) ASSP: what the generated register header of pmb887x-dev (pmb8876_regs.h, exported with
-// this file) takes from its <pmb887x.h>: the register access and bit macros, for kernel-side Symbian code.
-
 #ifndef __PMB887X_H__
 #define __PMB887X_H__
 

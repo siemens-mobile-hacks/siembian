@@ -1,22 +1,12 @@
-// PMB8876 (S-Gold2) GPIO platform-specific layer, after template_assp/gpio.cpp: the pins of the GPIO module, one
-// GPIO_PIN register each, and their interrupts through the eight external interrupt lines of the SCU.
-//
-// An interrupt line takes its input from one of a few pins, selected by the pin's input select (IS). Each line
-// detects edges only and has no documented debounce time or wake-up control, so level triggers, debounce, wake-up
-// and idle configuration are not supported. No GPIO extenders exist on PMB8876 boards.
-
 #include <kernel/kern_priv.h>
 #include <assp.h>
 #include <drivers/gpio.h>
 #include <pmb8876.h>
 
-// GPIO_PIN0 to GPIO_PIN113 (pmb887x-dev lib/data/pmb8876.cfg)
 const TInt KGpioPinCount = 114;
 
 const TInt KExtiLineCount = 8;
 
-// The pins an external interrupt line can take its input from, with the input select that routes the pin to the
-// line (the SCU:EXTIn functions of the .gpio table of pmb887x-dev lib/data/pmb8876.cfg)
 struct TExtiSource {
 	TInt iPin;
 	TInt iLine;
@@ -44,7 +34,6 @@ static const TExtiSource KExtiSources[] = {
 	{GPIO_T_OUT8,			7,	GPIO_IS_ALT4},
 };
 
-// The client bound to an external interrupt line, and the input select its pin had before
 struct TExtiLine {
 	const TExtiSource* iSource;
 	TGpioIsr iIsr;
@@ -79,7 +68,6 @@ static TLinAddr ExtiSrcRegister(TInt aLine) {
 	}
 }
 
-// KErrNone for a pin of the GPIO module; extender pin ids name hardware PMB8876 boards do not have
 static TInt CheckPin(TInt aId) {
 	if ((aId & 0xFFFF0000) != GPIO::EInternalId)
 		return KErrNotSupported;
@@ -88,7 +76,6 @@ static TInt CheckPin(TInt aId) {
 	return KErrNone;
 }
 
-// The external interrupt line bound to the pin; KErrGeneral when the pin has no interrupt bound
 static TInt FindBoundLine(TInt aId, TExtiLine*& aLine) {
 	TInt r = CheckPin(aId);
 	if (r != KErrNone)
@@ -207,8 +194,6 @@ EXPORT_C TInt GPIO::GetPinIdleConfigurationAndState(TInt /*aId*/, TInt& /*aConf*
 	return KErrNotSupported;
 }
 
-// Route the pin to the external interrupt line it can drive, which takes over the pin's input select until
-// UnbindInterrupt
 EXPORT_C TInt GPIO::BindInterrupt(TInt aId, TGpioIsr aIsr, TAny* aPtr) {
 	TInt r = CheckPin(aId);
 	if (r != KErrNone)
@@ -383,7 +368,6 @@ EXPORT_C TInt GPIO::GetOutputState(TInt aId, TGpioState& aState) {
 	return GetInputState(aId, aState);
 }
 
-// The asynchronous forms serve GPIO extenders behind a bus; the pins of the GPIO module answer synchronously
 EXPORT_C TInt GPIO::GetInputState(TInt /*aId*/, TGpioCallback* /*aCb*/) {
 	return KErrNotSupported;
 }
@@ -396,7 +380,6 @@ EXPORT_C TInt GPIO::StaticExtension(TInt /*aId*/, TInt /*aCmd*/, TAny* /*aArg1*/
 	return KErrNotSupported;
 }
 
-// Bind every external interrupt line to its dispatcher; a line requests interrupts once a client enables it
 DECLARE_STANDARD_EXTENSION() {
 	for (TInt line = 0; line < KExtiLineCount; ++line) {
 		AsspRegister::Write32(ExtiSrcRegister(line), MOD_SRC_CLRR);

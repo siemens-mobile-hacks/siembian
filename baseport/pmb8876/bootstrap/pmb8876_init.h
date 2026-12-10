@@ -1,7 +1,3 @@
-// PMB8876 (S-Gold2) ASSP bootstrap: hardware set-up in C++, called by the variant's BoardInitialiseHardware, which
-// InitialiseHardware calls with the MMU off and a stack in the internal SRAM. The functions take every board fact
-// as an argument and use no writable data: the bootstrap runs position independent from flash.
-
 #ifndef __PMB8876_INIT_H__
 #define __PMB8876_INIT_H__
 

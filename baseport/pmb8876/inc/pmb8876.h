@@ -1,10 +1,3 @@
-// PMB8876 (S-Gold2) ASSP: the module registers, their linear addresses and the interrupt numbers.
-//
-// The register, field and interrupt names (VIC_*_IRQ, VIC_IRQ_COUNT) come from the generated header of
-// pmb887x-dev. Its single-instance modules address their registers from a physical XXX_BASE; this header
-// rebinds each base the bootstrap maps to its linear address, so the generated register macros work in
-// kernel-side code.
-
 #ifndef __PMB8876_H__
 #define __PMB8876_H__
 
@@ -12,7 +5,6 @@
 #include <mmboot.h>
 #include <pmb8876_regs.h>
 
-// Physical addresses of the registers a DMA channel addresses
 const TPhysAddr KHwPhysDif = DIF_BASE;
 
 // The bootstrap maps the modules from KPrimaryIOBase in the order of GetHwBanks in pmb8876.s, one 4 KB page

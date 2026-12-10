@@ -1,18 +1,10 @@
-// PMB8876 (S-Gold2) keyboard extension for the EL71, after template_variant/specific/keyboard_interrupt.cpp: the
-// KEYPAD module scans the key matrix and debounces it; the driver turns its column states into key events.
-//
-// The KEYPAD registers and interrupts follow the hardware-validated pmb887x-emu BSP test bsp/unit/keypad; the pin
-// set-up and KEYPAD_CON are those the EL71 firmware writes (traced with --trace-io KEYPAD,GPIO). The key matrix
-// is that of the EL71 board description, bsp/lib/data/board/siemens-el71.toml and include/siemens-sg2-elka.toml.
-
 #include <kernel/kernel.h>
 #include <kernel/kpower.h>
 #include <assp.h>
 #include <e32keys.h>
 #include <pmb8876.h>
 
-// GPIO
-const TUint KHoGpioPin = 0x20;					// one word per pin
+const TUint KHoGpioPin = 0x20;
 const TUint32 KGpioIsAlt0 = 0x00000001;
 const TUint32 KGpioOsAlt0 = 0x00000010;
 const TUint32 KGpioOsAlt1 = 0x00000020;
@@ -28,7 +20,6 @@ enum TKeypadPin {
 	EGpioKpOut3 = 10
 };
 
-// KEYPAD
 const TUint KHoKeypadCon = 0x10;
 const TUint KHoKeypadPort = 0x18;				// KEYPAD_PORT0 to KEYPAD_PORT2: four columns of eight inputs each
 const TUint KHoKeypadInt0Src = 0xF0;
@@ -37,13 +28,12 @@ const TUint32 KKeypadConEl71 = 0x00000101;
 const TUint32 KModSrcSre = 0x00001000;
 const TUint32 KModSrcClrr = 0x00004000;
 
-const TInt KKeypadInputs = 5;					// KP_IN0 to KP_IN4
+const TInt KKeypadInputs = 5;
 // The scanned columns: KP_OUT0 to KP_OUT3 and KP_IN5 as column 6. A key to ground shows in all of them.
 static const TInt KKeypadColumns[] = {0, 1, 2, 3, 6};
 const TInt KKeypadColumnCount = sizeof(KKeypadColumns) / sizeof(KKeypadColumns[0]);
 const TInt KGroundRow = KKeypadColumnCount;
 
-// The standard scan code of the key at each input of each scanned column and of ground (EStdKeyNull: no key)
 static const TUint8 KKeyMap[KKeypadColumnCount + 1][KKeypadInputs] = {
 	{EStdKeyNull, '1', '4', '7', EStdKeyNkpAsterisk},
 	{EStdKeyNull, '2', '5', '8', '0'},
@@ -162,7 +152,6 @@ void DKeyboardPmb8876::ScanDfcFn(TAny* aPtr) {
 	static_cast<DKeyboardPmb8876*>(aPtr)->Scan();
 }
 
-// One bit per key, bit (row * KKeypadInputs + input) for the rows of KKeyMap
 TUint32 DKeyboardPmb8876::ReadKeys() {
 	const TUint32 KInputMask = (1u << KKeypadInputs) - 1;
 	TUint32 pressed[KKeypadColumnCount];
@@ -189,7 +178,6 @@ void DKeyboardPmb8876::Scan() {
 		iPollTimer.OneShot(NKern::TimerTicks(KKeypadPollMs), iScanDfc);
 }
 
-// Send a key event for every key whose state differs from the last one reported
 void DKeyboardPmb8876::ReportKeys(TUint32 aKeys) {
 	TUint32 changed = aKeys ^ iKeys;
 	for (TInt key = 0; changed; ++key, changed >>= 1) {

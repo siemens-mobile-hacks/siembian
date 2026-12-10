@@ -1,5 +1,3 @@
-// PMB8876 (S-Gold2) DMA extension: the version 2 DMA framework with the PL080 PSL, after template_assp/dma_v2.mmp.
-
 #include <variant.mmh>
 #include "kernel/kern_ext.mmh"
 

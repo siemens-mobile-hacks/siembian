@@ -1,9 +1,5 @@
-// PMB8876 (S-Gold2) ASSP bootstrap: hardware set-up in C++, see pmb8876_init.h.
-
 #include "pmb8876_init.h"
 
-// USART baud rate generator: BG + 1 counts down FPI1 / 16, the fractional divider passes FDV of 512 pulses
-// (pmb887x-dev lib/usart.c)
 const TUint32 KUsartFdvScale = 512;
 const TUint32 KUsartBgMax = 8192;
 const TUint32 KUsartTxFifoSize = 8;
@@ -30,8 +26,8 @@ static TUint32 EbuAddrSelMask(TUint32 aSize) {
 	return mask;
 }
 
-// SDRAM on CS1 as the EL71 firmware brings it up (FUN_a0002578 in its cgu_initialize_early): when the first word
-// does not survive a write 0x200 bytes further on, the chip has the other geometry and needs aAltControl
+// SDRAM chips of the boards differ in geometry: when the first word does not survive a write 0x200 bytes further
+// on, the chip needs aAltControl
 void Pmb8876StartSdram(TUint32 aBase, TUint32 aSize, TUint32 aBusCon, TUint32 aRefresh, TUint32 aMode,
 	TUint32 aControl, TUint32 aAltControl) {
 	EBU_CON |= EBU_CON_SDCMSEL | EBU_CON_BUSCLK_LMB_DIV2;
@@ -48,10 +44,7 @@ void Pmb8876StartSdram(TUint32 aBase, TUint32 aSize, TUint32 aBusCon, TUint32 aR
 		EBU_SDRMCON(0) = aAltControl;
 }
 
-// The boot clock profile of the EL71 firmware (cgu_initialize_early), pmb8876_clock.h: the PLL at
-// 26 MHz * (NDIV 3 + 1), powered up and locked before its bypass is removed; AHB, CPU, EBU and FPI2 from the PLL,
-// fSYS, FPI1 and AHB_PER at half of it, the DSP clock off. CLK48M_CLKSEL 1 is the firmware's value, unnamed in
-// the register header.
+// CLK48M_CLKSEL 1 has no name in the register header
 void Pmb8876StartPll() {
 	TUint32 osc = CGU_OSC;
 	CGU_OSC = osc & ~CGU_OSC_PLL_POWER_UP;
@@ -70,7 +63,6 @@ void Pmb8876StartPll() {
 	CGU_CON3 = CGU_CON3_AHB_PER_CLKSEL_PLL_DIV_2;
 }
 
-// USART0 at aBaudRate, 8N1, FIFOs on, from FPI1 of the boot clock profile
 void Pmb8876StartDebugUart(TUint32 aBaudRate) {
 	TUint32 maxBaudRate = KHwFpi1Hz / 16;
 	TUint32 divider = maxBaudRate / aBaudRate;
@@ -91,7 +83,6 @@ void Pmb8876StartDebugUart(TUint32 aBaudRate) {
 	GPIO_PIN(GPIO_USART0_TXD) = GPIO_IS_NONE | GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
 }
 
-// Wait for room in the transmit FIFO of the USART at aUsart, a physical or linear address, and queue aChar
 void Pmb8876WriteDebugChar(TUint32 aUsart, TUint32 aChar) {
 	while (((USART_FSTAT(aUsart) & USART_FSTAT_TXFFL) >> USART_FSTAT_TXFFL_SHIFT) >= KUsartTxFifoSize)
 		;

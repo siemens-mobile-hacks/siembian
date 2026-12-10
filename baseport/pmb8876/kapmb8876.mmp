@@ -1,5 +1,3 @@
-// PMB8876 (S-Gold2) ASSP: Asic, interrupt dispatch and the system tick, after template_assp/katemplate.mmp.
-
 #include <variant.mmh>
 #include "kernel/kern_ext.mmh"
 

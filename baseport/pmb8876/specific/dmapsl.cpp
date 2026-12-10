@@ -1,7 +1,3 @@
-// PMB8876 (S-Gold2) DMA platform-specific layer for the version 2 DMA framework, after
-// template_assp/dmapsl_v2.cpp: the ARM PrimeCell PL080 DMA controller with its linked list items as
-// hardware descriptors.
-
 #include <kernel/kern_priv.h>
 #include <assp.h>
 #include <drivers/dma.h>
@@ -13,9 +9,7 @@ const TUint KTransferWidth = 4;
 const TUint KMaxTransferLength = DMAC_CH_CONTROL_TRANSFER_SIZE * KTransferWidth;
 const TInt KDesCount = 64;
 
-// A DMA client: the PL080 channel it owns, the request line and SCU_DMARS source of its peripheral, and
-// whether the peripheral sits on AHB master 2 (memory is always on master 1). The request lines come from
-// the .dma table of pmb887x-emu bsp/lib/data/pmb8876.cfg; the EL71 firmware also drives DIF TX on channel 1.
+// Memory is on AHB master 1
 struct TDmaClient {
 	TInt iChannel;
 	TUint iRequest;
@@ -27,7 +21,6 @@ static const TDmaClient KDmaClients[EDmaChannelCount] = {
 	{1, 4, 0, ETrue},		// EDmaChannelDifTx
 };
 
-// A PL080 linked list item, followed by the channel configuration of the request it belongs to
 class TDmaDesc {
 public:
 	TPhysAddr iSrcAddr;
@@ -74,7 +67,6 @@ private:
 
 static TPmb8876Dmac Controller;
 
-// What this PSL implements, not everything the PL080 can do
 const SDmacCaps TPmb8876Dmac::KCaps = {
 	0,						// iChannelPriorities
 	EFalse,					// iChannelPauseAndResume
@@ -115,7 +107,7 @@ static TDmaTestInfo TestInfo = {
 	NULL,					// iSbChannels
 	0,						// iMaxDbChannels
 	NULL,					// iDbChannels
-	0,						// iMaxSgChannels: no client is a memory to memory channel
+	0,						// iMaxSgChannels
 	NULL					// iSgChannels
 };
 
@@ -131,7 +123,7 @@ static TDmaV2TestInfo TestInfoV2 = {
 	{0},					// iSbChannels
 	0,						// iMaxDbChannels
 	{0},					// iDbChannels
-	0,						// iMaxSgChannels: no client is a memory to memory channel
+	0,						// iMaxSgChannels
 	{0}						// iSgChannels
 };
 
@@ -229,8 +221,6 @@ TUint TPmb8876Dmac::AddressAlignMask(TDmaChannel& /*aChannel*/, TUint /*aSrcFlag
 	return KTransferWidth - 1;
 }
 
-// Every transfer moves 32-bit words in bursts of four; the side that is not memory is the client's
-// peripheral and paces the transfer with its request line.
 TInt TPmb8876Dmac::InitHwDes(const SDmaDesHdr& aHdr, const TDmaTransferArgs& aTransferArgs) {
 	const TDmaTransferConfig& src = aTransferArgs.iSrcConfig;
 	const TDmaTransferConfig& dst = aTransferArgs.iDstConfig;
@@ -274,7 +264,6 @@ TInt TPmb8876Dmac::InitHwDes(const SDmaDesHdr& aHdr, const TDmaTransferArgs& aTr
 	return KErrNone;
 }
 
-// Within a request only its last item raises the terminal count interrupt
 void TPmb8876Dmac::ChainHwDes(const SDmaDesHdr& aHdr, const SDmaDesHdr& aNextHdr) {
 	TDmaDesc* pD = HdrToHwDes(aHdr);
 	pD->iLli = HwDesLinToPhys(HdrToHwDes(aNextHdr));

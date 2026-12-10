@@ -1,6 +1,3 @@
-; Exception vectors at the start of the ROM, as in bootmain.s, followed by the header that the PMB8876 boot ROM
-; looks for at offset 0x30 of the flash on EBU CS0: base, inverted base, entry point and the "CJKT" magic.
-
 		INCLUDE	pmb8876.inc
 
 		B	ResetEntry

@@ -1,7 +1,3 @@
-rem BenQ-Siemens EL71 TextShell ROM (paths from the simba root): the kernel side, then the user side
-rem of kernel/eka/rombuild/base.iby and user.iby that a text shell needs.
-rem The values follow template_variant/rom/header.iby, with the moving memory model layout of its mmboot.h.
-
 romname=build/rom/el71.img
 version=0.01
 memmodel moving 0x100000 0x1000

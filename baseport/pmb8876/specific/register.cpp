@@ -1,6 +1,3 @@
-// PMB8876 (S-Gold2) variant: the read-modify-write register accesses of AsspRegister, which assp.h leaves to
-// the base port, as template_assp/register.cpp implements them.
-
 #include <assp.h>
 
 TUint64 DoRead64(TLinAddr aAddr);

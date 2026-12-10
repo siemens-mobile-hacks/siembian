@@ -1,5 +1,3 @@
-/* ELF counterpart of kernel/eka/include/kernel/arm/bootstrap.lnk: the bootstrap is position independent, linked
-   at 0, and runs from flash, so its C part has no writable data. */
 ENTRY(ResetEntry)
 
 SECTIONS {

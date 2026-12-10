@@ -1,6 +1,3 @@
-// BenQ-Siemens EL71 variant: CPU, memory model, binary names and the PMB8876 ASSP, as template_variant/variant.mmh
-// describes them.
-
 macro __CPU_ARM926J__
 
 #define MM_MOVING

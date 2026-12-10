@@ -1,5 +1,3 @@
-// BenQ-Siemens EL71 LCD extension on the PMB8876 DIF, after template_variant/exlcdtemplate.mmp.
-
 #include <variant.mmh>
 #include "kernel/kern_ext.mmh"
 

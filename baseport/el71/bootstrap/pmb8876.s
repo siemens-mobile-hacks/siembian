@@ -1,6 +1,3 @@
-; PMB8876 (S-Gold2) variant bootstrap: hardware initialisation and the BootTable functions of the generic EKA2
-; bootstrap for the EL71.
-
 		GBLL	__VARIANT_S__
 		GBLL	__PMB8876_S__
 

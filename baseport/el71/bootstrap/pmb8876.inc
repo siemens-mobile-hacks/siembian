@@ -1,10 +1,8 @@
-; PMB8876 physical memory map and the linear addresses of the bootstrap I/O mappings; the board header gives the RAM
-
 		INCLUDE	board.ginc
 
 KHwRomBaseAddr		EQU	0xA0000000		; NOR flash on EBU CS0, the ROM image starts at its first byte
 KHwRomSize			EQU	0x04000000		; 64 MB on the EL71
-KHwSramBase			EQU	0x00080000		; internal SRAM, the stack of the C++ bootstrap
+KHwSramBase			EQU	0x00080000
 KHwSramSize			EQU	0x00018000
 
 KHwBaseUsart0		EQU	0xF1000000

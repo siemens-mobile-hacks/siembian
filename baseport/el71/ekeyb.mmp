@@ -1,5 +1,3 @@
-// BenQ-Siemens EL71 keyboard extension on the PMB8876 KEYPAD, after template_variant/exkey_inttemplate.mmp.
-
 #include <variant.mmh>
 #include "kernel/kern_ext.mmh"
 
