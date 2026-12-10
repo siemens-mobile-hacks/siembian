@@ -7,8 +7,8 @@
 // header (the name, zero bytes at 10 and 11, 0xF0 at 12, 0xFF to the end) in the last 32 bytes of a 64 KiB step.
 // Its entry table grows down from the header in 32-byte entries; a block of up to 16 bytes (EELITE) or 512 bytes
 // (EEFULL) is stored just below its entry, 16 bytes in every 32, a larger one linearly at the offset the entry gives.
-// EEFULL blocks start with a version byte, and with 6 bytes of metadata when its top bit is set. A later valid entry
-// replaces an earlier one, also across partitions in address order.
+// EELITE keeps the version of a block in its entry; EEFULL blocks start with it, followed by 5 more bytes of metadata
+// when its top bit is set. A later valid entry replaces an earlier one, also across partitions in address order.
 const TUint32 KFlashBase = 0xA0000000;
 const TInt KScanWindow = 0x100000;
 const TInt KScanStep = 0x10000;
@@ -38,7 +38,7 @@ struct TPartition {
 	TPartitionType iType;
 };
 
-// EELITE keeps 16-bit ids and sizes, in the low halves of these fields
+// EELITE keeps 16-bit ids and sizes in the low halves of these fields, and the version in the top byte of iId
 struct TEntry {
 	TUint32 iState;
 	TUint32 iId;
@@ -52,6 +52,7 @@ struct TBlock {
 	const TUint8* iData;
 	TInt iSize;
 	TBool iStrided;
+	TInt iVersion;
 };
 
 static TPartition Partitions[KMaxPartitions];
@@ -154,8 +155,10 @@ static TBool DecodeEntry(const TPartition& aPartition, const TEntry* aEntry, TBl
 		aBlock.iStrided = EFalse;
 	}
 	aBlock.iSize = size;
-	if (lite)
+	if (lite) {
+		aBlock.iVersion = aEntry->iId >> 24;
 		return ETrue;
+	}
 
 	TUint8 version = *BlockByte(aBlock, 0);
 	TInt metadataSize = (version & KEeFullVersionMetadata) && version != 0xFF ? KEeFullLongMetadataSize : 1;
@@ -163,10 +166,11 @@ static TBool DecodeEntry(const TPartition& aPartition, const TEntry* aEntry, TBl
 		return EFalse;
 	aBlock.iData = BlockByte(aBlock, 1);
 	aBlock.iSize = size - metadataSize;
+	aBlock.iVersion = version;
 	return ETrue;
 }
 
-EXPORT_C TInt SiemensEeprom::ReadBlock(TInt aId, TDes8& aData) {
+EXPORT_C TInt SiemensEeprom::ReadBlock(TInt aId, TDes8& aData, TInt& aVersion) {
 	TBlock block;
 	TBool found = EFalse;
 	for (TInt p = 0; p < PartitionCount; ++p) {
@@ -192,5 +196,6 @@ EXPORT_C TInt SiemensEeprom::ReadBlock(TInt aId, TDes8& aData) {
 	aData.SetLength(block.iSize);
 	for (TInt i = 0; i < block.iSize; ++i)
 		aData[i] = *BlockByte(block, i);
+	aVersion = block.iVersion;
 	return KErrNone;
 }

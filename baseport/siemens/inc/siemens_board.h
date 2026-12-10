@@ -9,6 +9,8 @@ enum TVboostTopology {
 	EVboostSupplyEnable = 2
 };
 
+void SiemensBatteryInit();
+
 // What the phone firmware decides by HWID
 struct TSiemensModel {
 	TInt iHwid;

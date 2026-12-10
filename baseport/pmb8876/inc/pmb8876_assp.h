@@ -29,6 +29,7 @@ public:
 	IMPORT_C static TUint CpuClockInKHz();
 	IMPORT_C static TUint16 RunNorCommand(TNorCommand& aCommand);
 	IMPORT_C static TUint32 NorFlashSize();
+	IMPORT_C static TInt MeasureAdc(TUint32 aControl);
 protected:
 	IMPORT_C virtual void MsTick();
 	IMPORT_C virtual TInt MsTickIdleLimit();

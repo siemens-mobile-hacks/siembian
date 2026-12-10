@@ -63,6 +63,7 @@ void SiemensBoard::Init1() {
 void SiemensBoard::Init3() {
 	Pmb8876Assp::Init3();
 	SiemensEeprom::Init();
+	SiemensBatteryInit();
 	Kern::Printf("Siemens %s, HWID %02X, bluetooth %d, band %d", iModel->iName, iHwid, iBluetooth, iBand);
 }
 
