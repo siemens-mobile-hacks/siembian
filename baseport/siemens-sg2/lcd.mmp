@@ -5,6 +5,8 @@ target				VariantTarget(lcd,dll)
 targettype			kext
 romtarget			lcd.dll
 
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 
 sourcepath			specific
 source				lcd.cpp
