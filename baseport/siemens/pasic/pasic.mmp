@@ -1,12 +1,14 @@
 #include <variant.mmh>
 #include "kernel/kern_ext.mmh"
 
-target				VariantTarget(pasic,dll)
+target				VariantTarget(pmic,dll)
 targettype			kext
-linkas				pasic.dll
+linkas				pmic.dll
 
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			specific
 source				pasic.cpp
 

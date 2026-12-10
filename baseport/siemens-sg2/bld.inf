@@ -1,7 +1,7 @@
 #include "../pmb8876/pmb8876.inf"
-#include "../pasic/pasic.inf"
-#include "../siemens/siemens.inf"
 #include "../drivers/drivers.inf"
+#include "../siemens/siemens.inf"
+#include "../siemens/pasic/pasic.inf"
 
 PRJ_PLATFORMS
 ARMV5

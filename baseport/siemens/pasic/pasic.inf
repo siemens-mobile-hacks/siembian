@@ -3,7 +3,7 @@ ARMV5
 
 PRJ_EXPORTS
 inc/pasic.h													SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(pasic/)
-../../third_party/pmb887x-dev/lib/gen/peripheral/pmic/D1094XX.h	SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(pasic/)
+../../../third_party/pmb887x-dev/lib/gen/peripheral/pmic/D1094XX.h	SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(pasic/)
 
 PRJ_MMPFILES
 pasic

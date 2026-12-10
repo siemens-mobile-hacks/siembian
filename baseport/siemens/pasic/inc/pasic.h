@@ -3,11 +3,61 @@
 
 #include <e32def.h>
 
+// Supply numbers and voltage codes are those of the phone firmware
+enum TPasicSupply {
+	EPasicVreg1 = 0x00,
+	EPasicVreg2a = 0x01,
+	EPasicVreg2b = 0x02,
+	EPasicVreg3 = 0x03,
+	EPasicStepdown = 0x04,
+	EPasicVregmem1 = 0x05,
+	EPasicVregmem2 = 0x06,
+	EPasicVsimregA = 0x07,
+	EPasicVsimregB = 0x08,
+	EPasicVaudregA = 0x09,
+	EPasicVaudregB = 0x0A,
+	EPasicVrf1 = 0x0B,
+	EPasicVrf2 = 0x0C,
+	EPasicVrf3 = 0x0D,
+	EPasicVboost = 0x0E,
+	EPasicVibra = 0x10,
+	EPasicVregusb = 0x11,
+	EPasicVlpreg = 0x12
+};
+
+enum TPasicTurnoffReason {
+	EPasicNoReasonStored = 1,
+	EPasicUndervoltageVbatt,
+	EPasicUndervoltageReg3,
+	EPasicUndervoltageReg2a,
+	EPasicUndervoltageReg1,
+	EPasicShutdownByRegister,
+	EPasicWatchdogMinTime,
+	EPasicWatchdogMaxTime,
+	EPasicOvervoltageVbatt
+};
+
+enum TPasicControlOutput {
+	EPasicOutport,
+	EPasicLightControl0,
+	EPasicLightControl2
+};
+
 class Pasic {
 public:
-	IMPORT_C static TInt ReadRegister(TUint aRegister, TUint8& aValue);
-	IMPORT_C static TInt WriteRegister(TUint aRegister, TUint8 aValue);
-	IMPORT_C static TInt ModifyRegister(TUint aRegister, TUint8 aClearMask, TUint8 aSetMask);
+	IMPORT_C static TInt SetVoltage(TPasicSupply aSupply, TInt aCode);
+	IMPORT_C static TInt SetRegister(TUint aRegister, TUint8 aValue);
+	IMPORT_C static TUint8 Register(TUint aRegister);
+	IMPORT_C static TInt SetLightControl(TBool aLed1, TBool aLed2, TBool aLed3);
+	IMPORT_C static TInt SetLight(TInt aChannel, TInt aPercent);
+	IMPORT_C static TInt SetLightMaster(TBool aEnable);
+	IMPORT_C static TInt SetVibra(TInt aLevel);
+	IMPORT_C static TInt SetSliMode(TInt aMode);
+	IMPORT_C static TInt SetOutportMode(TInt aMode);
+	IMPORT_C static TInt SetControlOutput(TPasicControlOutput aOutput, TBool aHigh);
+	IMPORT_C static TInt SetWatchdogTimeout(TInt aSeconds);
+	IMPORT_C static TInt ReadTurnoffReason(TPasicTurnoffReason& aReason);
+	IMPORT_C static TInt PowerOff();
 };
 
 #endif

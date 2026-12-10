@@ -35,6 +35,7 @@ void SiemensBoard::ReadHardwareId() {
 	iHwid = KHwidBase + id;
 	iBluetooth = PinIsHigh(KHwDetBluetooth);
 	iBand = PinIsHigh(KHwDetBandSelect) ? KBandHigh : KBandLow;
+	iVboostTopology = iHwid == KSiemensHwidE71 ? EVboostSupplyEnable : EVboostLightControl;
 }
 
 void SiemensBoard::Init1() {
