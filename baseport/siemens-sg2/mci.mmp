@@ -16,7 +16,9 @@ source				board_mci.cpp
 library				VariantTarget(kapmb8876,lib)
 library				epbussd.lib
 library				elocd.lib
+library				dma2.lib
 epocallowdlldata
 uid					0x1000008d 0x100039e8
 capability			all
 vendorid			0x70000001
+macro				DMA_APIV2

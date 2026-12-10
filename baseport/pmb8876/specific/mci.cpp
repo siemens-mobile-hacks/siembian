@@ -1,7 +1,10 @@
 #include <drivers/mmccd_ifc.h>
 #include <drivers/sdcard.h>
+#include <drivers/dma.h>
 #include <kernel/kern_priv.h>
+#include <kernel/cache.h>
 #include <pmb8876.h>
+#include <pmb8876_dma.h>
 #include <pmb8876_clock.h>
 #include <pmb8876_mci.h>
 
@@ -12,7 +15,8 @@ const TInt KMciPowerRampUs = 10000;
 const TInt KMciInitialisationClocksUs = 1000;
 const TInt KMciWriteGapUs = 10;
 const TInt KMciBufferSize = 64 * 1024;
-const TInt KMciFifoHalfWords = 8;
+const TInt KMciDmaDesCount = 4;
+const TUint8 KMciDmaDfcPriority = 2;
 const TInt KMciCompletionDfcPriority = 1;
 const TUint32 KMciAllClear = MCI_CLEAR_CMDCRCFAILCLR | MCI_CLEAR_DATACRCFAILCLR | MCI_CLEAR_CMDTIMEOUTCLR |
 	MCI_CLEAR_DATATIMEOUTCLR | MCI_CLEAR_TXUNDERRUNCLR | MCI_CLEAR_RXOVERRUNCLR | MCI_CLEAR_CMDRESPENDCLR |
@@ -55,17 +59,24 @@ private:
 	void HandleCommandEnd(TUint32 aStatus);
 	void HandleData(TUint32 aStatus);
 	void StartDataInterrupts();
+	TInt OpenDma(TPmb8876DmaChannel aCookie, TDmaChannel*& aChannel, DDmaRequest*& aRequest);
+	TBool QueueDma(TMMCCommandDesc& aCmd);
+	static void DmaDone(DDmaRequest::TResult aResult, TAny* aPtr);
 	void Complete(TUint32 aBlockedOn, TMMCErr aErr);
 	void SetCardClock(TUint aKhz);
 	void StopHardware();
 private:
+	DPlatChunkHw* iBufferChunk;
+	TPhysAddr iBufferPhys;
 	TUint8* iBuffer;
+	TDmaChannel* iRxDma;
+	TDmaChannel* iTxDma;
+	DDmaRequest* iRxRequest;
+	DDmaRequest* iTxRequest;
 	TBool iInData;
 	TBool iRead;
 	TBool iWrite;
 	TBool iNoCrc;
-	TUint32* iData;
-	TInt iWordsLeft;
 	TDfc iCompletionDfc;
 	TUint32 iBlockedOn;
 	TMMCErr iCompletionErr;
@@ -114,15 +125,65 @@ DPmb8876MciStack::DPmb8876MciStack(TInt aBus, DMMCSocket* aSocket)
 
 TInt DPmb8876MciStack::Init() {
 	iCardArray = new TSDCardArray(this);
-	iBuffer = static_cast<TUint8*>(Kern::Alloc(KMciBufferSize));
-	if (iCardArray == NULL || iBuffer == NULL)
+	if (iCardArray == NULL)
 		return KErrNoMemory;
+	TInt r = Epoc::AllocPhysicalRam(KMciBufferSize, iBufferPhys);
+	if (r != KErrNone)
+		return r;
+	r = DPlatChunkHw::New(iBufferChunk, iBufferPhys, KMciBufferSize, EMapAttrSupRw | EMapAttrFullyBlocking);
+	if (r != KErrNone)
+		return r;
+	iBuffer = reinterpret_cast<TUint8*>(iBufferChunk->LinearAddress());
+	r = OpenDma(EDmaChannelMciRx, iRxDma, iRxRequest);
+	if (r == KErrNone)
+		r = OpenDma(EDmaChannelMciTx, iTxDma, iTxRequest);
+	if (r != KErrNone)
+		return r;
 	iCompletionDfc.SetDfcQ(MMCSocket()->DfcQ());
-	TInt r = Interrupt::Bind(VIC_MCI_INTR0_IRQ, Isr, this);
+	r = Interrupt::Bind(VIC_MCI_INTR0_IRQ, Isr, this);
 	if (r != KErrNone)
 		return r;
 	Interrupt::Enable(VIC_MCI_INTR0_IRQ);
 	return DSDStack::Init();
+}
+
+TInt DPmb8876MciStack::OpenDma(TPmb8876DmaChannel aCookie, TDmaChannel*& aChannel, DDmaRequest*& aRequest) {
+	TDmaChannel::SCreateInfo info;
+	info.iCookie = aCookie;
+	info.iDesCount = KMciDmaDesCount;
+	info.iDfcQ = MMCSocket()->DfcQ();
+	info.iDfcPriority = KMciDmaDfcPriority;
+	TInt r = TDmaChannel::Open(info, aChannel);
+	if (r != KErrNone)
+		return r;
+	aRequest = new DDmaRequest(*aChannel, DmaDone, this);
+	return aRequest != NULL ? KErrNone : KErrNoMemory;
+}
+
+// The MCI ends a transfer with DATAEND once the DMAC has moved the last word
+void DPmb8876MciStack::DmaDone(DDmaRequest::TResult /*aResult*/, TAny* /*aPtr*/) {
+}
+
+// The PL180 is the flow controller, so the data must be one contiguous run: the stack's own buffer, or a
+// physical address the media driver gives
+TBool DPmb8876MciStack::QueueDma(TMMCCommandDesc& aCmd) {
+	TPhysAddr memory;
+	if (aCmd.IsPhysicalAddress()) {
+		memory = reinterpret_cast<TPhysAddr>(aCmd.iDataMemoryP);
+	} else if (aCmd.iDataMemoryP >= iBuffer && aCmd.iDataMemoryP + aCmd.iTotalLength <= iBuffer + KMciBufferSize) {
+		memory = iBufferPhys + (aCmd.iDataMemoryP - iBuffer);
+	} else {
+		return EFalse;
+	}
+	TDmaTransferConfig memoryConfig(memory, KDmaMemAddr | KDmaPhysAddr | KDmaMemIsContiguous);
+	TDmaTransferConfig fifoConfig(KHwPhysMciFifo, KDmaPhysAddr, KDmaAddrModeConstant);
+	DDmaRequest& request = iWrite ? *iTxRequest : *iRxRequest;
+	TDmaTransferArgs args = iWrite ? TDmaTransferArgs(memoryConfig, fifoConfig) : TDmaTransferArgs(fifoConfig, memoryConfig);
+	args.iTransferCount = aCmd.iTotalLength;
+	if (request.Fragment(args) != KErrNone)
+		return EFalse;
+	request.Queue();
+	return ETrue;
 }
 
 void DPmb8876MciStack::MachineInfo(TMMCMachineInfo& aMachineInfo) {
@@ -166,6 +227,8 @@ void DPmb8876MciStack::StopHardware() {
 	MCI_DATACTRL = 0;
 	MCI_CLEAR = KMciAllClear;
 	iInData = EFalse;
+	iRxDma->CancelAll();
+	iTxDma->CancelAll();
 }
 
 // The stack also disengages after it has dropped the session, and then clears its state itself
@@ -259,17 +322,17 @@ TMMCErr DPmb8876MciStack::IssueMMCCommandSM() {
 		iInData = EFalse;
 		iWrite = hasData && cmd.iSpec.iDirection == EDirWrite;
 		iRead = hasData && !iWrite;
-		iData = reinterpret_cast<TUint32*>(cmd.iDataMemoryP);
-		iWordsLeft = hasData ? cmd.iTotalLength / sizeof(TUint32) : 0;
 
 		MCI_CLEAR = KMciAllClear;
 		if (hasData) {
+			if (!QueueDma(cmd))
+				SMF_RETURN(KMMCErrNotSupported)
 			TUint blockSizeLog2 = __e32_find_ms1_32(cmd.iBlockLength);
 			MCI_DATATIMER = KMciDataTimeoutCycles;
 			MCI_DATALENGTH = cmd.iTotalLength;
-			if (!iWrite) {
+			if (iRead) {
 				MCI_DATACTRL = MCI_DATACTRL_ENABLE | MCI_DATACTRL_DIRECTION_READ | MCI_DATACTRL_MODE_BLOCK |
-					(blockSizeLog2 << MCI_DATACTRL_BLOCKSIZE_SHIFT);
+					MCI_DATACTRL_DMAENABLE | (blockSizeLog2 << MCI_DATACTRL_BLOCKSIZE_SHIFT);
 				WaitWriteGap();
 			}
 		}
@@ -304,7 +367,7 @@ TMMCErr DPmb8876MciStack::IssueMMCCommandSM() {
 
 		TUint blockSizeLog2 = __e32_find_ms1_32(cmd.iBlockLength);
 		MCI_DATACTRL = MCI_DATACTRL_ENABLE | MCI_DATACTRL_DIRECTION_WRITE | MCI_DATACTRL_MODE_BLOCK |
-			(blockSizeLog2 << MCI_DATACTRL_BLOCKSIZE_SHIFT);
+			MCI_DATACTRL_DMAENABLE | (blockSizeLog2 << MCI_DATACTRL_BLOCKSIZE_SHIFT);
 		WaitWriteGap();
 		BlockCurrentSession(KMMCBlockOnDataTransfer);
 		StartDataInterrupts();
@@ -350,20 +413,6 @@ void DPmb8876MciStack::HandleCommandEnd(TUint32 aStatus) {
 }
 
 void DPmb8876MciStack::HandleData(TUint32 aStatus) {
-	if (iWrite) {
-		while (iWordsLeft > 0 && (MCI_STATUS & MCI_STATUS_TXFIFOHALFEMPTY)) {
-			for (TInt i = 0; i < KMciFifoHalfWords && iWordsLeft > 0; ++i, --iWordsLeft)
-				MCI_FIFO(0) = *iData++;
-		}
-		if (iWordsLeft == 0)
-			MCI_MASK0 &= ~MCI_MASK0_TXFIFOHALFEMPTY;
-	} else {
-		while (iWordsLeft > 0 && (MCI_STATUS & MCI_STATUS_RXDATAAVLBL)) {
-			*iData++ = MCI_FIFO(0);
-			--iWordsLeft;
-		}
-	}
-
 	TMMCErr err = KMMCErrNone;
 	if (aStatus & MCI_STATUS_DATACRCFAIL)
 		err = KMMCErrDataCRC;
@@ -371,7 +420,7 @@ void DPmb8876MciStack::HandleData(TUint32 aStatus) {
 		err = KMMCErrDataTimeOut;
 	else if (aStatus & (MCI_STATUS_TXUNDERRUN | MCI_STATUS_RXOVERRUN))
 		err = KMMCErrGeneral;
-	else if ((aStatus & MCI_STATUS_DATAEND) == 0 || iWordsLeft > 0)
+	else if ((aStatus & MCI_STATUS_DATAEND) == 0)
 		return;
 
 	MCI_MASK0 = 0;
@@ -380,11 +429,10 @@ void DPmb8876MciStack::HandleData(TUint32 aStatus) {
 	Complete(iRead ? KMMCBlockOnASSPFunction : KMMCBlockOnDataTransfer, err);
 }
 
-// The receive FIFO holds 16 words, so a read is drained from the interrupt that ends its command
 void DPmb8876MciStack::StartDataInterrupts() {
 	iInData = ETrue;
 	MCI_MASK0 = MCI_MASK0_DATAEND | MCI_MASK0_DATACRCFAIL | MCI_MASK0_DATATIMEOUT | MCI_MASK0_TXUNDERRUN |
-		MCI_MASK0_RXOVERRUN | MCI_MASK0_STARTBITERR | (iWrite ? MCI_MASK0_TXFIFOHALFEMPTY : MCI_MASK0_RXFIFOHALFFULL);
+		MCI_MASK0_RXOVERRUN | MCI_MASK0_STARTBITERR;
 }
 
 // The stack may only be unblocked from its own thread, not from the interrupt

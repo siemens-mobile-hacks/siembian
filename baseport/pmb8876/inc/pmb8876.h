@@ -6,6 +6,7 @@
 #include <pmb8876_regs.h>
 
 const TPhysAddr KHwPhysDifTxd = (TPhysAddr)&DIF_TXD;
+const TPhysAddr KHwPhysMciFifo = (TPhysAddr)&MCI_FIFO(0);
 
 // The bootstrap maps the modules from KPrimaryIOBase in the order of GetHwBanks in pmb8876.s, one 4 KB page
 // each but DIF and I2C

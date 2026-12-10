@@ -3,6 +3,8 @@
 
 enum TPmb8876DmaChannel {
 	EDmaChannelDifTx,
+	EDmaChannelMciRx,
+	EDmaChannelMciTx,
 	EDmaChannelCount
 };
 
