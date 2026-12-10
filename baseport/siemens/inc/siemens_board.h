@@ -3,28 +3,38 @@
 
 #include <pmb8876_assp.h>
 
-const TInt KSiemensHwidE71 = 0x2D;
-
 // Where the PMIC enables the boost converter of the lights: a phone firmware build constant
 enum TVboostTopology {
 	EVboostLightControl = 1,
 	EVboostSupplyEnable = 2
 };
 
+// What the phone firmware decides by HWID
+struct TSiemensModel {
+	TInt iHwid;
+	const char* iName;
+	TVboostTopology iVboostTopology;
+	TBool iPasicVsimregBOff;
+	TBool iLightBoostBeforeLevel;
+};
+
 class SiemensBoard : public Pmb8876Assp {
 public:
+	SiemensBoard(const TSiemensModel* aModels, TInt aModelCount);
 	virtual void Init1();
 	virtual void Init3();
 public:
 	TInt iHwid;
 	TBool iBluetooth;
 	TInt iBand;
-	TVboostTopology iVboostTopology;
+	const TSiemensModel* iModel;
 protected:
 	virtual void MsTick();
 private:
 	void ReadHardwareId();
 private:
+	const TSiemensModel* iModels;
+	TInt iModelCount;
 	TInt iWatchdogTicks;
 };
 

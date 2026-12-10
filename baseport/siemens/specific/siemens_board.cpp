@@ -19,6 +19,12 @@ const TInt KBandLow = 2;
 const TInt KPmWadogPinGpio = GPIO_DSPOUT1;
 const TInt KPmWadogPeriodMs = 2200;
 
+SiemensBoard::SiemensBoard(const TSiemensModel* aModels, TInt aModelCount)
+	: iModel(NULL),
+	iModels(aModels),
+	iModelCount(aModelCount) {
+}
+
 static TBool PinIsHigh(TInt aPin) {
 	return (GPIO_PIN(aPin) & GPIO_DATA) == GPIO_DATA_HIGH;
 }
@@ -35,17 +41,22 @@ void SiemensBoard::ReadHardwareId() {
 	iHwid = KHwidBase + id;
 	iBluetooth = PinIsHigh(KHwDetBluetooth);
 	iBand = PinIsHigh(KHwDetBandSelect) ? KBandHigh : KBandLow;
-	iVboostTopology = iHwid == KSiemensHwidE71 ? EVboostSupplyEnable : EVboostLightControl;
 }
 
 void SiemensBoard::Init1() {
 	Pmb8876Assp::Init1();
 	ReadHardwareId();
+	for (TInt i = 0; i < iModelCount; ++i) {
+		if (iModels[i].iHwid == iHwid)
+			iModel = &iModels[i];
+	}
+	if (iModel == NULL)
+		Kern::Fault("SiemensHwid", iHwid);
 }
 
 void SiemensBoard::Init3() {
 	Pmb8876Assp::Init3();
-	Kern::Printf("Siemens HWID %02X, bluetooth %d, band %d", iHwid, iBluetooth, iBand);
+	Kern::Printf("Siemens %s, HWID %02X, bluetooth %d, band %d", iModel->iName, iHwid, iBluetooth, iBand);
 }
 
 void SiemensBoard::MsTick() {

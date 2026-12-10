@@ -121,8 +121,7 @@ static TPasicFamily PasicFamily = EPasicFamilyUnknown;
 static TInt PasicRevision;
 static TInt PasicSliMode;
 static TBool LightBoostOn;
-static TInt BoardHwid;
-static TVboostTopology BoardVboostTopology;
+static const TSiemensModel* PasicModel;
 
 class TPasicLock {
 public:
@@ -264,7 +263,7 @@ static TBool IsModel4LegacyRevision(TInt aTwigoLastRevision) {
 
 static TInt SetUpModel4() {
 	SeedShadows(KPasicModel4Shadows, sizeof(KPasicModel4Shadows) / sizeof(KPasicModel4Shadows[0]));
-	if (BoardHwid == KSiemensHwidE71)
+	if (PasicModel->iPasicVsimregBOff)
 		SetShadowBits(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VSIMREGB_EN, EFalse);
 	return WriteShadows(KPasicModel4Writes, sizeof(KPasicModel4Writes));
 }
@@ -278,7 +277,7 @@ static TInt SetUpModel6() {
 	SeedShadows(KPasicModel5Shadows, sizeof(KPasicModel5Shadows) / sizeof(KPasicModel5Shadows[0]));
 	PasicShadow[D1094XX_LIGHT_CONTROL] = KPasicModel6LightControl;
 	memclr(&PasicShadow[D1094XX_LED_PATTERN_1], KPasicLedPatternCount);
-	if (BoardHwid == KSiemensHwidE71)
+	if (PasicModel->iPasicVsimregBOff)
 		SetShadowBits(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VSIMREGB_EN, EFalse);
 	TInt r = WriteShadows(KPasicModel5Writes, sizeof(KPasicModel5Writes));
 	if (r != KErrNone || PasicFamily != EPasicFamilyMozart6)
@@ -439,7 +438,7 @@ static TInt SetVoltage(TPasicSupply aSupply, TInt aCode) {
 			return SetRfSupply(D1094XX_RF_VOLTAGE_VRF3_LEVEL, D1094XX_RF_VOLTAGE_VRF3_LEVEL_SHIFT, 4,
 				D1094XX_RF_ENABLE_VRF3_EN, aCode);
 		case EPasicVboost:
-			if (BoardVboostTopology == EVboostLightControl)
+			if (PasicModel->iVboostTopology == EVboostLightControl)
 				return SetEnableBits(D1094XX_LIGHT_CONTROL, D1094XX_LIGHT_CONTROL_LED2_EN, aCode != 0);
 			return SetEnableBits(D1094XX_SUPPLY_ENABLE_2, D1094XX_SUPPLY_ENABLE_2_VBOOST_EN, aCode != 0);
 		case EPasicVibra:
@@ -524,7 +523,7 @@ static TInt SetBoostedLight(TInt aChannel, TInt aPercent) {
 			return r;
 		return StopLightBoostWhenDark();
 	}
-	if (!LightBoostOn && BoardHwid == KSiemensHwidE71) {
+	if (!LightBoostOn && PasicModel->iLightBoostBeforeLevel) {
 		TInt r = StartLightBoost();
 		if (r != KErrNone)
 			return r;
@@ -633,7 +632,7 @@ EXPORT_C TInt Pasic::SetControlOutput(TPasicControlOutput aOutput, TBool aHigh) 
 		case EPasicLightControl0:
 			return SetEnableBits(D1094XX_LIGHT_CONTROL, KLightControlOutput0, aHigh);
 		case EPasicLightControl2:
-			if (BoardVboostTopology == EVboostLightControl)
+			if (PasicModel->iVboostTopology == EVboostLightControl)
 				return KErrInUse;
 			return SetEnableBits(D1094XX_LIGHT_CONTROL, D1094XX_LIGHT_CONTROL_LED2_EN, aHigh);
 		default:
@@ -702,9 +701,7 @@ DECLARE_STANDARD_EXTENSION() {
 	TInt r = Kern::MutexCreate(PasicLock, KPasicMutexName, KPasicMutexOrder);
 	if (r != KErrNone)
 		return r;
-	SiemensBoard* board = static_cast<SiemensBoard*>(Arch::TheAsic());
-	BoardHwid = board->iHwid;
-	BoardVboostTopology = board->iVboostTopology;
+	PasicModel = static_cast<SiemensBoard*>(Arch::TheAsic())->iModel;
 	TPasicLock lock;
 	return SetUp();
 }
