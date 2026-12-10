@@ -3,7 +3,6 @@ ARMV5
 
 PRJ_EXPORTS
 inc/siemens_board.h		SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(siemens/)
-inc/siemens_ffs.h		SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(siemens/)
 
 PRJ_MMPFILES
 siemens

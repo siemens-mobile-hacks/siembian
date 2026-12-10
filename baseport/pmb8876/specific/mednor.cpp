@@ -114,16 +114,15 @@ TInt DMediaDriverNor::DoCreate() {
 	TInt r = NorBoardArea(iArea);
 	if (r != KErrNone)
 		return r;
-	TInt mapped = iArea.iBase + iArea.iSize - iArea.iBankBase;
-	r = DPlatChunkHw::New(iChunk, iArea.iBankBase, mapped, EMapAttrSupRw | EMapAttrFullyBlocking);
+	r = DPlatChunkHw::New(iChunk, iArea.iBase, iArea.iSize, EMapAttrSupRw | EMapAttrFullyBlocking);
 	if (r != KErrNone)
 		return r;
-	iBase = iChunk->LinearAddress() + (iArea.iBase - iArea.iBankBase);
+	iBase = iChunk->LinearAddress();
 
 	flash_host_t host = {FlashTimeMs, FlashIdle};
 	flash_init(host);
 	flash_die_t die;
-	iChip.address = iChunk->LinearAddress();
+	iChip.address = iBase;
 	OpenWriteWindow();
 	TBool probed = flash_chip_probe(&iChip, &die);
 	CloseWriteWindow();

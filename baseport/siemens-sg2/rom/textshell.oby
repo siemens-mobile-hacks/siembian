@@ -7,7 +7,7 @@ nowrapper
 multikernel
 
 bootbinary=build/bootstrap/bootstrap.bin
-romsize=0x01000000
+romsize=0x02F80000
 romlinearbase=0xF8000000
 romalign=0x10
 kerneldataaddress=0x64000000

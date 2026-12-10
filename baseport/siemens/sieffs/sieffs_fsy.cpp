@@ -6,10 +6,10 @@ extern "C" {
 }
 
 // The Siemens FFS of the phone firmware as a Symbian file system, on sieffs (third_party/sieffs), over a local
-// drive that gives the flash as it is (a write programs, a format erases a block). The drive spans the firmware's
-// volumes; the volume is FFS_0, in its blocks only until a format makes all of them FFS_0.
+// drive that gives the flash as it is (a write programs, a format erases a block). The volume has its own name, so
+// what the firmware's volumes left in the drive is no part of it: a drive without a block of it is not formatted.
 _LIT(KSieFfsName, "SieFfs");
-const char KVolumeName[] = "FFS_0";
+const char KVolumeName[] = "FFS_C";
 const TInt KIndexSlots = 32768;
 const TInt KDefaultChunkSize = 2048;
 const TInt KCopySize = 4096;
@@ -52,6 +52,8 @@ static TInt SymbianError(TInt aSieffsError) {
 			return KErrNoMemory;
 		case SIEFFS_ERR_RANGE:
 			return KErrArgument;
+		case SIEFFS_ERR_IO:
+			return KErrGeneral;
 		default:
 			return KErrCorrupt;
 	}
@@ -384,11 +386,12 @@ void CSieFfsMountCB::SetUpVolumeL() {
 	iSize = TInt64(blocks) * blockSize;
 }
 
-void CSieFfsMountCB::MountL(TBool /*aForceMount*/) {
+// A forced mount, which a format starts with, takes a volume not formatted yet as it is: empty and read only
+void CSieFfsMountCB::MountL(TBool aForceMount) {
 	SetUpVolumeL();
 	LeaveIfSieffsError(sieffs_mount(&iVolume, &iFlash, &iConfig));
 	iMounted = ETrue;
-	if (!sieffs_formatted(&iVolume))
+	if (!sieffs_formatted(&iVolume) && !aForceMount)
 		User::Leave(KErrCorrupt);
 	TPtrC8 volumeName(reinterpret_cast<const TUint8*>(KVolumeName));
 	HBufC* name = HBufC::NewL(volumeName.Length());

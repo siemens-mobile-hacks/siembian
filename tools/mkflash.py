@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Write an EL71 fullflash: the Symbian ROM image in the firmware area of a phone's fullflash.
 
-The phone's bootcore, BCORE and EELITE (the first 512 KB), the drive C: area and the EEFULL and EXIT blocks
-stay as they are in the base fullflash; the firmware area 0x80000..0x2000000 holds the ROM image, erased after it.
+The phone's bootcore, BCORE and EELITE (the first 512 KB), the drive C: area (0x3000000..0x3F40000) and the
+EEFULL and EXIT blocks stay as they are in the base fullflash; 0x80000..0x3000000 holds the ROM image, erased
+after it.
 """
 import argparse
 
 FLASH_SIZE = 64 * 1024 * 1024
 ROM_OFFSET = 0x00080000
-ROM_END = 0x02000000
+ROM_END = 0x03000000
 
 
 def main() -> None:
@@ -23,7 +24,7 @@ def main() -> None:
 		raise SystemExit(f"the base fullflash is {len(flash)} bytes, not {FLASH_SIZE}")
 	rom = open(args.rom, "rb").read()
 	if len(rom) > ROM_END - ROM_OFFSET:
-		raise SystemExit(f"the ROM is {len(rom)} bytes, more than the firmware area")
+		raise SystemExit(f"the ROM is {len(rom)} bytes, more than the ROM area")
 	flash[ROM_OFFSET:ROM_END] = rom + b"\xff" * (ROM_END - ROM_OFFSET - len(rom))
 	open(args.output, "wb").write(flash)
 

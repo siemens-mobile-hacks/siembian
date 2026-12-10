@@ -1,40 +1,23 @@
 #include <kernel/kernel.h>
 #include <platform.h>
 #include <pmb8876_nor.h>
-#include <siemens_ffs.h>
 
-// M58PR512J and M18: 64 MiB on CS0 in banks of 8 MiB with 256 KiB blocks; the bootcore starts the ROM at 0xA0080000
-const TUint32 KFlashBase = 0xA0000000;
-const TInt KFlashSize = 0x4000000;
-const TInt KFlashBankSize = 0x800000;
+// M58PR512J and M18: 64 MiB on CS0 in banks of 8 MiB with 256 KiB blocks. The bootcore starts the ROM at
+// 0xA0080000; C: takes the banks after it up to EEFULL, so the ROM keeps running while the flash programs, and the
+// ROM build keeps to it (romsize in textshell.oby, tools/mkflash.py)
 const TInt KFlashBlockSize = 0x40000;
 const TUint32 KRomBase = 0xA0080000;
+const TUint32 KDriveBase = 0xA3000000;
+const TUint32 KDriveEnd = 0xA3F40000;
 
-// C: is the area of the firmware's FFS volumes, searched for in the banks after the ROM, so the ROM keeps running
-// while the flash programs
 TInt NorBoardArea(TNorArea& aArea) {
 	TUint32 romEnd = KRomBase + Epoc::RomHeader().iRomSize;
-	TUint32 scanStart = (romEnd + KFlashBankSize - 1) & ~(KFlashBankSize - 1);
-	TInt scanSize = KFlashBase + KFlashSize - scanStart;
-	if (scanSize <= 0)
-		return KErrNotSupported;
-
-	DPlatChunkHw* chunk;
-	TInt r = DPlatChunkHw::New(chunk, scanStart, scanSize, EMapAttrSupRo | EMapAttrFullyBlocking);
-	if (r != KErrNone)
-		return r;
-	TInt start;
-	TInt blocks;
-	r = SiemensFindFfsArea(reinterpret_cast<const TUint8*>(chunk->LinearAddress()), scanSize, KFlashBlockSize, start,
-		blocks);
-	chunk->Close(NULL);
-	if (r != KErrNone)
-		return r;
-
-	aArea.iBase = scanStart + start;
-	aArea.iBankBase = aArea.iBase & ~(KFlashBankSize - 1);
-	aArea.iSize = blocks * KFlashBlockSize;
+	if (romEnd > KDriveBase) {
+		Kern::Printf("NOR: the ROM ends at %08X, inside C: at %08X", romEnd, KDriveBase);
+		return KErrCorrupt;
+	}
+	aArea.iBase = KDriveBase;
+	aArea.iSize = KDriveEnd - KDriveBase;
 	aArea.iBlockSize = KFlashBlockSize;
-	Kern::Printf("NOR: FFS area at %08X, %d blocks", aArea.iBase, blocks);
 	return KErrNone;
 }
