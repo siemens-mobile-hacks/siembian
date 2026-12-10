@@ -25,6 +25,7 @@ public:
 public:
 	IMPORT_C TInt SetPowerOnAlarm(TInt aSecondsFrom2000);
 	IMPORT_C static void SetCpuLevel(TPmb8876CpuLevel aLevel);
+	IMPORT_C static TUint CpuClockInKHz();
 protected:
 	IMPORT_C virtual void MsTick();
 	IMPORT_C virtual TInt MsTickIdleLimit();

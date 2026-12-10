@@ -105,3 +105,7 @@ EXPORT_C void Pmb8876Assp::SetCpuLevel(TPmb8876CpuLevel aLevel) {
 	CpuLevel = aLevel;
 	NKern::RestoreInterrupts(irq);
 }
+
+EXPORT_C TUint Pmb8876Assp::CpuClockInKHz() {
+	return KCpuLevelHz[CpuLevel] / 1000;
+}

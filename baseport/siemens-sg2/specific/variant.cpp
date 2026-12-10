@@ -23,8 +23,19 @@ Sg2Board::Sg2Board()
 	: SiemensBoard(KSg2Models, sizeof(KSg2Models) / sizeof(KSg2Models[0])) {
 }
 
-TInt Sg2Board::VariantHal(TInt /*aFunction*/, TAny* /*a1*/, TAny* /*a2*/) {
-	return KErrNotSupported;
+TInt Sg2Board::VariantHal(TInt aFunction, TAny* a1, TAny* /*a2*/) {
+	switch (aFunction) {
+		case EVariantHalVariantInfo: {
+			TVariantInfoV01Buf infoBuf;
+			TVariantInfoV01& info = infoBuf();
+			info.iRomVersion = Epoc::RomHeader().iVersion;
+			info.iProcessorClockInKHz = Pmb8876Assp::CpuClockInKHz();
+			Kern::InfoCopy(*static_cast<TDes8*>(a1), infoBuf);
+			return KErrNone;
+		}
+		default:
+			return KErrNotSupported;
+	}
 }
 
 TPtr8 Sg2Board::MachineConfiguration() {
