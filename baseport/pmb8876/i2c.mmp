@@ -1,0 +1,19 @@
+#include <variant.mmh>
+#include "../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/drivers/iic/iic_channel.mmh"
+
+target				VariantTarget(i2c,dll)
+targettype			kext
+linkas				i2c.dll
+
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+sourcepath			../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/drivers/iic
+source				IIC_PIL_SOURCE
+sourcepath			specific
+source				i2c.cpp
+
+library				VariantTarget(kapmb8876,lib)
+
+macro				MASTER_MODE
+noexportlibrary
+
+vendorid			0x70000001

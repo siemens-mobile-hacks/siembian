@@ -16,4 +16,5 @@ inc/pmb887x.h										SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(assp/pmb8876/)
 PRJ_MMPFILES
 kapmb8876
 gpio
+i2c
 dma

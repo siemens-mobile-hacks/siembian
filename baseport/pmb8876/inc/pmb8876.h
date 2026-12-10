@@ -16,7 +16,7 @@
 const TPhysAddr KHwPhysDif = DIF_BASE;
 
 // The bootstrap maps the modules from KPrimaryIOBase in the order of GetHwBanks in pmb8876.s, one 4 KB page
-// each but DIF
+// each but DIF and I2C
 const TUint KHwLinSeparation = 0x1000;
 const TLinAddr KHwBaseUsart0 = KPrimaryIOBase + 0 * KHwLinSeparation;
 const TLinAddr KHwBaseVic = KPrimaryIOBase + 1 * KHwLinSeparation;
@@ -26,6 +26,7 @@ const TLinAddr KHwBaseScu = KPrimaryIOBase + 4 * KHwLinSeparation;
 const TLinAddr KHwBaseDmac = KPrimaryIOBase + 5 * KHwLinSeparation;
 const TLinAddr KHwBaseDif = KPrimaryIOBase + 6 * KHwLinSeparation;		// 9 pages: the registers and DIF_TXD at 0x8000
 const TLinAddr KHwBaseKeypad = KPrimaryIOBase + 15 * KHwLinSeparation;
+const TLinAddr KHwBaseI2c = KPrimaryIOBase + 16 * KHwLinSeparation;		// 13 pages: the registers, I2C_TXD at 0x8000 and I2C_RXD at 0xC000
 
 #undef USART0
 #define USART0		KHwBaseUsart0
@@ -43,5 +44,7 @@ const TLinAddr KHwBaseKeypad = KPrimaryIOBase + 15 * KHwLinSeparation;
 #define DIF_BASE	KHwBaseDif
 #undef KEYPAD_BASE
 #define KEYPAD_BASE	KHwBaseKeypad
+#undef I2C_BASE
+#define I2C_BASE	KHwBaseI2c
 
 #endif

@@ -15,8 +15,9 @@ KHwBaseScu			EQU	0xF4400000
 KHwBaseKeypad		EQU	0xF4D00000
 KHwBaseTpu			EQU	0xF6400000
 KHwBaseDif			EQU	0xF7100000
+KHwBaseI2c			EQU	0xF7600000
 
-; GetHwBanks maps the modules in this order from KPrimaryIOBase, one 4 KB page each but DIF (inc/pmb8876.h has the same map)
+; GetHwBanks maps the modules in this order from KPrimaryIOBase, one 4 KB page each but DIF and I2C (inc/pmb8876.h has the same map)
 KHwLinSeparation	EQU	0x1000
 KHwLinBaseUsart0	EQU	KPrimaryIOBase + 0*KHwLinSeparation
 
