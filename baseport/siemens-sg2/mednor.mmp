@@ -10,11 +10,12 @@ SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 USERINCLUDE			inc
 USERINCLUDE			../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/include/drivers
 sourcepath			../pmb8876/specific
-source				mednor.cpp norflash.cia
+source				mednor.cpp
 sourcepath			specific
 source				board_nor.cpp
 
 library				elocd.lib
+library				VariantTarget(kapmb8876,lib)
 epocallowdlldata
 uid					0 0x100000d8
 capability			all

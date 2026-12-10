@@ -1,5 +1,5 @@
-#ifndef __NORFLASH_H__
-#define __NORFLASH_H__
+#ifndef __PMB8876_NORFLASH_H__
+#define __PMB8876_NORFLASH_H__
 
 #include <e32def.h>
 
@@ -27,10 +27,8 @@ enum TNorFlashCommand {
 const TUint16 KNorStatusReady = 0x80;
 const TUint16 KNorStatusErrors = 0x3A;
 
-// Runs a command with the flash write-enabled in the EBU and interrupts masked, and waits in WFI while the flash is
-// busy; before interrupts run, the program or erase is suspended, so any code may read the flash meanwhile, its own
-// bank too. Copied to RAM and called there; returns the flash status.
-extern "C" TUint16 NorFlashRun(TNorCommand* aCommand);
-extern "C" const TUint8 NorFlashRunEnd[];
+// Pmb8876Assp::RunNorCommand runs a command from RAM with the flash write-enabled in the EBU and interrupts masked,
+// and waits in WFI while the flash is busy; before interrupts run, the program or erase is suspended, so any code may
+// read the flash meanwhile, its own bank too. It returns the flash status.
 
 #endif

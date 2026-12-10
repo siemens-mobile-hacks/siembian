@@ -1,6 +1,7 @@
 #include <e32cia.h>
 #include <pmb8876.h>
-#include "norflash.h"
+#include <pmb8876_norflash.h>
+#include "pmb8876_priv.h"
 
 // The flash commands of the EL71 firmware's driver (flash_chip_erase_step, flash_chip_suspend): 0x70 reads the
 // status, 0xB0 suspends, 0xD0 resumes, 0x50 clears the errors, 0xFF returns to reading the array

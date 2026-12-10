@@ -46,6 +46,9 @@ public:
 void Pmb8876WaitForInterrupt();
 void Pmb8876LightSleep();
 void Pmb8876IdleInit();
+void Pmb8876NorInit();
+extern "C" TUint16 NorFlashRun(TNorCommand* aCommand);
+extern "C" const TUint8 NorFlashRunEnd[];
 void Pmb8876ClockInit();
 TInt Pmb8876RtcInitialTime();
 

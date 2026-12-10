@@ -2,6 +2,7 @@
 #define __PMB8876_ASSP_H__
 
 #include <assp.h>
+#include <pmb8876_norflash.h>
 
 enum TPmb8876CpuLevel {
 	ECpu52MHz,
@@ -26,6 +27,7 @@ public:
 	IMPORT_C TInt SetPowerOnAlarm(TInt aSecondsFrom2000);
 	IMPORT_C static void SetCpuLevel(TPmb8876CpuLevel aLevel);
 	IMPORT_C static TUint CpuClockInKHz();
+	IMPORT_C static TUint16 RunNorCommand(TNorCommand& aCommand);
 protected:
 	IMPORT_C virtual void MsTick();
 	IMPORT_C virtual TInt MsTickIdleLimit();

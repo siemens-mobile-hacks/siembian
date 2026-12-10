@@ -3,7 +3,7 @@
 #include <variantmediadef.h>
 #include <pmb8876.h>
 #include <pmb8876_nor.h>
-#include "norflash.h"
+#include <pmb8876_assp.h>
 
 _LIT(KNorPddName, "Media.Nor");
 _LIT(KNorDriveName, NOR_DRIVENAME);
@@ -18,8 +18,6 @@ const TUint16 KCfiIntelExtended = 0x0001;
 const TUint16 KCfiIntelStandard = 0x0003;
 const TUint16 KCfiIntelPerformance = 0x0200;
 const TUint16 KNorStatusLocked = 0x02;
-
-typedef TUint16 (*TNorFlashRun)(TNorCommand* aCommand);
 
 class DPhysicalDeviceMediaNor : public DPhysicalDevice {
 public:
@@ -56,7 +54,6 @@ private:
 	TNorArea iArea;
 	DPlatChunkHw* iChunk;
 	TLinAddr iBase;
-	TNorFlashRun iFlashRun;
 	TInt iWriteBufferSize;
 	TUint16 iCopy[KNorCopySize / sizeof(TUint16)];
 };
@@ -112,14 +109,6 @@ TInt DMediaDriverNor::DoCreate() {
 	if (r != KErrNone)
 		return r;
 	iBase = iChunk->LinearAddress();
-
-	TInt runSize = NorFlashRunEnd - reinterpret_cast<const TUint8*>(&NorFlashRun);
-	TAny* run = Kern::Alloc(runSize);
-	if (run == NULL)
-		return KErrNoMemory;
-	memcpy(run, reinterpret_cast<const TAny*>(&NorFlashRun), runSize);
-	Cache::IMB_Range(reinterpret_cast<TLinAddr>(run), runSize);
-	iFlashRun = reinterpret_cast<TNorFlashRun>(run);
 
 	TUint16 cfi[KCfiWords];
 	Run(0, ENorQueryCfi, 0, cfi, KCfiWords);
@@ -193,7 +182,7 @@ TUint16 DMediaDriverNor::Run(TUint32 aOffset, TUint16 aSetup, TUint16 aConfirm, 
 	command.iSetup = aSetup;
 	command.iConfirm = aConfirm;
 	command.iBusCon = &EBU_BUSCON(0);
-	return iFlashRun(&command);
+	return Pmb8876Assp::RunNorCommand(command);
 }
 
 // Every block is locked from power-up

@@ -38,6 +38,7 @@ EXPORT_C void Pmb8876Assp::Init3() {
 		Kern::Fault("EnableMsTick", r);
 	TPU_PARAM = TPU_PARAM_TINI | TPU_PARAM_FDIS;
 	Pmb8876IdleInit();
+	Pmb8876NorInit();
 }
 
 void Pmb8876Assp::MsTimerTick(TAny* aAssp) {

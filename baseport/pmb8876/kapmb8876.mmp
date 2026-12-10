@@ -9,7 +9,7 @@ SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 
 sourcepath			specific
 source				assp.cpp clock.cpp idle.cpp interrupts.cpp register.cpp rtc.cpp
-source				interrupts.cia register.cia sleep.cia
+source				interrupts.cia register.cia sleep.cia norflash.cia norflash.cpp
 
 deffile				./~/kapmb8876.def
 nostrictdef
