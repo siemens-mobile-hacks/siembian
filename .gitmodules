@@ -18,3 +18,6 @@
 [submodule "third_party/boost-regex"]
 	path = third_party/boost-regex
 	url = https://github.com/boostorg/regex.git
+[submodule "third_party/pmb887x-dev"]
+	path = third_party/pmb887x-dev
+	url = https://github.com/siemens-mobile-hacks/pmb887x-dev.git

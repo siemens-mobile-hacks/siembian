@@ -134,10 +134,10 @@ TInt DKeyboardPmb8876::Create()
 	TInt r = Kern::AddHalEntry(EHalGroupKeyboard, halFunction, this);
 	if (r != KErrNone)
 		return r;
-	r = Interrupt::Bind(EIntKeypadInt0, Isr, this);
+	r = Interrupt::Bind(VIC_KEYPAD_INT0_IRQ, Isr, this);
 	if (r != KErrNone)
 		return r;
-	r = Interrupt::Bind(EIntKeypadInt3, Isr, this);
+	r = Interrupt::Bind(VIC_KEYPAD_INT3_IRQ, Isr, this);
 	if (r != KErrNone)
 		return r;
 
@@ -224,8 +224,8 @@ void DKeyboardPmb8876::KeyboardOn()
 		return;
 	iKeyboardOn = ETrue;
 	ClearInterrupts();
-	Interrupt::Enable(EIntKeypadInt0);
-	Interrupt::Enable(EIntKeypadInt3);
+	Interrupt::Enable(VIC_KEYPAD_INT0_IRQ);
+	Interrupt::Enable(VIC_KEYPAD_INT3_IRQ);
 	iScanDfc.Enque();
 	}
 
@@ -234,8 +234,8 @@ void DKeyboardPmb8876::KeyboardOff()
 	if (!iKeyboardOn)
 		return;
 	iKeyboardOn = EFalse;
-	Interrupt::Disable(EIntKeypadInt0);
-	Interrupt::Disable(EIntKeypadInt3);
+	Interrupt::Disable(VIC_KEYPAD_INT0_IRQ);
+	Interrupt::Disable(VIC_KEYPAD_INT3_IRQ);
 	iPollTimer.Cancel();
 	iScanDfc.Cancel();
 	ReportKeys(0);

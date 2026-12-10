@@ -7,7 +7,7 @@ target				VariantTarget(kapmb8876,dll)
 targettype			var
 linkas				kapmb8876.dll
 
-systeminclude		inc
+systeminclude		inc ../../third_party/pmb887x-dev/lib/gen
 
 sourcepath			specific
 source				assp.cpp interrupts.cpp register.cpp

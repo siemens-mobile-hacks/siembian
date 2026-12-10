@@ -7,7 +7,7 @@ target				VariantTarget(lcd,dll)
 targettype			kext
 romtarget			lcd.dll
 
-systeminclude		inc
+systeminclude		inc ../../third_party/pmb887x-dev/lib/gen
 
 sourcepath			specific
 source				lcd.cpp

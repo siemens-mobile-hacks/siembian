@@ -23,40 +23,38 @@ void Pmb8876::Init1()
 
 void Pmb8876::Init3()
 	{
-	TInt r = Interrupt::Bind(EIntTpuInt0, MsTimerTick, NTimerQ::TimerAddress());
+	TInt r = Interrupt::Bind(VIC_TPU_INT0_IRQ, MsTimerTick, NTimerQ::TimerAddress());
 	if (r != KErrNone)
 		Kern::Fault("BindMsTick", r);
 
 	// The TPU counter wraps once per tick; INT0 compares with 0, so it requests an interrupt at each wrap
-	AsspRegister::Write32(KHwBaseTpu + KHoTpuParam, 0);
-	AsspRegister::Write32(KHwBaseTpu + KHoTpuClc, KTpuClcRmc1);
-	AsspRegister::Write32(KHwBaseTpu + KHoTpuGsmClk1, KTpuGsmClkK);
-	AsspRegister::Write32(KHwBaseTpu + KHoTpuGsmClk2, KTpuGsmClkL);
-	AsspRegister::Write32(KHwBaseTpu + KHoTpuGsmClk3, KTpuGsmClk3LoadInit);
-	AsspRegister::Write32(KHwBaseTpu + KHoTpuOverflow, KTpuTicksPerMsTick - 1);
-	AsspRegister::Write32(KHwBaseTpu + KHoTpuInt0, 0);
-	AsspRegister::Write32(KHwBaseTpu + KHoTpuSrc0, KModSrcClrr);
-	AsspRegister::Write32(KHwBaseTpu + KHoTpuSrc0, KModSrcSre);
+	TPU_PARAM = 0;
+	TPU_CLC = KTpuClcRmc << MOD_CLC_RMC_SHIFT;
+	TPU_GSMCLK1 = KTpuGsmClkK;
+	TPU_GSMCLK2 = KTpuGsmClkL;
+	TPU_GSMCLK3 = TPU_GSMCLK3_LOAD | TPU_GSMCLK3_INIT;
+	TPU_OVERFLOW = KTpuTicksPerMsTick - 1;
+	TPU_INT(0) = 0;
+	TPU_SRC(0) = MOD_SRC_CLRR;
+	TPU_SRC(0) = MOD_SRC_SRE;
 
-	r = Interrupt::Enable(EIntTpuInt0);
+	r = Interrupt::Enable(VIC_TPU_INT0_IRQ);
 	if (r != KErrNone)
 		Kern::Fault("EnableMsTick", r);
-	AsspRegister::Write32(KHwBaseTpu + KHoTpuParam, KTpuParamTiniFdis);
+	TPU_PARAM = TPU_PARAM_TINI | TPU_PARAM_FDIS;
 	}
 
 void Pmb8876::MsTimerTick(TAny* aTimerQ)
 	{
-	AsspRegister::Write32(KHwBaseTpu + KHoTpuSrc0, KModSrcClrr | KModSrcSre);
+	TPU_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
 	((NTimerQ*)aTimerQ)->Tick();
 	}
 
 void Pmb8876::DebugOutput(TUint aChar)
 	{
-	TUint32 txFifoLevel;
-	do
-		txFifoLevel = (AsspRegister::Read32(KHwBaseUsart0 + KHoUsartFstat) & KUsartFstatTxffl) >> KUsartFstatTxfflShift;
-	while (txFifoLevel >= KUsartFifoSize);
-	AsspRegister::Write32(KHwBaseUsart0 + KHoUsartTxb, aChar);
+	while (((USART_FSTAT(USART0) & USART_FSTAT_TXFFL) >> USART_FSTAT_TXFFL_SHIFT) >= KUsartTxFifoSize)
+		;
+	USART_TXB(USART0) = aChar;
 	}
 
 // The interrupt that ends the wait is taken once interrupts are restored, so none is lost before the wait

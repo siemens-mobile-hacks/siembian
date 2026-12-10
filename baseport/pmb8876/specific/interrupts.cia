@@ -9,14 +9,14 @@ __NAKED__ void Pmb8876Interrupt::IrqDispatch()
 	{
 	asm("stmfd	sp!, {r4, lr} ");
 	asm("ldr	r4, __KHwBaseVic ");
-	asm("ldr	r12, [r4, #%a0]" : : "i" (KHoVicIrqCurrent));
+	asm("ldr	r12, [r4, #%a0]" : : "i" ((TLinAddr)&VIC_IRQ_CURRENT - KHwBaseVic));
 	asm("ldr	r3, __KHandlers ");
 	asm("add	r3, r3, r12, lsl #3 ");		// sizeof(SInterruptHandler) == 8
 	asm("adr	lr, 1f ");
 	asm("ldmia	r3, {r0, pc} ");			// iIsr(iPtr)
 	asm("1: ");
 	asm("mov	r0, #1 ");
-	asm("str	r0, [r4, #%a0]" : : "i" (KHoVicIrqAck));
+	asm("str	r0, [r4, #%a0]" : : "i" ((TLinAddr)&VIC_IRQ_ACK - KHwBaseVic));
 	__POPRET("r4,");
 
 	asm("__KHwBaseVic: ");

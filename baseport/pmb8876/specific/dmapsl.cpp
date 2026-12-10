@@ -214,7 +214,7 @@ TInt TPmb8876Dmac::Create()
 		AsspRegister::Modify32(KHwBaseScu + KHoScuDmars, sourceBit, client.iRequestSource ? sourceBit : 0);
 		iChannels[i].iClient = &client;
 
-		TInt irq = EIntDmacCh0 + client.iChannel;
+		TInt irq = VIC_DMAC_CH0_IRQ + client.iChannel;
 		r = Interrupt::Bind(irq, TcIsr, &iChannels[i]);
 		if (r != KErrNone)
 			return r;
@@ -222,10 +222,10 @@ TInt TPmb8876Dmac::Create()
 		if (r != KErrNone)
 			return r;
 		}
-	r = Interrupt::Bind(EIntDmacErr, ErrIsr, this);
+	r = Interrupt::Bind(VIC_DMAC_ERR_IRQ, ErrIsr, this);
 	if (r != KErrNone)
 		return r;
-	return Interrupt::Enable(EIntDmacErr);
+	return Interrupt::Enable(VIC_DMAC_ERR_IRQ);
 	}
 
 void TPmb8876Dmac::Start(TPmb8876SgChannel& aChannel, const SDmaDesHdr& aHdr)

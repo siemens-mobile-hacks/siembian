@@ -4,20 +4,20 @@
 
 __ASSERT_COMPILE(sizeof(SInterruptHandler) == 8);	// Pmb8876Interrupt::IrqDispatch indexes the table
 
-SInterruptHandler Pmb8876Interrupt::Handlers[KPmb8876InterruptCount];
+SInterruptHandler Pmb8876Interrupt::Handlers[VIC_IRQ_COUNT];
 
 static TBool IsValidInterrupt(TInt aId)
 	{
-	return aId >= 0 && aId < KPmb8876InterruptCount;
+	return aId >= 0 && aId < VIC_IRQ_COUNT;
 	}
 
 void Pmb8876Interrupt::Init1()
 	{
-	for (TInt id = 0; id < KPmb8876InterruptCount; ++id)
+	for (TInt id = 0; id < VIC_IRQ_COUNT; ++id)
 		{
 		Handlers[id].iPtr = (TAny*)id;
 		Handlers[id].iIsr = Spurious;
-		AsspRegister::Write32(KHwBaseVic + KHoVicCon + id * 4, 0);
+		VIC_CON(id) = 0;
 		}
 	Arm::SetIrqHandler((TLinAddr)IrqDispatch);
 	Arm::SetFiqHandler((TLinAddr)FiqDispatch);
@@ -54,7 +54,7 @@ EXPORT_C TInt Interrupt::Unbind(TInt anId)
 	TInt r = KErrGeneral;
 	if (handler.iIsr != Pmb8876Interrupt::Spurious)
 		{
-		AsspRegister::Write32(KHwBaseVic + KHoVicCon + anId * 4, 0);
+		VIC_CON(anId) = 0;
 		handler.iPtr = (TAny*)anId;
 		handler.iIsr = Pmb8876Interrupt::Spurious;
 		r = KErrNone;
@@ -69,7 +69,7 @@ EXPORT_C TInt Interrupt::Enable(TInt anId)
 		return KErrArgument;
 	if (Pmb8876Interrupt::Handlers[anId].iIsr == Pmb8876Interrupt::Spurious)
 		return KErrNotReady;
-	AsspRegister::Write32(KHwBaseVic + KHoVicCon + anId * 4, KVicConPriority);
+	VIC_CON(anId) = KVicConPriorityLowest;
 	return KErrNone;
 	}
 
@@ -77,7 +77,7 @@ EXPORT_C TInt Interrupt::Disable(TInt anId)
 	{
 	if (!IsValidInterrupt(anId))
 		return KErrArgument;
-	AsspRegister::Write32(KHwBaseVic + KHoVicCon + anId * 4, 0);
+	VIC_CON(anId) = 0;
 	return KErrNone;
 	}
 

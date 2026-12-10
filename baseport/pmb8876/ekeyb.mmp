@@ -7,7 +7,7 @@ target				VariantTarget(ekeyb,dll)
 targettype			kext
 romtarget			ekeyb.dll
 
-systeminclude		inc
+systeminclude		inc ../../third_party/pmb887x-dev/lib/gen
 
 sourcepath			specific
 source				keyboard.cpp

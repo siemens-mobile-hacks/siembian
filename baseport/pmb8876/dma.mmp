@@ -8,7 +8,7 @@ targettype			kext
 linkas				dma.dll
 noexportlibrary
 
-systeminclude		inc
+systeminclude		inc ../../third_party/pmb887x-dev/lib/gen
 
 sourcepath			../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/drivers/dma
 source				dma2_pil.cpp dma2_shared.cpp
