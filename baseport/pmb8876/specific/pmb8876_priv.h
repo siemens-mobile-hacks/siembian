@@ -46,6 +46,7 @@ public:
 void Pmb8876WaitForInterrupt();
 void Pmb8876LightSleep();
 void Pmb8876IdleInit();
+void Pmb8876ClockInit();
 TInt Pmb8876RtcInitialTime();
 
 #endif

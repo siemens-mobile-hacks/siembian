@@ -13,6 +13,7 @@ EXPORT_C void Pmb8876Assp::Init1() {
 	Pmb8876Interrupt::Init1();
 	RTC_CLC = KRtcClcRmc << MOD_CLC_RMC_SHIFT;
 	Kern::SetInitialTimeHandler(Pmb8876RtcInitialTime);
+	Pmb8876ClockInit();
 }
 
 EXPORT_C void Pmb8876Assp::Init3() {

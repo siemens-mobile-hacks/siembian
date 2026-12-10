@@ -1,0 +1,107 @@
+#include "pmb8876_priv.h"
+
+// The CPU profiles of the phone firmware: only the ARM and AHB clocks and the EBU clock source change, so no other
+// module needs to be reprogrammed. The EBU must be told when its clock is not the AHB clock (SCU_EBUCLC2) and runs
+// its SDRAM clock mode SDCMSEL only at 52 MHz (SCU_EBUCLC1 handshake around EBU_CON).
+const TUint32 KCguCon2CpuPath = CGU_CON2_CPU_DIV_EN | CGU_CON2_CPU_DIV | CGU_CON2_EBU_CLKSEL;
+const TUint32 KCguCpuDivideBy2 = 1 << CGU_CON2_CPU_DIV_SHIFT;
+const TUint32 KCguPhase2 = CGU_OSC_PHASE2_POWER_UP | CGU_OSC_PHASE2_BYPASS_N;
+const TUint32 KScuEbuClcRequest = 1 << SCU_EBUCLC2_FLAG1_SHIFT;
+
+// PHASE1 139 MHz (DSP), PHASE2 208 MHz (AHB at 208 MHz), PHASE3 52 MHz, PHASE4 96 MHz from the 104 MHz PLL
+const TUint32 KCguPhaseConfig = (1 << CGU_CON0_PHASE1_K1_SHIFT) | (3 << CGU_CON0_PHASE1_K2_SHIFT) |
+	(1 << CGU_CON0_PHASE2_K1_SHIFT) | (0 << CGU_CON0_PHASE2_K2_SHIFT) |
+	(4 << CGU_CON0_PHASE3_K1_SHIFT) | (0 << CGU_CON0_PHASE3_K2_SHIFT) |
+	(2 << CGU_CON0_PHASE4_K1_SHIFT) | (1 << CGU_CON0_PHASE4_K2_SHIFT);
+
+static const TUint KCpuLevelHz[] = {52000000, 104000000, 208000000};
+
+static TPmb8876CpuLevel CpuLevel = ECpu104MHz;
+static TBool EbuClockAsync;
+static TNanoWaitHandler KernelNanoWait;
+
+static void SetEbuClockAsync(TBool aAsync) {
+	if (aAsync == EbuClockAsync)
+		return;
+	if (aAsync)
+		SCU_EBUCLC2 |= KScuEbuClcRequest;
+	else
+		SCU_EBUCLC2 &= ~KScuEbuClcRequest;
+	while ((SCU_EBUCLC2 & SCU_EBUCLC2_READY) == 0)
+		;
+	EbuClockAsync = aAsync;
+}
+
+static void SetSdramClockMode(TBool aSelect) {
+	SCU_EBUCLC1 |= KScuEbuClcRequest;
+	while ((SCU_EBUCLC1 & SCU_EBUCLC1_READY) == 0)
+		;
+	if (aSelect)
+		EBU_CON |= EBU_CON_SDCMSEL;
+	else
+		EBU_CON &= ~EBU_CON_SDCMSEL;
+	SCU_EBUCLC1 = 0;
+}
+
+static void SetAhbSource(TUint32 aSource) {
+	CGU_CON1 = (CGU_CON1 & ~CGU_CON1_AHB_CLKSEL) | aSource;
+}
+
+static void SetCpuPath(TUint32 aPath) {
+	CGU_CON2 = (CGU_CON2 & ~KCguCon2CpuPath) | aPath;
+}
+
+static void SelectCpu52MHz() {
+	SetCpuPath(CGU_CON2_CPU_DIV_EN | KCguCpuDivideBy2 | CGU_CON2_EBU_CLKSEL_PLL);
+	SetEbuClockAsync(ETrue);
+	SetAhbSource(CGU_CON1_AHB_CLKSEL_PLL);
+	CGU_OSC &= ~KCguPhase2;
+	SetSdramClockMode(ETrue);
+}
+
+static void SelectCpu104MHz() {
+	SetAhbSource(CGU_CON1_AHB_CLKSEL_PLL);
+	SetEbuClockAsync(EFalse);
+	SetCpuPath(CGU_CON2_EBU_CLKSEL_AHB);
+	CGU_OSC &= ~KCguPhase2;
+	SetSdramClockMode(EFalse);
+}
+
+// The kernel calibrates its delay loop once, at the boot CPU clock
+static void NanoWait(TUint32 aInterval) {
+	KernelNanoWait((TUint64) aInterval * KCpuLevelHz[CpuLevel] / KHwCpuHz);
+}
+
+// The phase shifter output needs about a microsecond after power-up
+static void SelectCpu208MHz() {
+	if ((CGU_OSC & KCguPhase2) != KCguPhase2) {
+		CGU_OSC |= KCguPhase2;
+		NanoWait(1000);
+	}
+	SetCpuPath(KCguCpuDivideBy2 | CGU_CON2_EBU_CLKSEL_PLL);
+	SetEbuClockAsync(ETrue);
+	SetAhbSource(CGU_CON1_AHB_CLKSEL_PHASE2);
+	SetSdramClockMode(EFalse);
+}
+
+void Pmb8876ClockInit() {
+	CGU_CON0 = KCguPhaseConfig;
+	KernelNanoWait = Kern::SetNanoWaitHandler(NanoWait);
+}
+
+EXPORT_C void Pmb8876Assp::SetCpuLevel(TPmb8876CpuLevel aLevel) {
+	TInt irq = NKern::DisableAllInterrupts();
+	switch (aLevel) {
+		case ECpu52MHz:
+			SelectCpu52MHz();
+			break;
+		case ECpu104MHz:
+			SelectCpu104MHz();
+			break;
+		case ECpu208MHz:
+			SelectCpu208MHz();
+			break;
+	}
+	CpuLevel = aLevel;
+	NKern::RestoreInterrupts(irq);
+}

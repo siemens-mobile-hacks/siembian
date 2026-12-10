@@ -3,6 +3,12 @@
 
 #include <assp.h>
 
+enum TPmb8876CpuLevel {
+	ECpu52MHz,
+	ECpu104MHz,
+	ECpu208MHz
+};
+
 class Pmb8876Assp : public Asic {
 public:
 	IMPORT_C Pmb8876Assp();
@@ -18,6 +24,7 @@ public:
 	IMPORT_C virtual TUint32 NanoWaitCalibration();
 public:
 	IMPORT_C TInt SetPowerOnAlarm(TInt aSecondsFrom2000);
+	IMPORT_C static void SetCpuLevel(TPmb8876CpuLevel aLevel);
 protected:
 	IMPORT_C virtual void MsTick();
 	IMPORT_C virtual TInt MsTickIdleLimit();

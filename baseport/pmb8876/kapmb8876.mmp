@@ -8,7 +8,7 @@ linkas				kapmb8876.dll
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 
 sourcepath			specific
-source				assp.cpp idle.cpp interrupts.cpp register.cpp rtc.cpp
+source				assp.cpp clock.cpp idle.cpp interrupts.cpp register.cpp rtc.cpp
 source				interrupts.cia register.cia sleep.cia
 
 deffile				./~/kapmb8876.def
