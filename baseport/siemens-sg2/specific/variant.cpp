@@ -1,40 +1,44 @@
 #include <kernel/kernel.h>
-#include <pmb8876.h>
-#include <pmb8876_assp.h>
+#include <siemens_board.h>
 
-// The PMIC switches the phone off unless its watchdog input sees an edge at least every few seconds, and no
-// sooner than 450 ms after the previous one; the EL71 firmware toggles it from the frame interrupt every 2.2 s,
-// so the edges keep coming while the kernel is still starting
-const TInt KPmWadogPinGpio = GPIO_DSPOUT1;
-const TInt KPmWadogPeriodMs = 2200;
-
-NONSHARABLE_CLASS(El71) : public Pmb8876Assp {
-public:
-	virtual TInt VariantHal(TInt aFunction, TAny* a1, TAny* a2);
-	virtual TPtr8 MachineConfiguration();
-protected:
-	virtual void MsTick();
-private:
-	TInt iWatchdogTicks;
+struct TSg2Model {
+	TInt iHwid;
+	const char* iName;
 };
 
-GLDEF_D El71 TheVariant;
+static const TSg2Model KSg2Models[] = {
+	{0x28, "EL71"},
+	{0x2D, "E71"},
+};
+
+NONSHARABLE_CLASS(Sg2Board) : public SiemensBoard {
+public:
+	virtual void Init3();
+	virtual TInt VariantHal(TInt aFunction, TAny* a1, TAny* a2);
+	virtual TPtr8 MachineConfiguration();
+};
+
+GLDEF_D Sg2Board TheVariant;
 
 EXPORT_C Asic* VariantInitialise() {
 	return &TheVariant;
 }
 
-void El71::MsTick() {
-	if (--iWatchdogTicks > 0)
-		return;
-	iWatchdogTicks = KPmWadogPeriodMs * 1000 / MsTickPeriod();
-	GPIO_PIN(KPmWadogPinGpio) ^= GPIO_DATA;
+void Sg2Board::Init3() {
+	SiemensBoard::Init3();
+	for (TUint i = 0; i < sizeof(KSg2Models) / sizeof(KSg2Models[0]); ++i) {
+		if (KSg2Models[i].iHwid == iHwid) {
+			Kern::Printf("Siemens SG2 board: %s", KSg2Models[i].iName);
+			return;
+		}
+	}
+	Kern::Fault("Sg2Hwid", iHwid);
 }
 
-TInt El71::VariantHal(TInt /*aFunction*/, TAny* /*a1*/, TAny* /*a2*/) {
+TInt Sg2Board::VariantHal(TInt /*aFunction*/, TAny* /*a1*/, TAny* /*a2*/) {
 	return KErrNotSupported;
 }
 
-TPtr8 El71::MachineConfiguration() {
+TPtr8 Sg2Board::MachineConfiguration() {
 	return TPtr8((TUint8*)&Kern::MachineConfig(), sizeof(TMachineConfig), sizeof(TMachineConfig));
 }

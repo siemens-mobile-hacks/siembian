@@ -1,0 +1,10 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				siemens.lib
+targettype			klib
+
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
+sourcepath			specific
+source				siemens_board.cpp

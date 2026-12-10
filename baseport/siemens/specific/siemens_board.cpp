@@ -1,0 +1,55 @@
+#include <kernel/kernel.h>
+#include <pmb8876.h>
+#include <siemens_board.h>
+
+const TInt KHwDetMobType1 = GPIO_PIPESTAT0;
+const TInt KHwDetMobType2 = GPIO_PIPESTAT1;
+const TInt KHwDetMobType3 = GPIO_PIPESTAT2;
+const TInt KHwDetMobType4 = GPIO_TRACEPKT0;
+const TInt KHwDetBluetooth = GPIO_TRACEPKT1;
+const TInt KHwDetBandSelect = GPIO_TRACEPKT3;
+const TUint32 KHwDetInputConfig = GPIO_PS_MANUAL | GPIO_DIR_IN | GPIO_PDPU_NONE;
+const TInt KHwidBase = 0x20;
+const TInt KBandHigh = 1;
+const TInt KBandLow = 2;
+
+// The PMIC switches the phone off unless its watchdog input sees an edge at least every few seconds, and no
+// sooner than 450 ms after the previous one; the firmware toggles it from the frame interrupt every 2.2 s, so the
+// edges keep coming while the kernel is still starting
+const TInt KPmWadogPinGpio = GPIO_DSPOUT1;
+const TInt KPmWadogPeriodMs = 2200;
+
+static TBool PinIsHigh(TInt aPin) {
+	return (GPIO_PIN(aPin) & GPIO_DATA) == GPIO_DATA_HIGH;
+}
+
+void SiemensBoard::ReadHardwareId() {
+	const TInt KHwDetPins[] = {
+		KHwDetMobType1, KHwDetMobType2, KHwDetMobType3, KHwDetMobType4, KHwDetBluetooth, KHwDetBandSelect
+	};
+	for (TUint i = 0; i < sizeof(KHwDetPins) / sizeof(KHwDetPins[0]); ++i)
+		GPIO_PIN(KHwDetPins[i]) = KHwDetInputConfig;
+
+	TInt id = (PinIsHigh(KHwDetMobType4) << 3) | (PinIsHigh(KHwDetMobType3) << 2) |
+		(PinIsHigh(KHwDetMobType2) << 1) | PinIsHigh(KHwDetMobType1);
+	iHwid = KHwidBase + id;
+	iBluetooth = PinIsHigh(KHwDetBluetooth);
+	iBand = PinIsHigh(KHwDetBandSelect) ? KBandHigh : KBandLow;
+}
+
+void SiemensBoard::Init1() {
+	Pmb8876Assp::Init1();
+	ReadHardwareId();
+}
+
+void SiemensBoard::Init3() {
+	Pmb8876Assp::Init3();
+	Kern::Printf("Siemens HWID %02X, bluetooth %d, band %d", iHwid, iBluetooth, iBand);
+}
+
+void SiemensBoard::MsTick() {
+	if (--iWatchdogTicks > 0)
+		return;
+	iWatchdogTicks = KPmWadogPeriodMs * 1000 / MsTickPeriod();
+	GPIO_PIN(KPmWadogPinGpio) ^= GPIO_DATA;
+}

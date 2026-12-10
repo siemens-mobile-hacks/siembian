@@ -1,4 +1,4 @@
-romname=build/rom/el71.img
+romname=build/rom/sg2.img
 version=0.01
 memmodel moving 0x100000 0x1000
 debugport 0
@@ -17,27 +17,27 @@ dataaddress=0x400000
 defaultstackreserve=0x200000
 romchecksum=0x12345678
 
-primary[0x09880001]=	build/epoc32/release/armv5/urel/_el71_ekern.exe		\sys\bin\ekern.exe
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_kapmb8876.dll		\sys\bin\kapmb8876.dll
-variant[0x09880001]=	build/epoc32/release/armv5/urel/_el71_ecust.dll			\sys\bin\ecust.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_dma_v2.dll		\sys\bin\dma.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_gpio.dll			\sys\bin\gpio.dll
+primary[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_ekern.exe		\sys\bin\ekern.exe
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_kapmb8876.dll		\sys\bin\kapmb8876.dll
+variant[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_ecust.dll			\sys\bin\ecust.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_dma_v2.dll		\sys\bin\dma.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_gpio.dll			\sys\bin\gpio.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/iic.dll					\sys\bin\iic.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_i2c.dll			\sys\bin\i2c.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_pasic.dll			\sys\bin\pasic.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_i2c.dll			\sys\bin\i2c.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_pasic.dll			\sys\bin\pasic.dll
 device[0x09880001]=		build/epoc32/release/armv5/urel/ecomm.ldd				\sys\bin\ecomm.ldd
-device[0x09880001]=		build/epoc32/release/armv5/urel/_el71_euart.pdd			\sys\bin\euart.pdd
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_lcd.dll			\sys\bin\lcd.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_ekeyb.dll		\sys\bin\ekeyb.dll
+device[0x09880001]=		build/epoc32/release/armv5/urel/_sg2_euart.pdd			\sys\bin\euart.pdd
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_lcd.dll			\sys\bin\lcd.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_ekeyb.dll		\sys\bin\ekeyb.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/elocd.ldd				\sys\bin\elocd.ldd
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_medint.pdd		\sys\bin\medint.pdd
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_medint.pdd		\sys\bin\medint.pdd
 extension[0x09880001]=	build/epoc32/release/armv5/urel/exstart.dll				\sys\bin\exstart.dll
 
 file=					build/epoc32/release/armv5/urel/euser.dll				\sys\bin\euser.dll
 file=					build/epoc32/release/armv5/urel/drtaeabi.dll			\sys\bin\drtaeabi.dll
 file=					build/epoc32/release/armv5/urel/scppnwdl.dll			\sys\bin\scppnwdl.dll
-file=					build/epoc32/release/armv5/urel/_el71_hal.dll		\sys\bin\hal.dll
-file=					build/epoc32/release/armv5/urel/_el71_ekdata.dll		\sys\bin\ekdata.dll
+file=					build/epoc32/release/armv5/urel/_sg2_hal.dll		\sys\bin\hal.dll
+file=					build/epoc32/release/armv5/urel/_sg2_ekdata.dll		\sys\bin\ekdata.dll
 file=					build/epoc32/release/armv5/urel/ektran.dll				\sys\bin\ektran.dll
 secondary=				build/epoc32/release/armv5/urel/efile.exe				\sys\bin\efile.exe		fixed heapmax=0x40000
 file=					build/epoc32/release/armv5/urel/efsrv.dll				\sys\bin\efsrv.dll

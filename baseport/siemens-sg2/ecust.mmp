@@ -8,8 +8,11 @@ target				VariantTarget(ecust,dll)
 targettype			var
 linkas				ecust.dll
 
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 sourcepath			specific
 source				variant.cpp
+
+staticlibrary		siemens.lib
 
 deffile				./~/ecust.def
 nostrictdef
