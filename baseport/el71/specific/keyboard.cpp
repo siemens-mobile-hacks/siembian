@@ -4,29 +4,11 @@
 #include <e32keys.h>
 #include <pmb8876.h>
 
-const TUint KHoGpioPin = 0x20;
-const TUint32 KGpioIsAlt0 = 0x00000001;
-const TUint32 KGpioOsAlt0 = 0x00000010;
-const TUint32 KGpioOsAlt1 = 0x00000020;
-const TUint32 KGpioPpenOpenDrain = 0x00001000;
-const TUint32 KGpioPdpuPullUp = 0x00002000;
-const TUint32 KGpioEnaqOn = 0x00008000;
-
-enum TKeypadPin {
-	EGpioKpIn0 = 0,
-	EGpioKpIn4 = 4,
-	EGpioKpIn5Out6 = 5,
-	EGpioKpOut0 = 7,
-	EGpioKpOut3 = 10
-};
-
-const TUint KHoKeypadCon = 0x10;
-const TUint KHoKeypadPort = 0x18;				// KEYPAD_PORT0 to KEYPAD_PORT2: four columns of eight inputs each
-const TUint KHoKeypadInt0Src = 0xF0;
-const TUint KHoKeypadInt3Src = 0xFC;
-const TUint32 KKeypadConEl71 = 0x00000101;
-const TUint32 KModSrcSre = 0x00001000;
-const TUint32 KModSrcClrr = 0x00004000;
+const TUint32 KKeypadInputConfig = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN | GPIO_PDPU_PULLUP | GPIO_ENAQ_ON;
+const TUint32 KKeypadOutputConfig = GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_PPEN_OPENDRAIN;
+const TUint32 KKeypadIn5Out6Config = GPIO_OS_ALT1 | GPIO_PS_ALT | GPIO_PPEN_OPENDRAIN;
+const TUint32 KKeypadCon = (1 << KEYPAD_CON_FIRST_REPEAT_DELAY_SHIFT) | (1 << KEYPAD_CON_NEXT_REPEAT_DELAY_SHIFT);
+const TInt KKeypadPortCount = 3;
 
 const TInt KKeypadInputs = 5;
 // The scanned columns: KP_OUT0 to KP_OUT3 and KP_IN5 as column 6. A key to ground shows in all of them.
@@ -38,20 +20,16 @@ static const TUint8 KKeyMap[KKeypadColumnCount + 1][KKeypadInputs] = {
 	{EStdKeyNull, '1', '4', '7', EStdKeyNkpAsterisk},
 	{EStdKeyNull, '2', '5', '8', '0'},
 	{EStdKeyNull, '3', '6', '9', EStdKeyHash},
-	{EStdKeyUpArrow, EStdKeyRightArrow, EStdKeyEnter, EStdKeyLeftArrow, EStdKeyDownArrow},	// navigation key
-	// send, music, play/pause, left and right soft keys; the right soft key is the clear key of the shell
-	{EStdKeyYes, EStdKeyApplication0, EStdKeyApplication1, EStdKeyDevice0, EStdKeyBackspace},
+	{EStdKeyUpArrow, EStdKeyRightArrow, EStdKeyDevice3, EStdKeyLeftArrow, EStdKeyDownArrow},	// navigation key
+	// send, music, play/pause, left and right soft keys
+	{EStdKeyYes, EStdKeyApplication0, EStdKeyApplication1, EStdKeyDevice0, EStdKeyDevice1},
 	// to ground: end call (ON_OFF_OUT of the PMIC drives KP_IN0), camera, push to talk, volume up and down
 	{EStdKeyNo, EStdKeyApplication2, EStdKeyApplication3, EStdKeyIncVolume, EStdKeyDecVolume}
 };
 
-// While a key is held, the column states are read again at this interval: the module raises INT0 when a key is
-// pressed and INT3 when the keys are released, and nothing while a key is held (bsp/unit/keypad)
-const TInt KKeypadPollMs = 20;
-
 const TKeyboard KConfigKeyboardType = EKeyboard_Keypad;
-const TInt KConfigKeyboardDeviceKeys = 0;
-const TInt KConfigKeyboardAppsKeys = 0;
+const TInt KConfigKeyboardDeviceKeys = 3;
+const TInt KConfigKeyboardAppsKeys = 4;
 
 _LIT(KLitKeyboard, "Keyboard");
 
@@ -66,23 +44,22 @@ public:
 	virtual void PowerDown(TPowerState);
 private:
 	static void Isr(TAny* aPtr);
-	static void ScanDfcFn(TAny* aPtr);
+	static void KeysDfcFn(TAny* aPtr);
 	static void PowerUpDfcFn(TAny* aPtr);
 	static void PowerDownDfcFn(TAny* aPtr);
-	void Scan();
 	void ReportKeys(TUint32 aKeys);
 	void KeyboardOn();
 	void KeyboardOff();
 	void ClearInterrupts();
-	static TUint32 ReadKeys();
+	static TUint32 DecodeKeys(const TUint32 aPorts[KKeypadPortCount]);
 public:
 	TMessageQue iMsgQ;
 private:
 	TDfcQue* iDfcQ;
-	TDfc iScanDfc;
+	TDfc iKeysDfc;
 	TDfc iPowerUpDfc;
 	TDfc iPowerDownDfc;
-	NTimer iPollTimer;
+	TUint32 iPorts[KKeypadPortCount];
 	TUint32 iKeys;
 	TBool iKeyboardOn;
 };
@@ -101,14 +78,14 @@ static void rxMsg(TAny* aPtr) {
 DKeyboardPmb8876::DKeyboardPmb8876()
 	: DPowerHandler(KLitKeyboard),
 	iMsgQ(rxMsg, this, NULL, 1),
-	iScanDfc(ScanDfcFn, this, 1),
+	iKeysDfc(KeysDfcFn, this, 1),
 	iPowerUpDfc(PowerUpDfcFn, this, 6),
 	iPowerDownDfc(PowerDownDfcFn, this, 7) {
 }
 
 TInt DKeyboardPmb8876::Create() {
 	iDfcQ = Kern::DfcQue0();
-	iScanDfc.SetDfcQ(iDfcQ);
+	iKeysDfc.SetDfcQ(iDfcQ);
 	iPowerUpDfc.SetDfcQ(iDfcQ);
 	iPowerDownDfc.SetDfcQ(iDfcQ);
 	iMsgQ.SetDfcQ(iDfcQ);
@@ -124,12 +101,14 @@ TInt DKeyboardPmb8876::Create() {
 	if (r != KErrNone)
 		return r;
 
-	for (TInt pin = EGpioKpIn0; pin <= EGpioKpIn4; ++pin)
-		AsspRegister::Write32(KHwBaseGpio + KHoGpioPin + pin * 4, KGpioIsAlt0 | KGpioPdpuPullUp | KGpioEnaqOn);
-	for (TInt pin = EGpioKpOut0; pin <= EGpioKpOut3; ++pin)
-		AsspRegister::Write32(KHwBaseGpio + KHoGpioPin + pin * 4, KGpioOsAlt0 | KGpioPpenOpenDrain);
-	AsspRegister::Write32(KHwBaseGpio + KHoGpioPin + EGpioKpIn5Out6 * 4, KGpioOsAlt1 | KGpioPpenOpenDrain);
-	AsspRegister::Write32(KHwBaseKeypad + KHoKeypadCon, KKeypadConEl71);
+	for (TInt pin = GPIO_KP_IN0; pin <= GPIO_KP_IN4; ++pin)
+		GPIO_PIN(pin) = KKeypadInputConfig;
+	for (TInt pin = GPIO_KP_OUT0; pin <= GPIO_KP_OUT3; ++pin)
+		GPIO_PIN(pin) = KKeypadOutputConfig;
+	GPIO_PIN(GPIO_KP_IN5) = KKeypadIn5Out6Config;
+	KEYPAD_CON = KKeypadCon;
+	KEYPAD_INT1_SRC = 0;
+	KEYPAD_INT2_SRC = 0;
 
 	Add();
 	KeyboardOn();
@@ -137,29 +116,40 @@ TInt DKeyboardPmb8876::Create() {
 }
 
 void DKeyboardPmb8876::ClearInterrupts() {
-	AsspRegister::Write32(KHwBaseKeypad + KHoKeypadInt0Src, KModSrcClrr | KModSrcSre);
-	AsspRegister::Write32(KHwBaseKeypad + KHoKeypadInt3Src, KModSrcClrr | KModSrcSre);
+	KEYPAD_INT0_SRC = MOD_SRC_CLRR | MOD_SRC_SRE;
+	KEYPAD_INT3_SRC = MOD_SRC_CLRR | MOD_SRC_SRE;
 }
 
+// INT0 comes with every change of the matrix while a key is pressed, INT3 when the last key is released; the
+// ports hold the matrix the module debounced for that event
 void DKeyboardPmb8876::Isr(TAny* aPtr) {
 	DKeyboardPmb8876& keyboard = *static_cast<DKeyboardPmb8876*>(aPtr);
 	keyboard.ClearInterrupts();
+	for (TInt i = 0; i < KKeypadPortCount; ++i)
+		keyboard.iPorts[i] = KEYPAD_PORT(i);
 	Interrupt::AddTimingEntropy();
-	keyboard.iScanDfc.Add();
+	keyboard.iKeysDfc.Add();
 }
 
-void DKeyboardPmb8876::ScanDfcFn(TAny* aPtr) {
-	static_cast<DKeyboardPmb8876*>(aPtr)->Scan();
+void DKeyboardPmb8876::KeysDfcFn(TAny* aPtr) {
+	DKeyboardPmb8876& keyboard = *static_cast<DKeyboardPmb8876*>(aPtr);
+	if (!keyboard.iKeyboardOn)
+		return;
+	TUint32 ports[KKeypadPortCount];
+	TInt irq = NKern::DisableAllInterrupts();
+	for (TInt i = 0; i < KKeypadPortCount; ++i)
+		ports[i] = keyboard.iPorts[i];
+	NKern::RestoreInterrupts(irq);
+	keyboard.ReportKeys(DecodeKeys(ports));
 }
 
-TUint32 DKeyboardPmb8876::ReadKeys() {
+TUint32 DKeyboardPmb8876::DecodeKeys(const TUint32 aPorts[KKeypadPortCount]) {
 	const TUint32 KInputMask = (1u << KKeypadInputs) - 1;
 	TUint32 pressed[KKeypadColumnCount];
 	TUint32 grounded = KInputMask;
 	for (TInt row = 0; row < KKeypadColumnCount; ++row) {
 		TInt column = KKeypadColumns[row];
-		TUint32 port = ~AsspRegister::Read32(KHwBaseKeypad + KHoKeypadPort + (column / 4) * 4);
-		pressed[row] = (port >> ((column % 4) * 8)) & KInputMask;
+		pressed[row] = (~aPorts[column / 4] >> ((column % 4) * 8)) & KInputMask;
 		grounded &= pressed[row];
 	}
 
@@ -167,15 +157,6 @@ TUint32 DKeyboardPmb8876::ReadKeys() {
 	for (TInt row = 0; row < KKeypadColumnCount; ++row)
 		keys |= (pressed[row] & ~grounded) << (row * KKeypadInputs);
 	return keys;
-}
-
-void DKeyboardPmb8876::Scan() {
-	if (!iKeyboardOn)
-		return;
-
-	ReportKeys(ReadKeys());
-	if (iKeys)
-		iPollTimer.OneShot(NKern::TimerTicks(KKeypadPollMs), iScanDfc);
 }
 
 void DKeyboardPmb8876::ReportKeys(TUint32 aKeys) {
@@ -195,10 +176,12 @@ void DKeyboardPmb8876::KeyboardOn() {
 	if (iKeyboardOn)
 		return;
 	iKeyboardOn = ETrue;
+	for (TInt i = 0; i < KKeypadPortCount; ++i)
+		iPorts[i] = KEYPAD_PORT(i);
 	ClearInterrupts();
 	Interrupt::Enable(VIC_KEYPAD_INT0_IRQ);
 	Interrupt::Enable(VIC_KEYPAD_INT3_IRQ);
-	iScanDfc.Enque();
+	iKeysDfc.Enque();
 }
 
 void DKeyboardPmb8876::KeyboardOff() {
@@ -207,8 +190,7 @@ void DKeyboardPmb8876::KeyboardOff() {
 	iKeyboardOn = EFalse;
 	Interrupt::Disable(VIC_KEYPAD_INT0_IRQ);
 	Interrupt::Disable(VIC_KEYPAD_INT3_IRQ);
-	iPollTimer.Cancel();
-	iScanDfc.Cancel();
+	iKeysDfc.Cancel();
 	ReportKeys(0);
 }
 

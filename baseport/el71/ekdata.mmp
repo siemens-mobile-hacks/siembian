@@ -4,7 +4,7 @@ target				VariantTarget(ekdata,dll)
 targettype			dll
 linkas				ekdata.dll
 
-sourcepath			../../symbian/oss.FCL.sf.os.kernelhwsrv/bsptemplate/asspandvariant/template_variant/specific
+sourcepath			specific
 source				keymap.cpp
 
 OS_LAYER_SYSTEMINCLUDE_SYMBIAN
