@@ -13,6 +13,7 @@ const TInt KDisplayVersionMinor = 1;
 const TInt KDisplayVersionBuild = 1071;
 
 enum TDisplayControl {
+	EDisplayUpdateScreen = 8,
 	EDisplayUpdateRect = 9,
 	EDisplaySetScreen = 10,
 	EDisplayGetInfo = 11,
@@ -110,6 +111,7 @@ TInt DDisplayChannel::Request(TInt aReqNo, TAny* a1, TAny* a2) {
 
 TInt DDisplayChannel::Control(TInt aFunction, TAny* a1) {
 	switch (aFunction) {
+		case EDisplayUpdateScreen:
 		case EDisplayUpdateRect:
 			if (iFrozen)
 				++iFrozenUpdates;
