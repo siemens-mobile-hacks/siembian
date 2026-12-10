@@ -14,4 +14,5 @@ PRJ_MMPFILES
 kapmb8876
 gpio
 i2c
+uart
 dma

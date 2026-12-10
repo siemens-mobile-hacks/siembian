@@ -16,7 +16,7 @@ $MMPBUILD extension "$EKA/bld.inf"
 for mmp in "$EKA/compsupp/gcce/ksrt_gcce.mmp" "$EKA/kernel/kc_exe.mmp" "$EKA/kernel/evar.mmp" \
 		"$EKA/kernel/eext.mmp" "$EKA/kernel/edev.mmp" "$EKA/kernel/ekern_lib.mmp" "$EKA/kernel/ekern.mmp" \
 		baseport/pmb8876/kapmb8876.mmp "$EKA/drivers/dma/dma2_lib.mmp" baseport/pmb8876/dma.mmp baseport/pmb8876/gpio.mmp \
-		"$EKA/drivers/iic/iic.mmp" baseport/pmb8876/i2c.mmp \
+		"$EKA/drivers/iic/iic.mmp" baseport/pmb8876/i2c.mmp "$EKA/drivers/ecomm/ecomm.mmp" baseport/pmb8876/uart.mmp \
 		"$VARIANT_DIR/ecust.mmp" "$VARIANT_DIR/lcd.mmp" "$VARIANT_DIR/ekeyb.mmp" "$EKA/drivers/locmedia/elocd.mmp" \
 		"$EKA/drivers/medint/medint.mmp" "$EKA/kernel/exstart.mmp"; do
 	$MMPBUILD build -I "$VARIANT_DIR" "$mmp"
