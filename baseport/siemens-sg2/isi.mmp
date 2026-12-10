@@ -1,0 +1,17 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(isi,dll)
+targettype			kext
+romtarget			isi.dll
+linkas				isi.dll
+
+sourcepath			../drivers/isi
+source				isi.cpp isc.cpp mtc.cpp nameservice.cpp
+
+noexportlibrary
+deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/empty.def
+epocallowdlldata
+uid					0x1000008d 0x100039e8
+capability			all
+vendorid			0x70000001

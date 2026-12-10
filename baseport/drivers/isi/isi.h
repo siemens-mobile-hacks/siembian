@@ -1,0 +1,62 @@
+#ifndef __ISI_H__
+#define __ISI_H__
+
+#include <kernel/kernel.h>
+
+// ISI messages between the S60 user side and the modem as the ISC channels carry them (Nokia ISA frame):
+// [0] media, [1] receiver device, [2] sender device, [3] resource, [4..5] length of the rest after byte 5 (little-endian
+// inside Symbian), [6] receiver object, [7] sender object, [8] transaction id, [9] message id, [10..] data
+const TInt KIsiMaxFrame = 2048;
+const TInt KIsiHeaderSize = 10;
+
+enum TIsiFrameOffset {
+	EIsiMedia = 0,
+	EIsiReceiverDevice = 1,
+	EIsiSenderDevice = 2,
+	EIsiResource = 3,
+	EIsiLength = 4,
+	EIsiReceiverObject = 6,
+	EIsiSenderObject = 7,
+	EIsiTransaction = 8,
+	EIsiMessage = 9,
+	EIsiData = 10
+};
+
+struct TIsiFrame {
+	TIsiFrame* iNext;
+	TInt iLength;
+	TUint8 iData[KIsiMaxFrame];
+};
+
+// A channel the router delivers to: Deliver runs in the router's thread and takes the frame
+class MIsiEndpoint {
+public:
+	virtual void Deliver(TIsiFrame* aFrame) = 0;
+};
+
+// The modem side for one resource, run in the router's thread
+class MIsiServer {
+public:
+	virtual void HandleRequest(const TIsiFrame& aRequest) = 0;
+};
+
+// The ISI router of the modem model
+class IsiRouter {
+public:
+	static TInt Attach(MIsiEndpoint* aEndpoint, TInt aObject, const TDesC8& aServedResources);
+	static void Detach(MIsiEndpoint* aEndpoint);
+	static TInt Subscribe(MIsiEndpoint* aEndpoint, const TDesC8& aIndications);
+	static TInt Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame);
+	static void Register(TUint8 aResource, MIsiServer* aServer);
+	static void Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData);
+	static void NotIdentified(const TIsiFrame& aRequest);
+	static void Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData);
+	static void Free(TIsiFrame* aFrame);
+};
+
+// The ISC channel devices and the servers of the modem model, started with the router
+TInt IscInstallDevices();
+TInt MtcStart();
+TInt NameServiceStart();
+
+#endif
