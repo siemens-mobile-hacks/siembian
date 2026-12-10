@@ -19,7 +19,8 @@ const TUint32 KTpuGsmClkL = 2;
 const TUint32 KTpuFsysDivider = 12;
 const TUint32 KTpuOverflowMax = 32767;
 
-const TUint32 KNanoWaitLoopCycles = 2;
+// The kernel delay loop is a subtraction and a taken branch: 1 + 3 cycles on the ARM926EJ-S
+const TUint32 KNanoWaitLoopCycles = 4;
 
 const TUint32 KRtcClcRmc = 1;
 
