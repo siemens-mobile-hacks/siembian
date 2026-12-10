@@ -51,9 +51,9 @@ private:
 	void Unlock();
 public:
 	MIsiServer* iServers[KIsiResources];
+	TDynamicDfcQue* iDfcQ;
 private:
 	DMutex* iMutex;
-	TDynamicDfcQue* iDfcQ;
 	TDfc iRequestDfc;
 	NFastMutex iQueueLock;
 	TIsiFrame* iRequestHead;
@@ -349,6 +349,10 @@ void IsiRouter::NotIdentified(const TIsiFrame& aRequest) {
 	TheIsiRouter->NotIdentified(aRequest);
 }
 
+TDfcQue* IsiRouter::DfcQ() {
+	return TheIsiRouter->iDfcQ;
+}
+
 void IsiRouter::Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData) {
 	TheIsiRouter->Indicate(aResource, aMessage, aData);
 }
@@ -372,6 +376,8 @@ DECLARE_STANDARD_EXTENSION() {
 		r = PhoneInfoStart();
 	if (r == KErrNone)
 		r = EnergyStart();
+	if (r == KErrNone)
+		r = LightsStart();
 	if (r == KErrNone)
 		r = IscInstallDevices();
 	return r;

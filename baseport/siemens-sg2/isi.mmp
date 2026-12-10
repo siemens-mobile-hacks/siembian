@@ -8,9 +8,10 @@ linkas				isi.dll
 
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			../drivers/isi
-source				isi.cpp isc.cpp mtc.cpp nameservice.cpp phoneinfo.cpp energy.cpp
+source				isi.cpp isc.cpp mtc.cpp nameservice.cpp phoneinfo.cpp energy.cpp lights.cpp
 
 library				VariantTarget(ecust,lib)
+library				VariantTarget(pmic,lib)
 noexportlibrary
 deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/empty.def
 epocallowdlldata

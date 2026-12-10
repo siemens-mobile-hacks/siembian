@@ -34,7 +34,7 @@ public:
 	virtual void Deliver(TIsiFrame* aFrame) = 0;
 };
 
-// The modem side for one resource, run in the router's thread
+// The modem side for one resource, run in the router's thread; IsiRouter::DfcQ runs its timers in the same thread
 class MIsiServer {
 public:
 	virtual void HandleRequest(const TIsiFrame& aRequest) = 0;
@@ -52,6 +52,7 @@ public:
 	static void NotIdentified(const TIsiFrame& aRequest);
 	static void Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData);
 	static void Free(TIsiFrame* aFrame);
+	static TDfcQue* DfcQ();
 };
 
 // The ISC channel devices and the servers of the modem model, started with the router
@@ -60,5 +61,6 @@ TInt MtcStart();
 TInt NameServiceStart();
 TInt PhoneInfoStart();
 TInt EnergyStart();
+TInt LightsStart();
 
 #endif
