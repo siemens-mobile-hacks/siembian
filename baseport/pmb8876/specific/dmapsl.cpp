@@ -9,46 +9,8 @@
 #include <pmb8876.h>
 #include <pmb8876_dma.h>
 
-// PL080 registers (ARM PrimeCell DMA Controller PL080 TRM)
-const TUint KHoDmacTcStatus = 0x04;
-const TUint KHoDmacTcClear = 0x08;
-const TUint KHoDmacErrStatus = 0x0C;
-const TUint KHoDmacErrClear = 0x10;
-const TUint KHoDmacConfig = 0x30;
-const TUint KHoDmacChSrcAddr = 0x100;		// one block of KDmacChannelStride bytes per channel
-const TUint KHoDmacChDstAddr = 0x104;
-const TUint KHoDmacChLli = 0x108;
-const TUint KHoDmacChControl = 0x10C;
-const TUint KHoDmacChConfig = 0x110;
-const TUint KDmacChannelStride = 0x20;
-
-const TUint32 KDmacConfigEnable = 0x00000001;
-
-const TUint32 KDmacControlTransferSizeMax = 0xFFF;
-const TUint32 KDmacControlSbSize4 = 0x00001000;
-const TUint32 KDmacControlDbSize4 = 0x00008000;
-const TUint32 KDmacControlSWidth32 = 0x00080000;
-const TUint32 KDmacControlDWidth32 = 0x00400000;
-const TUint32 KDmacControlSAhb2 = 0x01000000;
-const TUint32 KDmacControlDAhb2 = 0x02000000;
-const TUint32 KDmacControlSi = 0x04000000;
-const TUint32 KDmacControlDi = 0x08000000;
-const TUint32 KDmacControlI = 0x80000000;
-
-const TUint32 KDmacChConfigEnable = 0x00000001;
-const TUint KDmacChConfigSrcPeriphShift = 1;
-const TUint KDmacChConfigDstPeriphShift = 6;
-const TUint32 KDmacChConfigFlowMemToMem = 0x00000000;
-const TUint32 KDmacChConfigFlowMemToPer = 0x00000800;
-const TUint32 KDmacChConfigFlowPerToMem = 0x00001000;
-const TUint32 KDmacChConfigIntMaskErr = 0x00004000;
-const TUint32 KDmacChConfigIntMaskTc = 0x00008000;
-
-// SCU_DMARS: one bit per DMA request line selects which of its two sources drives it
-const TUint KHoScuDmars = 0x84;
-
 const TUint KTransferWidth = 4;
-const TUint KMaxTransferLength = KDmacControlTransferSizeMax * KTransferWidth;
+const TUint KMaxTransferLength = DMAC_CH_CONTROL_TRANSFER_SIZE * KTransferWidth;
 const TInt KDesCount = 64;
 
 // A DMA client: the PL080 channel it owns, the request line and SCU_DMARS source of its peripheral, and
@@ -82,8 +44,6 @@ public:
 // until the terminal count interrupt of the running request starts it.
 class TPmb8876SgChannel : public TDmaSgChannel
 	{
-public:
-	inline TLinAddr Register(TUint aOffset) const;
 public:
 	const TDmaClient* iClient;
 	const SDmaDesHdr* iPending;
@@ -190,11 +150,6 @@ EXPORT_C const TDmaV2TestInfo& DmaTestInfoV2()
 	return TestInfoV2;
 	}
 
-inline TLinAddr TPmb8876SgChannel::Register(TUint aOffset) const
-	{
-	return KHwBaseDmac + aOffset + iClient->iChannel * KDmacChannelStride;
-	}
-
 TPmb8876Dmac::TPmb8876Dmac()
 	: TDmac(KInfo)
 	{
@@ -206,12 +161,12 @@ TInt TPmb8876Dmac::Create()
 	if (r != KErrNone)
 		return r;
 
-	AsspRegister::Write32(KHwBaseDmac + KHoDmacConfig, KDmacConfigEnable);
+	DMAC_CONFIG = DMAC_CONFIG_ENABLE;
 	for (TInt i = 0; i < EDmaChannelCount; ++i)
 		{
 		const TDmaClient& client = KDmaClients[i];
 		TUint32 sourceBit = 1u << client.iRequest;
-		AsspRegister::Modify32(KHwBaseScu + KHoScuDmars, sourceBit, client.iRequestSource ? sourceBit : 0);
+		AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&SCU_DMARS), sourceBit, client.iRequestSource ? sourceBit : 0);
 		iChannels[i].iClient = &client;
 
 		TInt irq = VIC_DMAC_CH0_IRQ + client.iChannel;
@@ -232,11 +187,12 @@ void TPmb8876Dmac::Start(TPmb8876SgChannel& aChannel, const SDmaDesHdr& aHdr)
 	{
 	const TDmaDesc* pD = HdrToHwDes(aHdr);
 	__KTRACE_OPT(KDMA, Kern::Printf(">TPmb8876Dmac::Start channel=%d des=0x%08X", aChannel.iClient->iChannel, pD));
-	AsspRegister::Write32(aChannel.Register(KHoDmacChSrcAddr), pD->iSrcAddr);
-	AsspRegister::Write32(aChannel.Register(KHoDmacChDstAddr), pD->iDstAddr);
-	AsspRegister::Write32(aChannel.Register(KHoDmacChLli), pD->iLli);
-	AsspRegister::Write32(aChannel.Register(KHoDmacChControl), pD->iControl);
-	AsspRegister::Write32(aChannel.Register(KHoDmacChConfig), pD->iConfig | KDmacChConfigEnable);
+	TInt n = aChannel.iClient->iChannel;
+	DMAC_CH_SRC_ADDR(n) = pD->iSrcAddr;
+	DMAC_CH_DST_ADDR(n) = pD->iDstAddr;
+	DMAC_CH_LLI(n) = pD->iLli;
+	DMAC_CH_CONTROL(n) = pD->iControl;
+	DMAC_CH_CONFIG(n) = pD->iConfig | DMAC_CH_CONFIG_ENABLE;
 	}
 
 // Start the request waiting behind the one that has just ended; the PIL links the descriptor headers of
@@ -270,16 +226,16 @@ void TPmb8876Dmac::StopTransfer(const TDmaChannel& aChannel)
 
 	const TInt irq = NKern::DisableAllInterrupts();
 	channel.iPending = NULL;
-	AsspRegister::Write32(channel.Register(KHoDmacChConfig), 0);
-	AsspRegister::Write32(KHwBaseDmac + KHoDmacTcClear, channelBit);
-	AsspRegister::Write32(KHwBaseDmac + KHoDmacErrClear, channelBit);
+	DMAC_CH_CONFIG(channel.iClient->iChannel) = 0;
+	DMAC_TC_CLEAR = channelBit;
+	DMAC_ERR_CLEAR = channelBit;
 	NKern::RestoreInterrupts(irq);
 	}
 
 TBool TPmb8876Dmac::IsIdle(const TDmaChannel& aChannel)
 	{
 	const TPmb8876SgChannel& channel = iChannels[aChannel.PslId()];
-	return (AsspRegister::Read32(channel.Register(KHoDmacChConfig)) & KDmacChConfigEnable) == 0;
+	return (DMAC_CH_CONFIG(channel.iClient->iChannel) & DMAC_CH_CONFIG_ENABLE) == 0;
 	}
 
 TUint TPmb8876Dmac::MaxTransferLength(TDmaChannel& /*aChannel*/, TUint /*aSrcFlags*/, TUint /*aDstFlags*/,
@@ -306,24 +262,26 @@ TInt TPmb8876Dmac::InitHwDes(const SDmaDesHdr& aHdr, const TDmaTransferArgs& aTr
 	const TDmaClient& client = KDmaClients[aTransferArgs.iChannelCookie];
 	TBool srcIsMemory = (src.iFlags & KDmaMemAddr) != 0;
 	TBool dstIsMemory = (dst.iFlags & KDmaMemAddr) != 0;
-	TUint32 control = (aTransferArgs.iTransferCount / KTransferWidth) | KDmacControlSbSize4 |
-		KDmacControlDbSize4 | KDmacControlSWidth32 | KDmacControlDWidth32 | KDmacControlI;
+	// DWORD is the 32-bit width in the register header's naming
+	TUint32 control = (aTransferArgs.iTransferCount / KTransferWidth) | DMAC_CH_CONTROL_SB_SIZE_SZ_4 |
+		DMAC_CH_CONTROL_DB_SIZE_SZ_4 | DMAC_CH_CONTROL_S_WIDTH_DWORD | DMAC_CH_CONTROL_D_WIDTH_DWORD |
+		DMAC_CH_CONTROL_I;
 	if (src.iAddrMode == KDmaAddrModePostIncrement)
-		control |= KDmacControlSi;
+		control |= DMAC_CH_CONTROL_SI;
 	if (dst.iAddrMode == KDmaAddrModePostIncrement)
-		control |= KDmacControlDi;
+		control |= DMAC_CH_CONTROL_DI;
 	if (!srcIsMemory && client.iPeripheralOnAhb2)
-		control |= KDmacControlSAhb2;
+		control |= DMAC_CH_CONTROL_S_AHB2;
 	if (!dstIsMemory && client.iPeripheralOnAhb2)
-		control |= KDmacControlDAhb2;
+		control |= DMAC_CH_CONTROL_D_AHB2;
 
-	TUint32 config = KDmacChConfigIntMaskErr | KDmacChConfigIntMaskTc;
+	TUint32 config = DMAC_CH_CONFIG_INT_MASK_ERR | DMAC_CH_CONFIG_INT_MASK_TC;
 	if (srcIsMemory && dstIsMemory)
-		config |= KDmacChConfigFlowMemToMem;
+		config |= DMAC_CH_CONFIG_FLOW_CTRL_MEM2MEM;
 	else if (srcIsMemory)
-		config |= KDmacChConfigFlowMemToPer | (client.iRequest << KDmacChConfigDstPeriphShift);
+		config |= DMAC_CH_CONFIG_FLOW_CTRL_MEM2PER | (client.iRequest << DMAC_CH_CONFIG_DST_PERIPH_SHIFT);
 	else if (dstIsMemory)
-		config |= KDmacChConfigFlowPerToMem | (client.iRequest << KDmacChConfigSrcPeriphShift);
+		config |= DMAC_CH_CONFIG_FLOW_CTRL_PER2MEM | (client.iRequest << DMAC_CH_CONFIG_SRC_PERIPH_SHIFT);
 	else
 		return KErrNotSupported;
 
@@ -343,7 +301,7 @@ void TPmb8876Dmac::ChainHwDes(const SDmaDesHdr& aHdr, const SDmaDesHdr& aNextHdr
 	{
 	TDmaDesc* pD = HdrToHwDes(aHdr);
 	pD->iLli = HwDesLinToPhys(HdrToHwDes(aNextHdr));
-	pD->iControl &= ~KDmacControlI;
+	pD->iControl &= ~DMAC_CH_CONTROL_I;
 	}
 
 // The new request is not linked to the running one: it waits until the running request has ended. If
@@ -367,7 +325,7 @@ void TPmb8876Dmac::UnlinkHwDes(const TDmaChannel& /*aChannel*/, SDmaDesHdr& aHdr
 	{
 	TDmaDesc* pD = HdrToHwDes(aHdr);
 	pD->iLli = 0;
-	pD->iControl |= KDmacControlI;
+	pD->iControl |= DMAC_CH_CONTROL_I;
 	}
 
 inline TDmaDesc* TPmb8876Dmac::HdrToHwDes(const SDmaDesHdr& aHdr)
@@ -378,8 +336,7 @@ inline TDmaDesc* TPmb8876Dmac::HdrToHwDes(const SDmaDesHdr& aHdr)
 TBool TPmb8876Dmac::IsInterruptPending(const TPmb8876SgChannel& aChannel)
 	{
 	TUint32 channelBit = 1u << aChannel.iClient->iChannel;
-	TUint32 status = AsspRegister::Read32(KHwBaseDmac + KHoDmacTcStatus) |
-		AsspRegister::Read32(KHwBaseDmac + KHoDmacErrStatus);
+	TUint32 status = DMAC_TC_STATUS | DMAC_ERR_STATUS;
 	return (status & channelBit) != 0;
 	}
 
@@ -387,10 +344,10 @@ void TPmb8876Dmac::TcIsr(TAny* aChannel)
 	{
 	TPmb8876SgChannel& channel = *static_cast<TPmb8876SgChannel*>(aChannel);
 	TUint32 channelBit = 1u << channel.iClient->iChannel;
-	if ((AsspRegister::Read32(KHwBaseDmac + KHoDmacTcStatus) & channelBit) == 0)
+	if ((DMAC_TC_STATUS & channelBit) == 0)
 		return;
 
-	AsspRegister::Write32(KHwBaseDmac + KHoDmacTcClear, channelBit);
+	DMAC_TC_CLEAR = channelBit;
 	Controller.StartPending(channel);
 	HandleIsr(channel, EDmaCallbackRequestCompletion, ETrue);
 	}
@@ -398,7 +355,7 @@ void TPmb8876Dmac::TcIsr(TAny* aChannel)
 void TPmb8876Dmac::ErrIsr(TAny* aThis)
 	{
 	TPmb8876Dmac& me = *static_cast<TPmb8876Dmac*>(aThis);
-	TUint32 status = AsspRegister::Read32(KHwBaseDmac + KHoDmacErrStatus);
+	TUint32 status = DMAC_ERR_STATUS;
 	for (TInt i = 0; i < EDmaChannelCount; ++i)
 		{
 		TPmb8876SgChannel& channel = me.iChannels[i];
@@ -406,7 +363,7 @@ void TPmb8876Dmac::ErrIsr(TAny* aThis)
 		if ((status & channelBit) == 0)
 			continue;
 
-		AsspRegister::Write32(KHwBaseDmac + KHoDmacErrClear, channelBit);
+		DMAC_ERR_CLEAR = channelBit;
 		me.StartPending(channel);
 		HandleIsr(channel, EDmaCallbackRequestCompletion, EFalse);
 		}
