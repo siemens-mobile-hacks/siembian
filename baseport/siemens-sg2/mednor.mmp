@@ -10,10 +10,7 @@ SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 USERINCLUDE			inc
 USERINCLUDE			../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/include/drivers
 sourcepath			../pmb8876/specific
-source				mednor.cpp
-USERINCLUDE			../../third_party/pmb887x-dev/lib/common/flash
-sourcepath			../../third_party/pmb887x-dev/lib/common/flash
-source				flash.c flash-intel.c flash-amd.c
+source				mednor.cpp norflash.cia
 sourcepath			specific
 source				board_nor.cpp
 

@@ -3,29 +3,23 @@
 #include <variantmediadef.h>
 #include <pmb8876.h>
 #include <pmb8876_nor.h>
-extern "C" {
-#include "flash.h"
-#include "flash-driver.h"
-}
+#include "norflash.h"
 
 _LIT(KNorPddName, "Media.Nor");
 _LIT(KNorDriveName, NOR_DRIVENAME);
 static const TInt KNorDriveNumbers[NOR_DRIVECOUNT] = {NOR_DRIVELIST};
 const TInt KNorCopySize = 1024;
+// CFI query words (JESD68): "QRY", the primary command set and the write buffer size as a power of 2
+const TInt KCfiWords = 0x2C;
+const TInt KCfiQry = 0x10;
+const TInt KCfiCommandSet = 0x13;
+const TInt KCfiWriteBufferSize = 0x2A;
+const TUint16 KCfiIntelExtended = 0x0001;
+const TUint16 KCfiIntelStandard = 0x0003;
+const TUint16 KCfiIntelPerformance = 0x0200;
+const TUint16 KNorStatusLocked = 0x02;
 
-// The flash library of the bootloaders compares chips with memcmp, which the kernel does not have
-extern "C" int memcmp(const void* aLeft, const void* aRight, unsigned int aSize) {
-	return memcompare(static_cast<const TUint8*>(aLeft), aSize, static_cast<const TUint8*>(aRight), aSize);
-}
-
-static uint32_t FlashTimeMs() {
-	return (TUint64) NKern::TickCount() * NKern::TickPeriod() / 1000;
-}
-
-// Erase takes about a second: let the other threads run while the chip works
-static void FlashIdle() {
-	NKern::Sleep(1);
-}
+typedef TUint16 (*TNorFlashRun)(TNorCommand* aCommand);
 
 class DPhysicalDeviceMediaNor : public DPhysicalDevice {
 public:
@@ -38,8 +32,8 @@ public:
 };
 
 // The flash as it is, for a flash file system: a write programs (it can only clear bits), a format erases whole
-// blocks. The commands come from the bootloaders' flash library (CFI probe, Intel, M18 and AMD command sets); the
-// EBU keeps the flash write-protected around them.
+// blocks. As the EL71 firmware, the commands run from RAM with interrupts masked and suspend while interrupts run,
+// so the drive may share a flash bank with the ROM; Intel and ST command sets (CFI 0x0001, 0x0003, 0x0200).
 class DMediaDriverNor : public DMediaDriver {
 public:
 	DMediaDriverNor(TInt aMediaId);
@@ -55,22 +49,22 @@ private:
 	TInt Write(TLocDrvRequest& aRequest);
 	TInt Format(TLocDrvRequest& aRequest);
 	TBool IsInArea(TLocDrvRequest& aRequest) const;
-	flash_block_t Block(TUint32 aOffset) const;
-	TInt Program(TUint32 aOffset, const TUint8* aData, TInt aLength);
+	TUint16 Run(TUint32 aOffset, TUint16 aSetup, TUint16 aConfirm, TUint16* aData, TInt aWords);
+	TInt Unlock(TUint32 aOffset);
+	TInt Program(TUint32 aOffset, TUint16* aWords, TInt aLength);
 private:
 	TNorArea iArea;
 	DPlatChunkHw* iChunk;
 	TLinAddr iBase;
-	flash_chip_t iChip;
-	TUint8 iCopy[KNorCopySize];
+	TNorFlashRun iFlashRun;
+	TInt iWriteBufferSize;
+	TUint16 iCopy[KNorCopySize / sizeof(TUint16)];
 };
 
-static void OpenWriteWindow() {
-	EBU_BUSCON(0) &= ~EBU_BUSCON_WRITE;
-}
-
-static void CloseWriteWindow() {
-	EBU_BUSCON(0) |= EBU_BUSCON_WRITE;
+static TInt NorError(TUint16 aStatus) {
+	if (aStatus & KNorStatusLocked)
+		return KErrAccessDenied;
+	return (aStatus & KNorStatusErrors) ? KErrGeneral : KErrNone;
 }
 
 DPhysicalDeviceMediaNor::DPhysicalDeviceMediaNor() {
@@ -119,15 +113,23 @@ TInt DMediaDriverNor::DoCreate() {
 		return r;
 	iBase = iChunk->LinearAddress();
 
-	flash_host_t host = {FlashTimeMs, FlashIdle};
-	flash_init(host);
-	flash_die_t die;
-	iChip.address = iBase;
-	OpenWriteWindow();
-	TBool probed = flash_chip_probe(&iChip, &die);
-	CloseWriteWindow();
-	if (!probed)
+	TInt runSize = NorFlashRunEnd - reinterpret_cast<const TUint8*>(&NorFlashRun);
+	TAny* run = Kern::Alloc(runSize);
+	if (run == NULL)
+		return KErrNoMemory;
+	memcpy(run, reinterpret_cast<const TAny*>(&NorFlashRun), runSize);
+	Cache::IMB_Range(reinterpret_cast<TLinAddr>(run), runSize);
+	iFlashRun = reinterpret_cast<TNorFlashRun>(run);
+
+	TUint16 cfi[KCfiWords];
+	Run(0, ENorQueryCfi, 0, cfi, KCfiWords);
+	TUint16 commandSet = cfi[KCfiCommandSet] | (cfi[KCfiCommandSet + 1] << 8);
+	TBool qry = cfi[KCfiQry] == 'Q' && cfi[KCfiQry + 1] == 'R' && cfi[KCfiQry + 2] == 'Y';
+	TBool intel = commandSet == KCfiIntelExtended || commandSet == KCfiIntelStandard ||
+		commandSet == KCfiIntelPerformance;
+	if (!qry || !intel)
 		return KErrNotSupported;
+	iWriteBufferSize = Min(1 << cfi[KCfiWriteBufferSize], KNorCopySize);
 	SetTotalSizeInBytes(iArea.iSize);
 	return KErrNone;
 }
@@ -183,13 +185,20 @@ TBool DMediaDriverNor::IsInArea(TLocDrvRequest& aRequest) const {
 	return aRequest.Pos() >= 0 && aRequest.Length() >= 0 && aRequest.Pos() + aRequest.Length() <= iArea.iSize;
 }
 
-flash_block_t DMediaDriverNor::Block(TUint32 aOffset) const {
-	flash_block_t block;
-	block.chip = &iChip;
-	block.space = FLASH_SPACE_MAIN;
-	block.address = iBase + (aOffset & ~(iArea.iBlockSize - 1));
-	block.size = iArea.iBlockSize;
-	return block;
+TUint16 DMediaDriverNor::Run(TUint32 aOffset, TUint16 aSetup, TUint16 aConfirm, TUint16* aData, TInt aWords) {
+	TNorCommand command;
+	command.iAddress = reinterpret_cast<volatile TUint16*>(iBase + aOffset);
+	command.iData = aData;
+	command.iWords = aWords;
+	command.iSetup = aSetup;
+	command.iConfirm = aConfirm;
+	command.iBusCon = &EBU_BUSCON(0);
+	return iFlashRun(&command);
+}
+
+// Every block is locked from power-up
+TInt DMediaDriverNor::Unlock(TUint32 aOffset) {
+	return NorError(Run(aOffset & ~(iArea.iBlockSize - 1), ENorUnlock, ENorUnlockConfirm, NULL, 0));
 }
 
 TInt DMediaDriverNor::Read(TLocDrvRequest& aRequest) {
@@ -200,23 +209,19 @@ TInt DMediaDriverNor::Read(TLocDrvRequest& aRequest) {
 }
 
 // A buffer program stays inside one write buffer of the chip
-TInt DMediaDriverNor::Program(TUint32 aOffset, const TUint8* aData, TInt aLength) {
-	TInt r = KErrNone;
-	OpenWriteWindow();
-	while (aLength > 0 && r == KErrNone) {
-		flash_block_t block = Block(aOffset);
-		TUint32 inBlock = iBase + aOffset - block.address;
-		TInt chunk = Min(aLength, (TInt) (iChip.write_buffer_size - (aOffset % iChip.write_buffer_size)));
-		if (!iChip.driver->block_unlock(&block))
-			r = KErrAccessDenied;
-		else if (iChip.driver->block_program(&block, inBlock, aData, chunk).status != FLASH_STATUS_DONE)
-			r = KErrGeneral;
+TInt DMediaDriverNor::Program(TUint32 aOffset, TUint16* aWords, TInt aLength) {
+	while (aLength > 0) {
+		TInt chunk = Min(aLength, iWriteBufferSize - (TInt) (aOffset % iWriteBufferSize));
+		TInt r = Unlock(aOffset);
+		if (r == KErrNone)
+			r = NorError(Run(aOffset, ENorProgramBuffer, ENorConfirm, aWords, chunk / sizeof(TUint16)));
+		if (r != KErrNone)
+			return r;
 		aOffset += chunk;
-		aData += chunk;
+		aWords += chunk / sizeof(TUint16);
 		aLength -= chunk;
 	}
-	CloseWriteWindow();
-	return r;
+	return KErrNone;
 }
 
 TInt DMediaDriverNor::Write(TLocDrvRequest& aRequest) {
@@ -226,7 +231,7 @@ TInt DMediaDriverNor::Write(TLocDrvRequest& aRequest) {
 	TInt length = I64LOW(aRequest.Length());
 	for (TInt done = 0; done < length;) {
 		TInt chunk = Min(length - done, KNorCopySize);
-		TPtr8 data(iCopy, chunk);
+		TPtr8 data(reinterpret_cast<TUint8*>(iCopy), chunk);
 		TInt r = aRequest.ReadRemote(&data, done);
 		if (r == KErrNone)
 			r = Program(offset + done, iCopy, chunk);
@@ -240,13 +245,12 @@ TInt DMediaDriverNor::Write(TLocDrvRequest& aRequest) {
 TInt DMediaDriverNor::Format(TLocDrvRequest& aRequest) {
 	if (!IsInArea(aRequest) || (I64LOW(aRequest.Pos()) % iArea.iBlockSize) != 0)
 		return KErrArgument;
-	flash_block_t block = Block(I64LOW(aRequest.Pos()));
-	OpenWriteWindow();
-	TBool unlocked = iChip.driver->block_unlock(&block);
-	TBool erased = unlocked && iChip.driver->block_erase(&block).status == FLASH_STATUS_DONE;
-	CloseWriteWindow();
-	if (!erased)
-		return unlocked ? KErrGeneral : KErrAccessDenied;
+	TUint32 offset = I64LOW(aRequest.Pos());
+	TInt r = Unlock(offset);
+	if (r == KErrNone)
+		r = NorError(Run(offset, ENorErase, ENorConfirm, NULL, 0));
+	if (r != KErrNone)
+		return r;
 	aRequest.Length() = iArea.iBlockSize;
 	return KErrNone;
 }

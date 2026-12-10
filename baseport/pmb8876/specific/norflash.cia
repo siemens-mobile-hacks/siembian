@@ -1,0 +1,91 @@
+#include <e32cia.h>
+#include <pmb8876.h>
+#include "norflash.h"
+
+// The flash commands of the EL71 firmware's driver (flash_chip_erase_step, flash_chip_suspend): 0x70 reads the
+// status, 0xB0 suspends, 0xD0 resumes, 0x50 clears the errors, 0xFF returns to reading the array
+__NAKED__ TUint16 NorFlashRun(TNorCommand* /*aCommand*/) {
+	asm("stmfd	sp!, {r4-r9, lr} ");
+	asm("ldr	r4, [r0, #%a0]" : : "i" _FOFF(TNorCommand, iAddress));
+	asm("ldr	r5, [r0, #%a0]" : : "i" _FOFF(TNorCommand, iData));
+	asm("ldr	r6, [r0, #%a0]" : : "i" _FOFF(TNorCommand, iWords));
+	asm("ldrh	r7, [r0, #%a0]" : : "i" _FOFF(TNorCommand, iSetup));
+	asm("ldrh	r8, [r0, #%a0]" : : "i" _FOFF(TNorCommand, iConfirm));
+	asm("ldr	r12, [r0, #%a0]" : : "i" _FOFF(TNorCommand, iBusCon));
+	asm("mrs	r3, cpsr ");
+	asm("orr	r9, r3, #0xC0 ");
+	asm("msr	cpsr_c, r9 ");
+	asm("ldr	r1, [r12] ");
+	asm("bic	r1, r1, #%a0" : : "i" (EBU_BUSCON_WRITE));
+	asm("str	r1, [r12] ");
+	asm("strh	r7, [r4] ");
+	asm("cmp	r8, #0 ");
+	asm("beq	query ");
+	asm("subs	r1, r6, #1 ");
+	asm("strplh	r1, [r4] ");
+	asm("mov	r2, r4 ");
+	asm("copy: ");
+	asm("subs	r6, r6, #1 ");
+	asm("ldrplh	r1, [r5], #2 ");
+	asm("strplh	r1, [r2], #2 ");
+	asm("bpl	copy ");
+	asm("strh	r8, [r4] ");
+
+	asm("wait: ");
+	asm("mov	r1, #0x70 ");
+	asm("strh	r1, [r4] ");
+	asm("ldrh	r2, [r4] ");
+	asm("tst	r2, #%a0" : : "i" (KNorStatusReady));
+	asm("bne	done ");
+	asm("mcr	p15, 0, r1, c7, c0, 4 ");
+	asm("ldrh	r2, [r4] ");
+	asm("tst	r2, #%a0" : : "i" (KNorStatusReady));
+	asm("bne	done ");
+	asm("mov	r1, #0xB0 ");
+	asm("strh	r1, [r4] ");
+	asm("suspending: ");
+	asm("mov	r1, #0x70 ");
+	asm("strh	r1, [r4] ");
+	asm("ldrh	r2, [r4] ");
+	asm("tst	r2, #%a0" : : "i" (KNorStatusReady));
+	asm("beq	suspending ");
+	asm("tst	r2, #0x44 ");
+	asm("beq	done ");
+	asm("mov	r1, #0xFF ");
+	asm("strh	r1, [r4] ");
+	asm("ldr	r1, [r12] ");
+	asm("orr	r1, r1, #%a0" : : "i" (EBU_BUSCON_WRITE));
+	asm("str	r1, [r12] ");
+	asm("msr	cpsr_c, r3 ");
+	asm("msr	cpsr_c, r9 ");
+	asm("ldr	r1, [r12] ");
+	asm("bic	r1, r1, #%a0" : : "i" (EBU_BUSCON_WRITE));
+	asm("str	r1, [r12] ");
+	asm("mov	r1, #0xD0 ");
+	asm("strh	r1, [r4] ");
+	asm("b		wait ");
+
+	asm("query: ");
+	asm("mov	r2, r4 ");
+	asm("read: ");
+	asm("subs	r6, r6, #1 ");
+	asm("ldrplh	r1, [r2], #2 ");
+	asm("strplh	r1, [r5], #2 ");
+	asm("bpl	read ");
+	asm("mov	r2, #%a0" : : "i" (KNorStatusReady));
+
+	asm("done: ");
+	asm("tst	r2, #%a0" : : "i" (KNorStatusErrors));
+	asm("movne	r1, #0x50 ");
+	asm("strneh	r1, [r4] ");
+	asm("mov	r1, #0xFF ");
+	asm("strh	r1, [r4] ");
+	asm("ldr	r1, [r12] ");
+	asm("orr	r1, r1, #%a0" : : "i" (EBU_BUSCON_WRITE));
+	asm("str	r1, [r12] ");
+	asm("msr	cpsr_c, r3 ");
+	asm("mov	r0, r2 ");
+	__POPRET("r4-r9,");
+	asm(".global NorFlashRunEnd ");
+	asm("NorFlashRunEnd: ");
+}
