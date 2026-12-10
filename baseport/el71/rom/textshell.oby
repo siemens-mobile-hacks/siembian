@@ -25,6 +25,7 @@ primary[0x09880001]=	build/epoc32/release/armv5/urel/_el71_ekern.exe		\sys\bin\e
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_kapmb8876.dll		\sys\bin\kapmb8876.dll
 variant[0x09880001]=	build/epoc32/release/armv5/urel/_el71_ecust.dll			\sys\bin\ecust.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_dma_v2.dll		\sys\bin\dma.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_gpio.dll			\sys\bin\gpio.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_lcd.dll			\sys\bin\lcd.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_ekeyb.dll		\sys\bin\ekeyb.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/elocd.ldd				\sys\bin\elocd.ldd

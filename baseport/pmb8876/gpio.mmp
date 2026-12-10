@@ -1,0 +1,22 @@
+// PMB8876 (S-Gold2) GPIO extension: the GPIO API on the pins of the GPIO module and the SCU external interrupt
+// lines, after template_assp/gpio.mmp.
+
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(gpio,dll)
+targettype			kext
+linkas				gpio.dll
+
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+sourcepath			specific
+source				gpio.cpp
+
+library				VariantTarget(kapmb8876,lib)
+
+deffile				./~/gpio.def
+nostrictdef
+epocallowdlldata
+
+vendorid			0x70000001
+capability			all
