@@ -1,0 +1,24 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(resmanpsl,pdd)
+targettype			kext
+linkas				resman.pdd
+romtarget			resman.pdd
+
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+sourcepath			specific
+source				resmanpsl.cpp
+sourcepath			../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/drivers/resourceman
+source				resourceman.cpp resource.cpp rescontrol_export.cpp
+
+staticlibrary		resmanpsl.lib
+library				VariantTarget(kapmb8876,lib)
+deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/resman.def
+nostrictdef
+noexportlibrary
+epocallowdlldata
+uid					0x1000008d 0x10285812
+capability			all
+vendorid			0x70000001

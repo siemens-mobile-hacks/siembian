@@ -19,6 +19,7 @@ romchecksum=0x12345678
 
 primary[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_ekern.exe		\sys\bin\ekern.exe
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_kapmb8876.dll		\sys\bin\kapmb8876.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_resmanpsl.pdd		\sys\bin\resman.pdd
 variant[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_ecust.dll			\sys\bin\ecust.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_dma_v2.dll		\sys\bin\dma.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_gpio.dll			\sys\bin\gpio.dll
