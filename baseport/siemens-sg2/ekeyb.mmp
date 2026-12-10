@@ -6,8 +6,11 @@ targettype			kext
 romtarget			ekeyb.dll
 
 
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+sourcepath			../pmb8876/specific
+source				keypad.cpp
 sourcepath			specific
-source				keyboard.cpp
+source				board_keypad.cpp
 
 library				VariantTarget(kapmb8876,lib)
 noexportlibrary

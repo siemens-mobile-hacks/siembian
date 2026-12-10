@@ -3,33 +3,14 @@
 #include <assp.h>
 #include <e32keys.h>
 #include <pmb8876.h>
+#include <pmb8876_keypad.h>
 
-const TUint32 KKeypadInputConfig = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN | GPIO_PDPU_PULLUP | GPIO_ENAQ_ON;
-const TUint32 KKeypadOutputConfig = GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_PPEN_OPENDRAIN;
-const TUint32 KKeypadIn5Out6Config = GPIO_OS_ALT1 | GPIO_PS_ALT | GPIO_PPEN_OPENDRAIN;
 const TUint32 KKeypadCon = (1 << KEYPAD_CON_FIRST_REPEAT_DELAY_SHIFT) | (1 << KEYPAD_CON_NEXT_REPEAT_DELAY_SHIFT);
 const TInt KKeypadPortCount = 3;
-
-const TInt KKeypadInputs = 5;
-// The scanned columns: KP_OUT0 to KP_OUT3 and KP_IN5 as column 6. A key to ground shows in all of them.
-static const TInt KKeypadColumns[] = {0, 1, 2, 3, 6};
-const TInt KKeypadColumnCount = sizeof(KKeypadColumns) / sizeof(KKeypadColumns[0]);
-const TInt KGroundRow = KKeypadColumnCount;
-
-static const TUint8 KKeyMap[KKeypadColumnCount + 1][KKeypadInputs] = {
-	{EStdKeyNull, '1', '4', '7', EStdKeyNkpAsterisk},
-	{EStdKeyNull, '2', '5', '8', '0'},
-	{EStdKeyNull, '3', '6', '9', EStdKeyHash},
-	{EStdKeyUpArrow, EStdKeyRightArrow, EStdKeyDevice3, EStdKeyLeftArrow, EStdKeyDownArrow},	// navigation key
-	// send, music, play/pause, left and right soft keys
-	{EStdKeyYes, EStdKeyApplication0, EStdKeyApplication1, EStdKeyDevice0, EStdKeyDevice1},
-	// to ground: end call (ON_OFF_OUT of the PMIC drives KP_IN0), camera, push to talk, volume up and down
-	{EStdKeyNo, EStdKeyApplication2, EStdKeyApplication3, EStdKeyIncVolume, EStdKeyDecVolume}
-};
-
+const TInt KKeypadPortColumns = 4;
+const TInt KKeypadPortInputs = 8;
+const TInt KMaxKeys = 32;
 const TKeyboard KConfigKeyboardType = EKeyboard_Keypad;
-const TInt KConfigKeyboardDeviceKeys = 3;
-const TInt KConfigKeyboardAppsKeys = 4;
 
 _LIT(KLitKeyboard, "Keyboard");
 
@@ -51,10 +32,11 @@ private:
 	void KeyboardOn();
 	void KeyboardOff();
 	void ClearInterrupts();
-	static TUint32 DecodeKeys(const TUint32 aPorts[KKeypadPortCount]);
+	TUint32 DecodeKeys(const TUint32 aPorts[KKeypadPortCount]) const;
 public:
 	TMessageQue iMsgQ;
 private:
+	const TKeypadMatrix* iMatrix;
 	TDfcQue* iDfcQ;
 	TDfc iKeysDfc;
 	TDfc iPowerUpDfc;
@@ -84,6 +66,10 @@ DKeyboardPmb8876::DKeyboardPmb8876()
 }
 
 TInt DKeyboardPmb8876::Create() {
+	iMatrix = &KeypadBoardSetUp();
+	if ((iMatrix->iColumnCount + 1) * iMatrix->iInputCount > KMaxKeys)
+		return KErrNotSupported;
+
 	iDfcQ = Kern::DfcQue0();
 	iKeysDfc.SetDfcQ(iDfcQ);
 	iPowerUpDfc.SetDfcQ(iDfcQ);
@@ -101,11 +87,6 @@ TInt DKeyboardPmb8876::Create() {
 	if (r != KErrNone)
 		return r;
 
-	for (TInt pin = GPIO_KP_IN0; pin <= GPIO_KP_IN4; ++pin)
-		GPIO_PIN(pin) = KKeypadInputConfig;
-	for (TInt pin = GPIO_KP_OUT0; pin <= GPIO_KP_OUT3; ++pin)
-		GPIO_PIN(pin) = KKeypadOutputConfig;
-	GPIO_PIN(GPIO_KP_IN5) = KKeypadIn5Out6Config;
 	KEYPAD_CON = KKeypadCon;
 	KEYPAD_INT1_SRC = 0;
 	KEYPAD_INT2_SRC = 0;
@@ -140,29 +121,32 @@ void DKeyboardPmb8876::KeysDfcFn(TAny* aPtr) {
 	for (TInt i = 0; i < KKeypadPortCount; ++i)
 		ports[i] = keyboard.iPorts[i];
 	NKern::RestoreInterrupts(irq);
-	keyboard.ReportKeys(DecodeKeys(ports));
+	keyboard.ReportKeys(keyboard.DecodeKeys(ports));
 }
 
-TUint32 DKeyboardPmb8876::DecodeKeys(const TUint32 aPorts[KKeypadPortCount]) {
-	const TUint32 KInputMask = (1u << KKeypadInputs) - 1;
-	TUint32 pressed[KKeypadColumnCount];
-	TUint32 grounded = KInputMask;
-	for (TInt row = 0; row < KKeypadColumnCount; ++row) {
-		TInt column = KKeypadColumns[row];
-		pressed[row] = (~aPorts[column / 4] >> ((column % 4) * 8)) & KInputMask;
+TUint32 DKeyboardPmb8876::DecodeKeys(const TUint32 aPorts[KKeypadPortCount]) const {
+	const TInt inputs = iMatrix->iInputCount;
+	const TUint32 inputMask = (1u << inputs) - 1;
+	const TInt groundRow = iMatrix->iColumnCount;
+	TUint32 pressed[KKeypadPortCount * KKeypadPortColumns];
+	TUint32 grounded = inputMask;
+	for (TInt row = 0; row < iMatrix->iColumnCount; ++row) {
+		TInt column = iMatrix->iColumns[row];
+		pressed[row] = (~aPorts[column / KKeypadPortColumns] >> ((column % KKeypadPortColumns) * KKeypadPortInputs)) &
+			inputMask;
 		grounded &= pressed[row];
 	}
 
-	TUint32 keys = grounded << (KGroundRow * KKeypadInputs);
-	for (TInt row = 0; row < KKeypadColumnCount; ++row)
-		keys |= (pressed[row] & ~grounded) << (row * KKeypadInputs);
+	TUint32 keys = grounded << (groundRow * inputs);
+	for (TInt row = 0; row < iMatrix->iColumnCount; ++row)
+		keys |= (pressed[row] & ~grounded) << (row * inputs);
 	return keys;
 }
 
 void DKeyboardPmb8876::ReportKeys(TUint32 aKeys) {
 	TUint32 changed = aKeys ^ iKeys;
 	for (TInt key = 0; changed; ++key, changed >>= 1) {
-		TUint8 scanCode = KKeyMap[key / KKeypadInputs][key % KKeypadInputs];
+		TUint8 scanCode = iMatrix->iKeyMap[key];
 		if (!(changed & 1) || scanCode == EStdKeyNull)
 			continue;
 		TRawEvent event;
@@ -227,8 +211,8 @@ TInt DKeyboardPmb8876::HalFunction(TInt aFunction, TAny* a1, TAny* /*a2*/) {
 		case EKeyboardHalKeyboardInfo: {
 			TPckgBuf<TKeyboardInfoV01> info;
 			info().iKeyboardType = KConfigKeyboardType;
-			info().iDeviceKeys = KConfigKeyboardDeviceKeys;
-			info().iAppsKeys = KConfigKeyboardAppsKeys;
+			info().iDeviceKeys = iMatrix->iDeviceKeys;
+			info().iAppsKeys = iMatrix->iAppsKeys;
 			Kern::InfoCopy(*static_cast<TDes8*>(a1), info);
 			return KErrNone;
 		}
