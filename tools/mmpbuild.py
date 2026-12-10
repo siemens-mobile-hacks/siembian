@@ -294,7 +294,7 @@ class Mmp:
 		if not self.deffile:
 			name = target_stem
 		elif self.deffile.endswith("/"):
-			name = self.deffile + target_stem
+			name = (self.deffile + target_stem).replace("~", "eabi")
 		else:
 			name = os.path.splitext(self.deffile)[0].replace("~", "eabi")
 		if not self.nostrictdef:
