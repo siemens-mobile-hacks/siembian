@@ -53,6 +53,7 @@ enum TJbtRegister {
 	EJbtLtpsControl2 = 0x013,
 	EJbtAmplifierCapability = 0x01C,
 	EJbtMode = 0x01D,
+	EJbtPowerOffLineCount = 0x01E,
 	EJbtDisplayControl = 0x100,
 	EJbtAutoManagementControl = 0x101,
 	EJbtPowerSupplyControl1 = 0x102,
@@ -108,6 +109,9 @@ static const TJbtRegisterValue KJbtInitialState[] = {
 	{EJbtRamAddressLow, 0x00EF},
 	{EJbtRamAddressHigh, 0x0000}
 };
+
+const TUint KJbtInitialStateCount = sizeof(KJbtInitialState) / sizeof(KJbtInitialState[0]);
+const TUint KJbtGammaStateCount = 18;
 
 // With ENTRY_MODE 0x0120 the address counter starts each frame at the right end of the first line
 const TUint16 KJbtFrameStartX = 0x00EF;
@@ -174,6 +178,9 @@ private:
 	static void ResetPanel();
 	static void SyncParallelInterface();
 	static void InitialisePanel();
+	static void WritePanelSetup(TUint aRegisterCount);
+	void SwitchPanelOn();
+	void SwitchPanelOff();
 private:
 	TDynamicDfcQue* iDfcQ;
 	TMessageQue iMsgQ;
@@ -189,6 +196,7 @@ private:
 	DDmaRequest* iDmaRequest;
 	TBool iDisplayOn;
 	TBool iFrameInProgress;
+	TBool iPanelOn;
 	TBool iWsSwitchOnScreen;
 	TBool iBacklightOn;
 	TInt iContrast;
@@ -388,12 +396,17 @@ void DLcdPowerHandler::PowerDownLcd() {
 		iDmaChannel->CancelAll();
 	iFrameInProgress = EFalse;
 	SetDifTransfer(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, KDifTxFifoCfgPio, KDifBmRegIdentity);
+	SwitchPanelOff();
 }
 
 void DLcdPowerHandler::SendFrame() {
 	if (!iDisplayOn || iFrameInProgress)
 		return;
 
+	WriteJbtRegister(EJbtHorizontalRamStart, 0x0000);
+	WriteJbtRegister(EJbtHorizontalRamEnd, KConfigLcdWidth - 1);
+	WriteJbtRegister(EJbtVerticalRamStart, 0x0000);
+	WriteJbtRegister(EJbtVerticalRamEnd, KConfigLcdHeight - 1);
 	WriteJbtRegister(EJbtRamAddressLow, KJbtFrameStartX);
 	WriteJbtRegister(EJbtRamAddressHigh, KJbtFrameStartY);
 	WriteJbtCommand(EJbtGramData);
@@ -424,6 +437,8 @@ void DLcdPowerHandler::FrameSent(DDmaRequest::TResult aResult) {
 	SetDifTransfer(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, KDifTxFifoCfgPio, KDifBmRegIdentity);
 	if (aResult != DDmaRequest::EOk) {
 		__KTRACE_OPT(KPANIC, Kern::Printf("LCD: frame DMA failed"));
+	} else if (!iPanelOn) {
+		SwitchPanelOn();
 	}
 	if (iDisplayOn)
 		iFrameTimer.OneShot(NKern::TimerTicks(KFrameIntervalMs), iFrameDfc);
@@ -503,7 +518,7 @@ void DLcdPowerHandler::ResetPanel() {
 	SetGpioOutput(GPIO_DIF_RESET1, EFalse);
 	NKern::Sleep(NKern::TimerTicks(10));
 	SetGpioOutput(GPIO_DIF_RESET1, ETrue);
-	NKern::Sleep(NKern::TimerTicks(10));
+	NKern::Sleep(NKern::TimerTicks(120));
 }
 
 // Four zero data bytes with CD low and RD high, both driven by hand, synchronise the 8-bit interface
@@ -518,21 +533,70 @@ void DLcdPowerHandler::SyncParallelInterface() {
 	WriteGpio(GPIO_DIF_RD, GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT);
 }
 
+void DLcdPowerHandler::WritePanelSetup(TUint aRegisterCount) {
+	WriteJbtRegister(0x05FF, 0x0000);
+	SyncParallelInterface();
+	WriteJbtRegister(EJbtMode, 0x0005);
+	NKern::Sleep(NKern::TimerTicks(1));
+	for (TUint i = 0; i < aRegisterCount; ++i)
+		WriteJbtRegister(KJbtInitialState[i].iIndex, KJbtInitialState[i].iValue);
+}
+
 void DLcdPowerHandler::InitialisePanel() {
 	for (TInt i = 0; i < 3; ++i) {
 		WriteJbtCommand(EJbtOscillation);
 		NKern::Sleep(NKern::TimerTicks(1));
 	}
-	WriteJbtRegister(0x05FF, 0x0000);
-	SyncParallelInterface();
-	WriteJbtRegister(EJbtMode, 0x0005);
-	NKern::Sleep(NKern::TimerTicks(1));
-	for (TUint i = 0; i < sizeof(KJbtInitialState) / sizeof(KJbtInitialState[0]); ++i)
-		WriteJbtRegister(KJbtInitialState[i].iIndex, KJbtInitialState[i].iValue);
+	WritePanelSetup(KJbtInitialStateCount);
 	WriteJbtRegister(EJbtDisplayControl, 0xC010);
 	NKern::Sleep(NKern::TimerTicks(30));
 	WriteJbtRegister(EJbtAutoManagementControl, 0x0001);
+}
+
+// The panel shows a picture only once the first frame is in its memory
+void DLcdPowerHandler::SwitchPanelOn() {
+	WritePanelSetup(KJbtGammaStateCount);
 	WriteJbtRegister(EJbtDisplayControl, 0xF7FE);
+	iPanelOn = ETrue;
+}
+
+void DLcdPowerHandler::SwitchPanelOff() {
+	static const TJbtRegisterValue KJbtRestoreState[] = {
+		{EJbtPowerSupplyControl1, 0x00F6},
+		{EJbtFrFrequencyAdjustment, 0x0011},
+		{EJbtLcdDrivingSignal, 0x0200},
+		{EJbtEntryMode, 0x0120},
+		{EJbtDisplayMode1, 0x4004},
+		{EJbtAmplifierCapability, 0x0000},
+	};
+	static const TJbtRegisterValue KJbtFullWindow[] = {
+		{EJbtScreen1DriveStart, 0x0000},
+		{EJbtScreen1DriveEnd, 0x013F},
+		{EJbtHorizontalRamStart, 0x0000},
+		{EJbtHorizontalRamEnd, 0x00EF},
+		{EJbtVerticalRamStart, 0x0000},
+		{EJbtVerticalRamEnd, 0x013F},
+		{EJbtRamAddressLow, KJbtFrameStartX},
+		{EJbtRamAddressHigh, KJbtFrameStartY},
+	};
+	static const TUint16 KJbtPowerOffSteps[] = {0xF7EE, 0xF012, 0xE011, 0xC011};
+
+	for (TUint i = 0; i < sizeof(KJbtRestoreState) / sizeof(KJbtRestoreState[0]); ++i)
+		WriteJbtRegister(KJbtRestoreState[i].iIndex, KJbtRestoreState[i].iValue);
+	NKern::Sleep(NKern::TimerTicks(1));
+	for (TUint i = 0; i < sizeof(KJbtFullWindow) / sizeof(KJbtFullWindow[0]); ++i)
+		WriteJbtRegister(KJbtFullWindow[i].iIndex, KJbtFullWindow[i].iValue);
+	WriteJbtRegister(EJbtPowerOffLineCount, 0x000A);
+	for (TUint i = 0; i < sizeof(KJbtPowerOffSteps) / sizeof(KJbtPowerOffSteps[0]); ++i) {
+		WriteJbtRegister(EJbtDisplayControl, KJbtPowerOffSteps[i]);
+		NKern::Sleep(NKern::TimerTicks(50));
+	}
+	WriteJbtRegister(EJbtDisplayControl, 0x4010);
+	NKern::Sleep(NKern::TimerTicks(25));
+	WriteJbtRegister(EJbtDisplayControl, 0x0010);
+	NKern::Sleep(NKern::TimerTicks(5));
+	SetGpioOutput(GPIO_DIF_RESET1, EFalse);
+	iPanelOn = EFalse;
 }
 
 void DLcdPowerHandler::SplashScreen() {
