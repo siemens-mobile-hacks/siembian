@@ -504,14 +504,17 @@ def build_mmp(mmp, keep_going):
 		postlink.append(f"--priority={mmp.epocprocesspriority}")
 	if "sysdef" in kind:
 		postlink.append(f"--sysdef={kind['sysdef']}")
-	# e32abiv2ldd.flm and the other fixed export types: frozen exports only with an explicit DEFFILE
+	# e32abiv2ldd.flm and the other fixed export types: frozen exports only with an explicit DEFFILE, but
+	# e32postlink.mk passes --defoutput and --dso whenever the target type CANHAVEEXPORTS
+	can_have_exports = "exports" in kind
 	exports = kind.get("exports") == "deffile" and mmp.deffile or kind.get("exports") is True
 	if exports:
 		deffile = mmp.resolved_deffile()
 		if deffile:
 			postlink.append(f"--definput={deffile}")
-		# with NOEXPORTLIBRARY the generated import library stays in the intermediate directory
-		dso_dir = objdir if mmp.noexportlibrary else LIBDIR
+	if can_have_exports:
+		# without an import library the generated one stays in the intermediate directory
+		dso_dir = LIBDIR if exports and not mmp.noexportlibrary else objdir
 		postlink += [f"--defoutput={os.path.join(objdir, stem + '.def')}",
 			f"--dso={os.path.join(dso_dir, import_library + '{000a0000}.dso')}"]
 	run(postlink)
