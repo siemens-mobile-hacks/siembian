@@ -1,0 +1,22 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(epbusv,dll)
+targettype			kext
+romtarget			epbusv.dll
+
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+USERINCLUDE			../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/drivers/pbus/mmc/sdcard/sdcard3c
+sourcepath			../pmb8876/specific
+source				mci.cpp
+sourcepath			specific
+source				board_mci.cpp
+
+library				VariantTarget(kapmb8876,lib)
+library				epbussd.lib
+library				elocd.lib
+epocallowdlldata
+uid					0x1000008d 0x100039e8
+capability			all
+vendorid			0x70000001

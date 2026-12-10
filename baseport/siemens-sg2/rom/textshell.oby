@@ -33,6 +33,10 @@ extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_lcd.dll			\sys\bin\l
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_ekeyb.dll		\sys\bin\ekeyb.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/elocd.ldd				\sys\bin\elocd.ldd
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_medint.pdd		\sys\bin\medint.pdd
+extension[0x09880001]=	build/epoc32/release/armv5/urel/epbussd.dll				\sys\bin\epbusm.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_epbusv.dll			\sys\bin\epbusv.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/emmcptn.dll				\sys\bin\emmcptn.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/medmmc.pdd				\sys\bin\medmmc.pdd
 extension[0x09880001]=	build/epoc32/release/armv5/urel/exstart.dll				\sys\bin\exstart.dll
 
 file=					build/epoc32/release/armv5/urel/euser.dll				\sys\bin\euser.dll
