@@ -20,6 +20,6 @@ for mmp in "$EKA/euser/euser_lib.mmp" "$EKA/compsupp/symcpp/scppnwdl_lib.mmp" \
 		"$EKA/euser/euser.mmp" "$F32/sfsrv/efsrv.mmp" "$F32/sfile/efile.mmp" "$DOMAINMGR/group/domaincli.mmp" \
 		"$DOMAINMGR/group/domainsrv.mmp" "$DOMAINMGR/group/domainpolicy.mmp" "$F32/estart/estart.mmp" \
 		"$EKA/ewsrv/econs.mmp" "$EKA/ewsrv/ektran.mmp" "$EKA/ewsrv/ewsrv.mmp" "$EKA/drivers/edisp/edisp.mmp" \
-		"$F32/etshell/eshell.mmp" "$F32/sfat32/efat32.mmp" "$VARIANT_DIR/hal/hal.mmp" "$VARIANT_DIR/ekdata.mmp"; do
+		"$F32/etshell/eshell.mmp" "$F32/sfat32/efat32.mmp" baseport/siemens/sieffs/sieffs.mmp "$VARIANT_DIR/hal/hal.mmp" "$VARIANT_DIR/ekdata.mmp"; do
 	$MMPBUILD build -I "$F32/group" -I "$DOMAINMGR/group" -I "$VARIANT_DIR" "$mmp"
 done

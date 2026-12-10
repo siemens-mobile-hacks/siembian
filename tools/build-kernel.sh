@@ -19,8 +19,8 @@ for mmp in "$EKA/compsupp/gcce/ksrt_gcce.mmp" "$EKA/kernel/kc_exe.mmp" "$EKA/ker
 		baseport/pmb8876/resmanpsl.mmp "$EKA/drivers/dma/dma2_lib.mmp" baseport/pmb8876/dma.mmp baseport/pmb8876/gpio.mmp \
 		"$EKA/drivers/iic/iic.mmp" baseport/pmb8876/i2c.mmp baseport/siemens/pasic/pasic.mmp baseport/siemens/power.mmp "$EKA/drivers/ecomm/ecomm.mmp" baseport/pmb8876/uart.mmp \
 		baseport/siemens/siemens.mmp "$VARIANT_DIR/ecust.mmp" "$VARIANT_DIR/lcd.mmp" "$VARIANT_DIR/ekeyb.mmp" "$EKA/drivers/locmedia/elocd.mmp" \
-		"$EKA/drivers/medint/medint.mmp" "$EKA/drivers/pbus/mmc/sdcard/sdcard3c/epbussd.mmp" \
+		"$EKA/drivers/pbus/mmc/sdcard/sdcard3c/epbussd.mmp" \
 		"$EKA/drivers/pbus/mmc/epbusmmc.mmp" "$EKA/drivers/medmmc/emmcptn_lib.mmp" "$EKA/drivers/medmmc/emmcptn.mmp" \
-		"$EKA/drivers/medmmc/medmmc.mmp" "$VARIANT_DIR/mci.mmp" "$EKA/kernel/exstart.mmp"; do
+		"$EKA/drivers/medmmc/medmmc.mmp" "$VARIANT_DIR/mci.mmp" "$VARIANT_DIR/mednor.mmp" "$EKA/kernel/exstart.mmp"; do
 	$MMPBUILD build -I "$VARIANT_DIR" "$mmp"
 done

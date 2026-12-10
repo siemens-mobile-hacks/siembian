@@ -21,3 +21,6 @@
 [submodule "third_party/pmb887x-dev"]
 	path = third_party/pmb887x-dev
 	url = https://github.com/siemens-mobile-hacks/pmb887x-dev.git
+[submodule "third_party/sieffs"]
+	path = third_party/sieffs
+	url = https://github.com/siemens-mobile-hacks/sieffs.git

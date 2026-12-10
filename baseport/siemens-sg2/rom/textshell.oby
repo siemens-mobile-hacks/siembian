@@ -32,11 +32,11 @@ device[0x09880001]=		build/epoc32/release/armv5/urel/_sg2_euart.pdd			\sys\bin\e
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_lcd.dll			\sys\bin\lcd.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_ekeyb.dll		\sys\bin\ekeyb.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/elocd.ldd				\sys\bin\elocd.ldd
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_medint.pdd		\sys\bin\medint.pdd
 extension[0x09880001]=	build/epoc32/release/armv5/urel/epbussd.dll				\sys\bin\epbusm.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_epbusv.dll			\sys\bin\epbusv.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/emmcptn.dll				\sys\bin\emmcptn.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/medmmc.pdd				\sys\bin\medmmc.pdd
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_mednor.pdd		\sys\bin\mednor.pdd
 extension[0x09880001]=	build/epoc32/release/armv5/urel/exstart.dll				\sys\bin\exstart.dll
 
 file=					build/epoc32/release/armv5/urel/euser.dll				\sys\bin\euser.dll
@@ -45,9 +45,10 @@ file=					build/epoc32/release/armv5/urel/scppnwdl.dll			\sys\bin\scppnwdl.dll
 file=					build/epoc32/release/armv5/urel/_sg2_hal.dll		\sys\bin\hal.dll
 file=					build/epoc32/release/armv5/urel/_sg2_ekdata.dll		\sys\bin\ekdata.dll
 file=					build/epoc32/release/armv5/urel/ektran.dll				\sys\bin\ektran.dll
-secondary=				build/epoc32/release/armv5/urel/efile.exe				\sys\bin\efile.exe		fixed heapmax=0x40000
+secondary=				build/epoc32/release/armv5/urel/efile.exe				\sys\bin\efile.exe		fixed heapmax=0x100000
 file=					build/epoc32/release/armv5/urel/efsrv.dll				\sys\bin\efsrv.dll
 file=					build/epoc32/release/armv5/urel/efat32.fsy				\sys\bin\elocal.fsy
+file=					build/epoc32/release/armv5/urel/sieffs.fsy				\sys\bin\sieffs.fsy
 file=					build/epoc32/release/armv5/urel/e32strt.exe				\sys\bin\estart.exe		heapmax=0x10000
 data=					baseport/siemens-sg2/rom/estart.txt				\sys\data\estart.txt
 file=					build/epoc32/release/armv5/urel/domainsrv.exe			\sys\bin\domainsrv.exe	heapmax=0x20000

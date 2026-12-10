@@ -1,0 +1,26 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(mednor,pdd)
+targettype			pdd
+romtarget			mednor.pdd
+
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+USERINCLUDE			inc
+USERINCLUDE			../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/include/drivers
+sourcepath			../pmb8876/specific
+source				mednor.cpp
+USERINCLUDE			../../third_party/pmb887x-dev/lib/common/flash
+sourcepath			../../third_party/pmb887x-dev/lib/common/flash
+source				flash.c flash-intel.c flash-amd.c
+sourcepath			specific
+source				board_nor.cpp
+
+staticlibrary		siemens.lib
+library				elocd.lib
+epocallowdlldata
+uid					0 0x100000d8
+capability			all
+vendorid			0x70000001

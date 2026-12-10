@@ -1,9 +1,10 @@
 #ifndef __VARIANTMEDIADEF_H__
 #define __VARIANTMEDIADEF_H__
 
-#define IRAM_DRIVECOUNT 1
-#define IRAM_DRIVELIST 0
-#define IRAM_NUMMEDIA 1
-#define IRAM_DRIVENAME "IRam"
+#define MEDIA_DEVICE_NOR EFixedMedia3
+#define NOR_DRIVECOUNT 1
+#define NOR_DRIVELIST 0
+#define NOR_NUMMEDIA 1
+#define NOR_DRIVENAME "Nor"
 
 #endif
