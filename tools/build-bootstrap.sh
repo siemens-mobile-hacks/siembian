@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the EKA2 bootstrap for PMB8876 the way kernel/eka/extension/bootstrap.mk does it for GCC: convert the
 # headers with h2inc.pl and the RVCT sources with armasm2as.pl, assemble with GNU as, compile the hardware set-up
-# in C++ position independent and link at address 0. BOARD (tools/board.sh) selects the variant and the board header.
+# in C++ position independent and link at address 0. BOARD (tools/board.sh) selects the variant and the memory header.
 set -eu
 cd "$(dirname "$0")/.."
 . tools/board.sh
@@ -46,5 +46,5 @@ done
 arm-none-eabi-ld -T "$BOOTSTRAP/bootstrap.ld" -Map "$OUT/bootstrap.map" -o "$OUT/bootstrap.elf" $objects \
 	"$(arm-none-eabi-gcc -mcpu=arm926ej-s -marm -print-libgcc-file-name)"
 arm-none-eabi-objcopy -O binary "$OUT/bootstrap.elf" "$OUT/bootstrap.bin"
-echo "$BOARD" > "$OUT/board"
+echo "$IMAGE_NAME" > "$OUT/board"
 echo "built $OUT/bootstrap.bin ($(wc -c < "$OUT/bootstrap.bin") bytes)"

@@ -52,7 +52,7 @@ RestartEntry	ROUT
 		sub		pc, pc, #8
 
 ;*******************************************************************************
-; Get the list of RAM banks: the EL71 SDRAM, whose size is fixed by the board, so it is not probed.
+; Get the list of RAM banks: the SDRAM, whose size is fixed by the board, so it is not probed.
 ; Enter with r10 = super page, r12 = ROM header, r13 = stack.
 ; Leave with r0 = list of (base, size) pairs ending with a zero size; nothing else modified.
 ;*******************************************************************************
