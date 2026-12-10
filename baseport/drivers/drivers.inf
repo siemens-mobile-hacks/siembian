@@ -5,3 +5,4 @@ PRJ_EXPORTS
 inc/display_panel.h		SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
 inc/pmic.h				SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
 inc/jbt6k71.h			SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
+inc/display_frame.h		SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)

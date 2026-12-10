@@ -4,6 +4,7 @@
 target				VariantTarget(lcd,dll)
 targettype			kext
 romtarget			lcd.dll
+linkas				lcd.dll
 
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
@@ -18,8 +19,8 @@ source				board_display.cpp
 library				dma2.lib
 library				resman.lib
 library				VariantTarget(pmic,lib)
-noexportlibrary
-deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/empty.def
+deffile				./~/lcd.def
+nostrictdef
 epocallowdlldata
 uid					0x1000008d 0x100039e8
 capability			all

@@ -17,4 +17,5 @@ dataaddress=0x400000
 defaultstackreserve=0x200000
 romchecksum=0x12345678
 
+device[0x09880001]=		build/epoc32/release/armv5/urel/d_display.ldd			\sys\bin\d_display.ldd
 data=					baseport/siemens-sg2/rom/hybrid/EComSrvr.ini			\private\10009D8F\EComSrvr.ini

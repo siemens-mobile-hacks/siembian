@@ -11,6 +11,7 @@
 #include <pmb8876_display.h>
 #include <pmic.h>
 #include <pmb8876_cpuvote.h>
+#include <display_frame.h>
 
 const TInt KConfigLcdBitsPerPixel = 16;
 const TInt KConfigLcdMaxDisplayColors = 65536;
@@ -82,7 +83,10 @@ private:
 	TBool iBacklightOn;
 	TInt iContrast;
 	TInt iBrightness;
+	friend class DisplayFrame;
 };
+
+static DLcdPowerHandler* TheLcdPowerHandler;
 
 static TInt halFunction(TAny* aPtr, TInt aFunction, TAny* a1, TAny* a2) {
 	return static_cast<DLcdPowerHandler*>(aPtr)->HalFunction(aFunction, a1, a2);
@@ -466,10 +470,17 @@ TInt DLcdPowerHandler::HalFunction(TInt aFunction, TAny* a1, TAny* a2) {
 	return r;
 }
 
+EXPORT_C void DisplayFrame::GetInfo(TVideoInfoV01& aInfo) {
+	aInfo = TheLcdPowerHandler->iVideoInfo;
+}
+
 DECLARE_STANDARD_EXTENSION() {
 	__KTRACE_OPT(KPOWER, Kern::Printf("Starting LCD power manager"));
 	DLcdPowerHandler* handler = new DLcdPowerHandler;
 	if (handler == NULL)
 		return KErrNoMemory;
-	return handler->Create();
+	TInt r = handler->Create();
+	if (r == KErrNone)
+		TheLcdPowerHandler = handler;
+	return r;
 }
