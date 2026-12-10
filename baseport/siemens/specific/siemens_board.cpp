@@ -77,6 +77,17 @@ void SiemensBoard::ToggleWatchdog() {
 	iWatchdogElapsedUs = 0;
 }
 
+// Idle may skip ticks only up to the next PM_WADOG edge, which a real tick gives
+TInt SiemensBoard::MsTickIdleLimit() {
+	if (iRestartRequested)
+		return 0;
+	return (iWatchdogPeriodUs - iWatchdogElapsedUs) / MsTickPeriod() - 1;
+}
+
+void SiemensBoard::MsTicksSkipped(TInt aTicks) {
+	iWatchdogElapsedUs += aTicks * MsTickPeriod();
+}
+
 void SiemensBoard::MsTick() {
 	iWatchdogElapsedUs += MsTickPeriod();
 	if (iRestartRequested && iWatchdogElapsedUs >= KPmWadogMinIntervalUs) {

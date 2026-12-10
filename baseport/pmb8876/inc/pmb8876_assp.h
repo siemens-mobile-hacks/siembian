@@ -20,8 +20,11 @@ public:
 	IMPORT_C TInt SetPowerOnAlarm(TInt aSecondsFrom2000);
 protected:
 	IMPORT_C virtual void MsTick();
+	IMPORT_C virtual TInt MsTickIdleLimit();
+	IMPORT_C virtual void MsTicksSkipped(TInt aTicks);
 private:
 	static void MsTimerTick(TAny* aAssp);
+	void SleepTickless(TInt aTicks);
 private:
 	TAny* iTimerQ;
 };

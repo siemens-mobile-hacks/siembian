@@ -135,6 +135,7 @@ GetHwBanks	ROUT
 		HW_MAPPING	KHwBaseRtc,		1,	HW_MULT_4K
 		HW_MAPPING	KHwBaseCgu,		1,	HW_MULT_4K
 		HW_MAPPING	KHwBaseEbu,		1,	HW_MULT_4K
+		HW_MAPPING	KHwBaseGptu1,	1,	HW_MULT_4K
 		DCD		0
 
 ;*******************************************************************************

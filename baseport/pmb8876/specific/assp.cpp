@@ -36,6 +36,7 @@ EXPORT_C void Pmb8876Assp::Init3() {
 	if (r != KErrNone)
 		Kern::Fault("EnableMsTick", r);
 	TPU_PARAM = TPU_PARAM_TINI | TPU_PARAM_FDIS;
+	Pmb8876IdleInit();
 }
 
 void Pmb8876Assp::MsTimerTick(TAny* aAssp) {
@@ -52,17 +53,6 @@ EXPORT_C void Pmb8876Assp::DebugOutput(TUint aChar) {
 	while (((USART_FSTAT(USART0) & USART_FSTAT_TXFFL) >> USART_FSTAT_TXFFL_SHIFT) >= KUsartTxFifoSize)
 		;
 	USART_TXB(USART0) = aChar;
-}
-
-// The interrupt that ends the wait is taken once interrupts are restored, so none is lost before the wait. A DMA
-// transfer needs the SDRAM, so it rules out the light sleep.
-EXPORT_C void Pmb8876Assp::Idle() {
-	TInt irq = NKern::DisableAllInterrupts();
-	if (DMAC_EN_CHAN == 0)
-		Pmb8876LightSleep();
-	else
-		Pmb8876WaitForInterrupt();
-	NKern::RestoreInterrupts(irq);
 }
 
 EXPORT_C TInt Pmb8876Assp::MsTickPeriod() {

@@ -32,6 +32,8 @@ public:
 	const TSiemensModel* iModel;
 protected:
 	virtual void MsTick();
+	virtual TInt MsTickIdleLimit();
+	virtual void MsTicksSkipped(TInt aTicks);
 private:
 	void ReadHardwareId();
 	void ToggleWatchdog();

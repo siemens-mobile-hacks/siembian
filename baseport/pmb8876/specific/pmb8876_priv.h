@@ -23,6 +23,10 @@ const TUint32 KNanoWaitLoopCycles = 2;
 
 const TUint32 KRtcClcRmc = 1;
 
+// The GPTU runs from fFPI2 (pmb887x-emu bsp/unit/gptu/clock.c); with RMC 12 it counts at the rate of the TPU counter
+const TUint32 KGptuClcRmc = 12;
+__ASSERT_COMPILE(KHwFpi2Hz / KGptuClcRmc == KHwFsysHz / KTpuFsysDivider);
+
 const TInt KMsTickPeriod = 3000;
 const TUint32 KTpuTicksPerMsTick = KHwFsysHz / 1000000 * KMsTickPeriod / KTpuFsysDivider;
 __ASSERT_COMPILE(KHwFsysHz % 1000000 == 0 && KHwFsysHz / 1000000 * KMsTickPeriod % KTpuFsysDivider == 0);
@@ -40,6 +44,7 @@ public:
 
 void Pmb8876WaitForInterrupt();
 void Pmb8876LightSleep();
+void Pmb8876IdleInit();
 TInt Pmb8876RtcInitialTime();
 
 #endif

@@ -23,6 +23,7 @@ const TLinAddr KHwBaseUsart1 = KPrimaryIOBase + 29 * KHwLinSeparation;
 const TLinAddr KHwBaseRtc = KPrimaryIOBase + 30 * KHwLinSeparation;
 const TLinAddr KHwBaseCgu = KPrimaryIOBase + 31 * KHwLinSeparation;
 const TLinAddr KHwBaseEbu = KPrimaryIOBase + 32 * KHwLinSeparation;
+const TLinAddr KHwBaseGptu1 = KPrimaryIOBase + 33 * KHwLinSeparation;
 
 #undef USART0
 #define USART0		KHwBaseUsart0
@@ -48,5 +49,7 @@ const TLinAddr KHwBaseEbu = KPrimaryIOBase + 32 * KHwLinSeparation;
 #define CGU_BASE	KHwBaseCgu
 #undef EBU_BASE
 #define EBU_BASE	KHwBaseEbu
+#undef GPTU1
+#define GPTU1		KHwBaseGptu1
 
 #endif
