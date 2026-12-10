@@ -11,6 +11,8 @@ EXPORT_C TMachineStartupType Pmb8876Assp::StartupReason() {
 
 EXPORT_C void Pmb8876Assp::Init1() {
 	Pmb8876Interrupt::Init1();
+	RTC_CLC = KRtcClcRmc << MOD_CLC_RMC_SHIFT;
+	Kern::SetInitialTimeHandler(Pmb8876RtcInitialTime);
 }
 
 EXPORT_C void Pmb8876Assp::Init3() {
@@ -61,14 +63,6 @@ EXPORT_C void Pmb8876Assp::Idle() {
 
 EXPORT_C TInt Pmb8876Assp::MsTickPeriod() {
 	return KMsTickPeriod;
-}
-
-EXPORT_C TInt Pmb8876Assp::SystemTimeInSecondsFrom2000(TInt& /*aTime*/) {
-	return KErrNotSupported;
-}
-
-EXPORT_C TInt Pmb8876Assp::SetSystemTimeInSecondsFrom2000(TInt /*aTime*/) {
-	return KErrNotSupported;
 }
 
 EXPORT_C TUint32 Pmb8876Assp::NanoWaitCalibration() {

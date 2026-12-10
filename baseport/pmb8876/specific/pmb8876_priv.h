@@ -21,6 +21,8 @@ const TUint32 KTpuOverflowMax = 32767;
 
 const TUint32 KNanoWaitLoopCycles = 2;
 
+const TUint32 KRtcClcRmc = 1;
+
 const TInt KMsTickPeriod = 3000;
 const TUint32 KTpuTicksPerMsTick = KHwFsysHz / 1000000 * KMsTickPeriod / KTpuFsysDivider;
 __ASSERT_COMPILE(KHwFsysHz % 1000000 == 0 && KHwFsysHz / 1000000 * KMsTickPeriod % KTpuFsysDivider == 0);
@@ -37,5 +39,6 @@ public:
 };
 
 void Pmb8876WaitForInterrupt();
+TInt Pmb8876RtcInitialTime();
 
 #endif
