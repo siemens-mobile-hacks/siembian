@@ -12,6 +12,7 @@ sourcepath			specific
 source				power.cpp
 
 library				VariantTarget(pmic,lib)
+library				VariantTarget(kapmb8876,lib)
 noexportlibrary
 deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/empty.def
 epocallowdlldata

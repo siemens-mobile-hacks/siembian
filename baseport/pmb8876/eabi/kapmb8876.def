@@ -26,3 +26,4 @@ EXPORTS
 	_ZN12AsspRegister8Modify32Emmm @ 25 NONAME
 	_ZN12AsspRegister8Modify64Emyy @ 26 NONAME
 	_ZN11Pmb8876Assp6MsTickEv @ 27 NONAME
+	_ZN11Pmb8876Assp15SetPowerOnAlarmEi @ 28 NONAME

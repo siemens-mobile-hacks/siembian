@@ -88,6 +88,26 @@ EXPORT_C TInt Pmb8876Assp::SystemTimeInSecondsFrom2000(TInt& aTime) {
 	return r;
 }
 
+// RTCOUTEN passes the alarm interrupt to the power management chip, which switches the phone on; the firmware refuses
+// an alarm while the time was never set
+EXPORT_C TInt Pmb8876Assp::SetPowerOnAlarm(TInt aSecondsFrom2000) {
+	NKern::FMWait(&RtcLock);
+	TInt r = KErrNone;
+	if (!RtcOpen()) {
+		r = KErrNotReady;
+	} else if (RTC_ALARM == KRtcAlarmTimeNeverSet) {
+		r = KErrNotReady;
+	} else {
+		RTC_ALARM = aSecondsFrom2000 + KRtcUnixTo2000;
+		RTC_ISNRC |= RTC_ISNRC_ALARM;
+		RTC_CTRL |= RTC_CTRL_RTCOUTEN | RTC_CTRL_CLR_RTCINT;
+		RTC_ISNC = RTC_ISNC_ALARMIE;
+	}
+	RtcClose();
+	NKern::FMSignal(&RtcLock);
+	return r;
+}
+
 EXPORT_C TInt Pmb8876Assp::SetSystemTimeInSecondsFrom2000(TInt aTime) {
 	NKern::FMWait(&RtcLock);
 	TInt r = KErrNone;

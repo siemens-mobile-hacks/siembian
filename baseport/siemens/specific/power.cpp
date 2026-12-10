@@ -48,11 +48,22 @@ void DSiemensPowerController::DisableWakeupEvents() {
 void DSiemensPowerController::AbsoluteTimerExpired() {
 }
 
+static void SetPowerOnAlarm(SiemensBoard* aBoard, TTimeK aWakeupTime) {
+	TInt now;
+	if (aBoard->SystemTimeInSecondsFrom2000(now) != KErrNone)
+		return;
+	TInt64 delaySeconds = (aWakeupTime - Kern::SystemTime()) / 1000000;
+	if (delaySeconds > 0 && delaySeconds < KMaxTInt - now)
+		aBoard->SetPowerOnAlarm(now + (TInt) delaySeconds);
+}
+
 // Standby is not implemented yet: it returns as if a wake-up event came at once
-void DSiemensPowerController::PowerDown(TTimeK /*aWakeupTime*/) {
+void DSiemensPowerController::PowerDown(TTimeK aWakeupTime) {
 	SiemensBoard* board = static_cast<SiemensBoard*>(Arch::TheAsic());
 	switch (iTargetState) {
 		case EPwOff:
+			if (aWakeupTime != 0)
+				SetPowerOnAlarm(board, aWakeupTime);
 			Pmic::PowerOff();
 			board->StartTerminalWatchdog();
 			break;
