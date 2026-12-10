@@ -9,6 +9,7 @@
 #include <pmb8876_dma.h>
 #include <pmb8876_dif.h>
 #include <pmb8876_display.h>
+#include <pmic.h>
 
 const TInt KConfigLcdBitsPerPixel = 16;
 const TInt KConfigLcdMaxDisplayColors = 65536;
@@ -37,6 +38,7 @@ public:
 	TInt HalFunction(TInt aFunction, TAny* a1, TAny* a2);
 	void HandleMsg();
 	void DisplayOn();
+	void UpdateBacklight();
 	void SendFrame();
 	void FrameSent(DDmaRequest::TResult aResult);
 public:
@@ -63,6 +65,7 @@ private:
 	TDfc iPowerDownDfc;
 	TDfc iDisplayOnDfc;
 	TDfc iFrameDfc;
+	TDfc iBacklightDfc;
 	NTimer iFrameTimer;
 	DPlatChunkHw* iChunk;
 	TPhysAddr iVideoRamPhys;
@@ -102,6 +105,10 @@ static void frameDfc(TAny* aPtr) {
 	static_cast<DLcdPowerHandler*>(aPtr)->SendFrame();
 }
 
+static void backlightDfc(TAny* aPtr) {
+	static_cast<DLcdPowerHandler*>(aPtr)->UpdateBacklight();
+}
+
 static void frameSent(DDmaRequest::TResult aResult, TAny* aPtr) {
 	static_cast<DLcdPowerHandler*>(aPtr)->FrameSent(aResult);
 }
@@ -113,6 +120,8 @@ DLcdPowerHandler::DLcdPowerHandler()
 	iPowerDownDfc(powerDownDfc, this, 7),
 	iDisplayOnDfc(displayOnDfc, this, 5),
 	iFrameDfc(frameDfc, this, 4),
+	iBacklightDfc(backlightDfc, this, 3),
+	iBacklightOn(ETrue),
 	iContrast(KConfigInitialDisplayContrast),
 	iBrightness(KConfigInitialDisplayBrightness) {
 }
@@ -173,6 +182,7 @@ TInt DLcdPowerHandler::Create() {
 	iPowerDownDfc.SetDfcQ(iDfcQ);
 	iDisplayOnDfc.SetDfcQ(iDfcQ);
 	iFrameDfc.SetDfcQ(iDfcQ);
+	iBacklightDfc.SetDfcQ(iDfcQ);
 	iMsgQ.SetDfcQ(iDfcQ);
 	iMsgQ.Receive();
 	Add();
@@ -226,8 +236,9 @@ void DLcdPowerHandler::PowerDownLcd() {
 		iDmaChannel->CancelAll();
 	iFrameInProgress = EFalse;
 	iBus.EndFrameTransfer();
-	iPanel->SwitchOff(iBus);
 	iPanelOn = EFalse;
+	UpdateBacklight();
+	iPanel->SwitchOff(iBus);
 }
 
 void DLcdPowerHandler::SendFrame() {
@@ -261,6 +272,7 @@ void DLcdPowerHandler::FrameSent(DDmaRequest::TResult aResult) {
 	} else if (!iPanelOn) {
 		iPanel->SwitchOn(iBus);
 		iPanelOn = ETrue;
+		UpdateBacklight();
 	}
 	if (iDisplayOn)
 		iFrameTimer.OneShot(NKern::TimerTicks(KFrameIntervalMs), iFrameDfc);
@@ -299,7 +311,13 @@ TInt DLcdPowerHandler::SetBrightness(TInt aBrightness) {
 	if (aBrightness < KConfigLcdMinDisplayBrightness || aBrightness > KConfigLcdMaxDisplayBrightness)
 		return KErrArgument;
 	iBrightness = aBrightness;
+	iBacklightDfc.Enque();
 	return KErrNone;
+}
+
+void DLcdPowerHandler::UpdateBacklight() {
+	TInt percent = iPanelOn && iBacklightOn ? iBrightness * 100 / KConfigLcdMaxDisplayBrightness : 0;
+	Pmic::SetLight(Pmic::EDisplayLight, percent);
 }
 
 void DLcdPowerHandler::ScreenInfo(TScreenInfoV01& aInfo) {
@@ -376,6 +394,7 @@ TInt DLcdPowerHandler::HalFunction(TInt aFunction, TAny* a1, TAny* a2) {
 					__PLATSEC_DIAGNOSTIC_STRING("Checked by Hal function EDisplayHalSetBacklightOn")))
 				return KErrPermissionDenied;
 			iBacklightOn = reinterpret_cast<TBool>(a1);
+			iBacklightDfc.Enque();
 			break;
 		case EDisplayHalBacklightOn:
 			kumemput32(a1, &iBacklightOn, sizeof(iBacklightOn));
