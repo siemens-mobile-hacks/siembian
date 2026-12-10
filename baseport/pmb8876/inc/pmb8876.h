@@ -22,6 +22,7 @@ const TLinAddr KHwBaseI2c = KPrimaryIOBase + 16 * KHwLinSeparation;		// 13 pages
 const TLinAddr KHwBaseUsart1 = KPrimaryIOBase + 29 * KHwLinSeparation;
 const TLinAddr KHwBaseRtc = KPrimaryIOBase + 30 * KHwLinSeparation;
 const TLinAddr KHwBaseCgu = KPrimaryIOBase + 31 * KHwLinSeparation;
+const TLinAddr KHwBaseEbu = KPrimaryIOBase + 32 * KHwLinSeparation;
 
 #undef USART0
 #define USART0		KHwBaseUsart0
@@ -45,5 +46,7 @@ const TLinAddr KHwBaseCgu = KPrimaryIOBase + 31 * KHwLinSeparation;
 #define RTC_BASE	KHwBaseRtc
 #undef CGU_BASE
 #define CGU_BASE	KHwBaseCgu
+#undef EBU_BASE
+#define EBU_BASE	KHwBaseEbu
 
 #endif

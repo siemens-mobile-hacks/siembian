@@ -1,0 +1,51 @@
+#include <e32cia.h>
+#include "pmb8876_priv.h"
+
+// Light sleep as the phone firmware does it: SDRAM in self-refresh, fAHB from the oscillator and the CPU at fAHB / 4
+// for the wait; fSYS and the peripheral clocks stay on the PLL. The SDRAM cannot be used meanwhile, so this runs from
+// the ROM in registers only, with interrupts masked; the caller makes sure no DMA transfer is running.
+__NAKED__ void Pmb8876LightSleep() {
+	asm("ldr	r0, __KEbuSdrmRef0 ");
+	asm("ldr	r1, __KHwBaseCgu ");
+	asm("mov	r2, #0 ");
+	asm("mcr	p15, 0, r2, c7, c10, 4 ");
+
+	asm("ldr	r2, [r0] ");
+	asm("orr	r2, r2, #%a0" : : "i" (EBU_SDRMREF_SELFREN));
+	asm("str	r2, [r0] ");
+	asm("1: ");
+	asm("ldr	r2, [r0] ");
+	asm("tst	r2, #%a0" : : "i" (EBU_SDRMREF_SELFRENST));
+	asm("beq	1b ");
+	asm("bic	r2, r2, #%a0" : : "i" (EBU_SDRMREF_SELFREN));
+	asm("str	r2, [r0] ");
+
+	asm("ldr	r3, [r1, #%a0]" : : "i" ((TLinAddr)&CGU_CON2 - KHwBaseCgu));
+	asm("orr	r2, r3, #%a0" : : "i" (CGU_CON2_CPU_DIV | CGU_CON2_CPU_DIV_EN));
+	asm("str	r2, [r1, #%a0]" : : "i" ((TLinAddr)&CGU_CON2 - KHwBaseCgu));
+	asm("ldr	r12, [r1, #%a0]" : : "i" ((TLinAddr)&CGU_CON1 - KHwBaseCgu));
+	asm("bic	r2, r12, #%a0" : : "i" (CGU_CON1_AHB_CLKSEL));
+	asm("str	r2, [r1, #%a0]" : : "i" ((TLinAddr)&CGU_CON1 - KHwBaseCgu));
+
+	asm("mov	r2, #0 ");
+	asm("mcr	p15, 0, r2, c7, c0, 4 ");
+
+	asm("str	r12, [r1, #%a0]" : : "i" ((TLinAddr)&CGU_CON1 - KHwBaseCgu));
+	asm("str	r3, [r1, #%a0]" : : "i" ((TLinAddr)&CGU_CON2 - KHwBaseCgu));
+
+	asm("ldr	r2, [r0] ");
+	asm("orr	r2, r2, #%a0" : : "i" (EBU_SDRMREF_SELFREX));
+	asm("str	r2, [r0] ");
+	asm("2: ");
+	asm("ldr	r2, [r0] ");
+	asm("tst	r2, #%a0" : : "i" (EBU_SDRMREF_SELFREXST));
+	asm("beq	2b ");
+	asm("bic	r2, r2, #%a0" : : "i" (EBU_SDRMREF_SELFREX));
+	asm("str	r2, [r0] ");
+	__JUMP(,lr);
+
+	asm("__KEbuSdrmRef0: ");
+	asm(".word	%a0" : : "i" ((TLinAddr)&EBU_SDRMREF(0)));
+	asm("__KHwBaseCgu: ");
+	asm(".word	%a0" : : "i" (KHwBaseCgu));
+}

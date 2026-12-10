@@ -54,10 +54,14 @@ EXPORT_C void Pmb8876Assp::DebugOutput(TUint aChar) {
 	USART_TXB(USART0) = aChar;
 }
 
-// The interrupt that ends the wait is taken once interrupts are restored, so none is lost before the wait
+// The interrupt that ends the wait is taken once interrupts are restored, so none is lost before the wait. A DMA
+// transfer needs the SDRAM, so it rules out the light sleep.
 EXPORT_C void Pmb8876Assp::Idle() {
 	TInt irq = NKern::DisableAllInterrupts();
-	Pmb8876WaitForInterrupt();
+	if (DMAC_EN_CHAN == 0)
+		Pmb8876LightSleep();
+	else
+		Pmb8876WaitForInterrupt();
 	NKern::RestoreInterrupts(irq);
 }
 

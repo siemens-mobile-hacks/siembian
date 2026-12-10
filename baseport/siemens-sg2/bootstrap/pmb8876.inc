@@ -5,6 +5,7 @@ KHwRomSize			EQU	0x01F80000		; up to the drive C: area at 0xA2000000
 KHwSramBase			EQU	0x00080000
 KHwSramSize			EQU	0x00018000
 
+KHwBaseEbu			EQU	0xF0000000
 KHwBaseUsart0		EQU	0xF1000000
 KHwBaseUsart1		EQU	0xF1800000
 KHwBaseVic			EQU	0xF2800000
