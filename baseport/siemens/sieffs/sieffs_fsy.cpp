@@ -5,14 +5,13 @@ extern "C" {
 #include "sieffs.h"
 }
 
-// The Siemens FFS of the phone firmware as a Symbian file system, on sieffs (third_party/sieffs): the volume is
-// the one whose name the first block's header carries, on a local drive that gives the flash as it is (a write
-// programs, a format erases a block)
+// The Siemens FFS of the phone firmware as a Symbian file system, on sieffs (third_party/sieffs), over a local
+// drive that gives the flash as it is (a write programs, a format erases a block). The drive spans the firmware's
+// volumes; the volume is FFS_0, in its blocks only until a format makes all of them FFS_0.
 _LIT(KSieFfsName, "SieFfs");
+const char KVolumeName[] = "FFS_0";
 const TInt KIndexSlots = 32768;
 const TInt KDefaultChunkSize = 2048;
-const TInt KBlockHeaderSize = 32;
-const TInt KVolumeNameSize = 8;
 const TInt KCopySize = 4096;
 // sieffs reads its records a few bytes at a time, and each local drive request costs tens of microseconds
 const TInt KCachePageSize = 4096;
@@ -251,7 +250,6 @@ private:
 	sieffs_volume_t iVolume;
 	sieffs_flash_t iFlash;
 	sieffs_config_t iConfig;
-	char iVolumeName[KVolumeNameSize + 1];
 	TUint32* iKeys;
 	TUint32* iVals;
 	sieffs_block_t* iBlocks;
@@ -350,7 +348,6 @@ int CSieFfsMountCB::FlashErase(sieffs_flash_t* aFlash, uint32_t aBlock) {
 	return me.LocalDrive()->Format(TInt64(aBlock) * blockSize, blockSize) == KErrNone ? SIEFFS_OK : SIEFFS_ERR_IO;
 }
 
-// The local drive gives the blocks; the first block's header names the volume
 void CSieFfsMountCB::SetUpVolumeL() {
 	if (iScratch != NULL)
 		return;
@@ -358,13 +355,9 @@ void CSieFfsMountCB::SetUpVolumeL() {
 	TLocalDriveCapsV2Buf caps;
 	User::LeaveIfError(LocalDrive()->Caps(caps));
 	TInt blockSize = caps().iEraseBlockSize;
-	if (blockSize <= KBlockHeaderSize)
+	if (blockSize == 0)
 		User::Leave(KErrNotSupported);
 	TInt blocks = I64LOW(caps().iSize) / blockSize;
-
-	TPtr8 name(reinterpret_cast<TUint8*>(iVolumeName), KVolumeNameSize);
-	User::LeaveIfError(LocalDrive()->Read(blockSize - KBlockHeaderSize, KVolumeNameSize, name));
-	iVolumeName[KVolumeNameSize] = 0;
 
 	iKeys = static_cast<TUint32*>(User::AllocL(KIndexSlots * sizeof(TUint32)));
 	iVals = static_cast<TUint32*>(User::AllocL(KIndexSlots * sizeof(TUint32)));
@@ -380,7 +373,7 @@ void CSieFfsMountCB::SetUpVolumeL() {
 	iFlash.block_size = blockSize;
 	iFlash.nblocks = blocks;
 	iConfig.layout = SIEFFS_LAYOUT_ELKA;
-	iConfig.name = iVolumeName;
+	iConfig.name = KVolumeName;
 	iConfig.chunk_size = KDefaultChunkSize;
 	iConfig.index.keys = iKeys;
 	iConfig.index.vals = iVals;
@@ -397,8 +390,9 @@ void CSieFfsMountCB::MountL(TBool /*aForceMount*/) {
 	iMounted = ETrue;
 	if (!sieffs_formatted(&iVolume))
 		User::Leave(KErrCorrupt);
-	HBufC* name = HBufC::NewL(KVolumeNameSize);
-	name->Des().Copy(TPtrC8(reinterpret_cast<const TUint8*>(iVolumeName)));
+	TPtrC8 volumeName(reinterpret_cast<const TUint8*>(KVolumeName));
+	HBufC* name = HBufC::NewL(volumeName.Length());
+	name->Des().Copy(volumeName);
 	SetVolumeName(name);
 }
 

@@ -8,25 +8,35 @@ const TInt KFfsNameSize = 8;
 const TInt KFfsStateOffset = 12;
 const TUint32 KFfsStateFormattedMask = 0xFFFFFFC0;
 
-static TBool IsVolumeBlock(const TUint8* aHeader, const TDesC8& aName) {
+_LIT8(KFfsNamePrefix, "FFS_");
+
+static TBool IsFfsBlock(const TUint8* aHeader) {
 	TPtrC8 name(aHeader, KFfsNameSize);
-	TInt length = name.Locate('\0');
-	if (length == KErrNotFound || name.Left(length) != aName)
+	if (name.Left(KFfsNamePrefix().Length()) != KFfsNamePrefix)
 		return EFalse;
 	TUint32 state = aHeader[KFfsStateOffset] | (aHeader[KFfsStateOffset + 1] << 8) |
 		(aHeader[KFfsStateOffset + 2] << 16) | (aHeader[KFfsStateOffset + 3] << 24);
 	return (state & KFfsStateFormattedMask) == KFfsStateFormattedMask;
 }
 
-TInt SiemensFindFfsVolume(const TUint8* aFlash, TInt aSize, TInt aBlockSize, const TDesC8& aName, TInt& aStart,
-		TInt& aBlocks) {
+// A block whose erase a cut of power left without its header stays in the area, so the volume keeps its blocks
+static TBool IsErasedBlock(const TUint8* aHeader) {
+	for (TInt i = 0; i < KFfsHeaderSize; ++i) {
+		if (aHeader[i] != 0xFF)
+			return EFalse;
+	}
+	return ETrue;
+}
+
+TInt SiemensFindFfsArea(const TUint8* aFlash, TInt aSize, TInt aBlockSize, TInt& aStart, TInt& aBlocks) {
 	aBlocks = 0;
 	for (TInt offset = 0; offset + aBlockSize <= aSize; offset += aBlockSize) {
-		if (IsVolumeBlock(aFlash + offset + aBlockSize - KFfsHeaderSize, aName)) {
+		const TUint8* header = aFlash + offset + aBlockSize - KFfsHeaderSize;
+		if (IsFfsBlock(header)) {
 			if (aBlocks == 0)
 				aStart = offset;
-			++aBlocks;
-		} else if (aBlocks > 0) {
+			aBlocks = (offset - aStart) / aBlockSize + 1;
+		} else if (aBlocks > 0 && !IsErasedBlock(header)) {
 			break;
 		}
 	}

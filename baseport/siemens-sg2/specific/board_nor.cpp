@@ -9,10 +9,9 @@ const TInt KFlashSize = 0x4000000;
 const TInt KFlashBankSize = 0x800000;
 const TInt KFlashBlockSize = 0x40000;
 const TUint32 KRomBase = 0xA0080000;
-_LIT8(KDriveVolume, "FFS_0");
 
-// C: is the firmware's FFS_0 volume, searched for in the banks after the ROM, so the ROM keeps running while the
-// flash programs
+// C: is the area of the firmware's FFS volumes, searched for in the banks after the ROM, so the ROM keeps running
+// while the flash programs
 TInt NorBoardArea(TNorArea& aArea) {
 	TUint32 romEnd = KRomBase + Epoc::RomHeader().iRomSize;
 	TUint32 scanStart = (romEnd + KFlashBankSize - 1) & ~(KFlashBankSize - 1);
@@ -26,8 +25,8 @@ TInt NorBoardArea(TNorArea& aArea) {
 		return r;
 	TInt start;
 	TInt blocks;
-	r = SiemensFindFfsVolume(reinterpret_cast<const TUint8*>(chunk->LinearAddress()), scanSize, KFlashBlockSize,
-		KDriveVolume, start, blocks);
+	r = SiemensFindFfsArea(reinterpret_cast<const TUint8*>(chunk->LinearAddress()), scanSize, KFlashBlockSize, start,
+		blocks);
 	chunk->Close(NULL);
 	if (r != KErrNone)
 		return r;
@@ -36,6 +35,6 @@ TInt NorBoardArea(TNorArea& aArea) {
 	aArea.iBankBase = aArea.iBase & ~(KFlashBankSize - 1);
 	aArea.iSize = blocks * KFlashBlockSize;
 	aArea.iBlockSize = KFlashBlockSize;
-	Kern::Printf("NOR: FFS_0 at %08X, %d blocks", aArea.iBase, blocks);
+	Kern::Printf("NOR: FFS area at %08X, %d blocks", aArea.iBase, blocks);
 	return KErrNone;
 }

@@ -3,9 +3,8 @@
 
 #include <e32def.h>
 
-// The first run of blocks of the named Siemens FFS volume in a mapped piece of the flash: KErrNone and the offset
-// and the number of blocks, or KErrNotFound
-TInt SiemensFindFfsVolume(const TUint8* aFlash, TInt aSize, TInt aBlockSize, const TDesC8& aName, TInt& aStart,
-	TInt& aBlocks);
+// The first run of blocks of the firmware's FFS volumes (FFS_0, FFS_1, ...) in a mapped piece of the flash:
+// KErrNone and the offset and the number of blocks, or KErrNotFound
+TInt SiemensFindFfsArea(const TUint8* aFlash, TInt aSize, TInt aBlockSize, TInt& aStart, TInt& aBlocks);
 
 #endif
