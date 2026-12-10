@@ -18,7 +18,7 @@ enum TPanelType {
 	EPanelPd161971a
 };
 
-static TJbt6k71 TheJbt6k71;
+static TJbt6k71 ThePanelJbt6k71;
 
 // The panels differ in which lines of the DIF connector are bridged to CS1: the firmware drives CD, D0 and D1
 // in turn and reads back CS1
@@ -69,5 +69,5 @@ MDisplayPanel* DisplayBoardPanel() {
 	TInt subvariant;
 	TPanelType panel = DetectPanel(static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid, subvariant);
 	Kern::Printf("LCD: panel type %d, subvariant %d", panel, subvariant);
-	return panel == EPanelJbt6k71 ? &TheJbt6k71 : NULL;
+	return panel == EPanelJbt6k71 ? &ThePanelJbt6k71 : NULL;
 }
