@@ -1,0 +1,20 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(pasic,dll)
+targettype			kext
+linkas				pasic.dll
+
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
+sourcepath			specific
+source				pasic.cpp
+
+library				iic.lib
+
+deffile				./~/pasic.def
+nostrictdef
+epocallowdlldata
+
+vendorid			0x70000001
+capability			all

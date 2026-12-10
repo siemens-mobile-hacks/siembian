@@ -1,0 +1,4 @@
+EXPORTS
+	_ZN5Pasic12ReadRegisterEjRh @ 1 NONAME
+	_ZN5Pasic13WriteRegisterEjh @ 2 NONAME
+	_ZN5Pasic14ModifyRegisterEjhh @ 3 NONAME
