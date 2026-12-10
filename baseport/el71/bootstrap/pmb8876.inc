@@ -1,7 +1,7 @@
 		INCLUDE	board.ginc
 
-KHwRomBaseAddr		EQU	0xA0000000		; NOR flash on EBU CS0, the ROM image starts at its first byte
-KHwRomSize			EQU	0x04000000		; 64 MB on the EL71
+KHwRomBaseAddr		EQU	0xA0080000		; the bootcore, BCORE and EELITE keep the first 512 KB of the NOR flash
+KHwRomSize			EQU	0x01F80000		; up to the drive C: area at 0xA2000000
 KHwSramBase			EQU	0x00080000
 KHwSramSize			EQU	0x00018000
 
