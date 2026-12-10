@@ -7,9 +7,13 @@ romtarget			lcd.dll
 
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
-
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+sourcepath			../pmb8876/specific
+source				display.cpp dif.cpp
+sourcepath			../drivers/jbt6k71
+source				jbt6k71.cpp
 sourcepath			specific
-source				lcd.cpp
+source				board_display.cpp
 
 library				dma2.lib
 noexportlibrary
