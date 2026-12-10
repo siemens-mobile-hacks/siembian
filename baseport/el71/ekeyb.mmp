@@ -1,4 +1,4 @@
-// PMB8876 (S-Gold2) keyboard extension for the EL71, after template_variant/exkey_inttemplate.mmp.
+// BenQ-Siemens EL71 keyboard extension on the PMB8876 KEYPAD, after template_variant/exkey_inttemplate.mmp.
 
 #include <variant.mmh>
 #include "kernel/kern_ext.mmh"
@@ -7,7 +7,6 @@ target				VariantTarget(ekeyb,dll)
 targettype			kext
 romtarget			ekeyb.dll
 
-systeminclude		inc ../../third_party/pmb887x-dev/lib/gen
 
 sourcepath			specific
 source				keyboard.cpp

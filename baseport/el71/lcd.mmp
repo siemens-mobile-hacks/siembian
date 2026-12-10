@@ -1,4 +1,4 @@
-// PMB8876 (S-Gold2) LCD extension for the EL71, after template_variant/exlcdtemplate.mmp.
+// BenQ-Siemens EL71 LCD extension on the PMB8876 DIF, after template_variant/exlcdtemplate.mmp.
 
 #include <variant.mmh>
 #include "kernel/kern_ext.mmh"
@@ -7,7 +7,6 @@ target				VariantTarget(lcd,dll)
 targettype			kext
 romtarget			lcd.dll
 
-systeminclude		inc ../../third_party/pmb887x-dev/lib/gen
 
 sourcepath			specific
 source				lcd.cpp

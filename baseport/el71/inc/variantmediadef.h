@@ -1,4 +1,4 @@
-// PMB8876 (S-Gold2) variant media for the EL71, after template_variant/inc/variantmediadef.h: the internal RAM
+// BenQ-Siemens EL71 variant media, after template_variant/inc/variantmediadef.h: the internal RAM
 // drive of medint.pdd is local drive 0, which ESTART maps to C:.
 
 #ifndef __VARIANTMEDIADEF_H__

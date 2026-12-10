@@ -1,27 +1,24 @@
-// PMB8876 (S-Gold2) variant: the Asic implementation.
+// PMB8876 (S-Gold2) ASSP: the Asic functions common to every PMB8876 board, after template_assp/assp.cpp.
 
 #include "pmb8876_priv.h"
 
-GLDEF_D Pmb8876 TheVariant;
-
 DECLARE_STANDARD_ASSP()
 
-EXPORT_C Asic* VariantInitialise()
+EXPORT_C Pmb8876Assp::Pmb8876Assp()
 	{
-	return &TheVariant;
 	}
 
-TMachineStartupType Pmb8876::StartupReason()
+EXPORT_C TMachineStartupType Pmb8876Assp::StartupReason()
 	{
 	return EStartupColdReset;
 	}
 
-void Pmb8876::Init1()
+EXPORT_C void Pmb8876Assp::Init1()
 	{
 	Pmb8876Interrupt::Init1();
 	}
 
-void Pmb8876::Init3()
+EXPORT_C void Pmb8876Assp::Init3()
 	{
 	TInt r = Interrupt::Bind(VIC_TPU_INT0_IRQ, MsTimerTick, NTimerQ::TimerAddress());
 	if (r != KErrNone)
@@ -44,13 +41,13 @@ void Pmb8876::Init3()
 	TPU_PARAM = TPU_PARAM_TINI | TPU_PARAM_FDIS;
 	}
 
-void Pmb8876::MsTimerTick(TAny* aTimerQ)
+void Pmb8876Assp::MsTimerTick(TAny* aTimerQ)
 	{
 	TPU_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
 	((NTimerQ*)aTimerQ)->Tick();
 	}
 
-void Pmb8876::DebugOutput(TUint aChar)
+EXPORT_C void Pmb8876Assp::DebugOutput(TUint aChar)
 	{
 	while (((USART_FSTAT(USART0) & USART_FSTAT_TXFFL) >> USART_FSTAT_TXFFL_SHIFT) >= KUsartTxFifoSize)
 		;
@@ -58,41 +55,31 @@ void Pmb8876::DebugOutput(TUint aChar)
 	}
 
 // The interrupt that ends the wait is taken once interrupts are restored, so none is lost before the wait
-void Pmb8876::Idle()
+EXPORT_C void Pmb8876Assp::Idle()
 	{
 	TInt irq = NKern::DisableAllInterrupts();
 	Pmb8876WaitForInterrupt();
 	NKern::RestoreInterrupts(irq);
 	}
 
-TInt Pmb8876::MsTickPeriod()
+EXPORT_C TInt Pmb8876Assp::MsTickPeriod()
 	{
 	return KMsTickPeriod;
 	}
 
 // The real time clock is not supported yet
-TInt Pmb8876::SystemTimeInSecondsFrom2000(TInt& /*aTime*/)
+EXPORT_C TInt Pmb8876Assp::SystemTimeInSecondsFrom2000(TInt& /*aTime*/)
 	{
 	return KErrNotSupported;
 	}
 
-TInt Pmb8876::SetSystemTimeInSecondsFrom2000(TInt /*aTime*/)
+EXPORT_C TInt Pmb8876Assp::SetSystemTimeInSecondsFrom2000(TInt /*aTime*/)
 	{
 	return KErrNotSupported;
 	}
 
 // The boot ROM does not program the CGU, so the CPU runs from the 26 MHz oscillator: two cycles take 77 ns
-TUint32 Pmb8876::NanoWaitCalibration()
+EXPORT_C TUint32 Pmb8876Assp::NanoWaitCalibration()
 	{
 	return 77;
-	}
-
-TInt Pmb8876::VariantHal(TInt /*aFunction*/, TAny* /*a1*/, TAny* /*a2*/)
-	{
-	return KErrNotSupported;
-	}
-
-TPtr8 Pmb8876::MachineConfiguration()
-	{
-	return TPtr8((TUint8*)&Kern::MachineConfig(), sizeof(TMachineConfig), sizeof(TMachineConfig));
 	}

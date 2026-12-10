@@ -1,9 +1,10 @@
 ; PMB8876 physical memory map, register values for the EL71 and the linear addresses of the bootstrap I/O mappings
 
+		INCLUDE	board.inc
+
 KHwRomBaseAddr		EQU	0xA0000000		; NOR flash on EBU CS0, the ROM image starts at its first byte
 KHwRomSize			EQU	0x04000000		; 64 MB on the EL71
-KHwRamBaseAddr		EQU	0xB0000000		; SDRAM on EBU CS1
-KHwRamSize			EQU	0x01000000		; 16 MB on the EL71
+KHwRamBaseAddr		EQU	0xB0000000		; SDRAM on EBU CS1; the board gives its size (board/*.inc)
 
 KHwBaseEbu			EQU	0xF0000000
 KHwBaseUsart0		EQU	0xF1000000
@@ -30,7 +31,7 @@ EBU_BUSAP1			EQU	0x108
 KEbuCon				EQU	0x04000000		; SDCMSEL
 KEbuBusCon1			EQU	0x30720200		; SDRAM, 16-bit port, DQM byte control, DLOAD, AALIGN
 KEbuBusAp1			EQU	0x00000000
-KEbuAddrSel1		EQU	KHwRamBaseAddr + 0x31	; REGENAB, MASK 3
+KEbuAddrSel1		EQU	KHwRamBaseAddr + KEbuAddrSel1Mask*16 + 1	; MASK, REGENAB
 KEbuSdrMod0			EQU	0x00000033		; CAS latency 3, burst length 8
 KEbuSdrmCon0		EQU	0x00D7A870
 KEbuSdrmRef0		EQU	0x00000A19

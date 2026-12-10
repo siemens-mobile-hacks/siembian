@@ -1,13 +1,13 @@
-// PMB8876 (S-Gold2) variant: Asic, interrupt dispatch and the system tick, as one variant DLL like kasyborg.
+// PMB8876 (S-Gold2) ASSP: Asic, interrupt dispatch and the system tick, after template_assp/katemplate.mmp.
 
 #include <variant.mmh>
 #include "kernel/kern_ext.mmh"
 
 target				VariantTarget(kapmb8876,dll)
-targettype			var
+targettype			kext
 linkas				kapmb8876.dll
 
-systeminclude		inc ../../third_party/pmb887x-dev/lib/gen
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 
 sourcepath			specific
 source				assp.cpp interrupts.cpp register.cpp

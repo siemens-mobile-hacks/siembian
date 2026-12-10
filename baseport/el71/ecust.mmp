@@ -1,0 +1,21 @@
+// BenQ-Siemens EL71 variant DLL on the PMB8876 ASSP, after template_variant/vtemplate.mmp.
+
+#define __USING_ASSP_REGISTER_API__
+#define __USING_ASSP_INTERRUPT_API__
+
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(ecust,dll)
+targettype			var
+linkas				ecust.dll
+
+sourcepath			specific
+source				variant.cpp
+
+deffile				./~/ecust.def
+nostrictdef
+epocallowdlldata
+uid					0x1000008d 0x100039e8
+vendorid			0x70000001
+capability			all

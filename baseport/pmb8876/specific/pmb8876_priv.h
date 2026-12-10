@@ -1,11 +1,11 @@
-// PMB8876 (S-Gold2) variant: the Asic implementation, the interrupt dispatcher and the module registers it uses.
+// PMB8876 (S-Gold2) ASSP: the interrupt dispatcher and the settings of the modules the ASSP drives.
 
 #ifndef __PMB8876_PRIV_H__
 #define __PMB8876_PRIV_H__
 
 #include <arm.h>
-#include <assp.h>
 #include <pmb8876.h>
+#include <pmb8876_assp.h>
 
 // VIC: the lowest priority that enables an interrupt
 const TUint32 KVicConPriorityLowest = 1;
@@ -31,24 +31,6 @@ public:
 	static void Spurious(TAny* aId);
 public:
 	static SInterruptHandler Handlers[VIC_IRQ_COUNT];
-	};
-
-class Pmb8876 : public Asic
-	{
-public:
-	virtual TMachineStartupType StartupReason();
-	virtual void Init1();
-	virtual void Init3();
-	virtual void DebugOutput(TUint aChar);
-	virtual void Idle();
-	virtual TInt MsTickPeriod();
-	virtual TInt SystemTimeInSecondsFrom2000(TInt& aTime);
-	virtual TInt SetSystemTimeInSecondsFrom2000(TInt aTime);
-	virtual TUint32 NanoWaitCalibration();
-	virtual TInt VariantHal(TInt aFunction, TAny* a1, TAny* a2);
-	virtual TPtr8 MachineConfiguration();
-private:
-	static void MsTimerTick(TAny* aTimerQ);
 	};
 
 void Pmb8876WaitForInterrupt();

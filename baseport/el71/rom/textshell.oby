@@ -1,8 +1,8 @@
-rem PMB8876 (S-Gold2) TextShell ROM for the EL71 (paths from the simba root): the kernel side, then the user side
+rem BenQ-Siemens EL71 TextShell ROM (paths from the simba root): the kernel side, then the user side
 rem of kernel/eka/rombuild/base.iby and user.iby that a text shell needs.
 rem The values follow template_variant/rom/header.iby, with the moving memory model layout of its mmboot.h.
 
-romname=build/rom/pmb8876.img
+romname=build/rom/el71.img
 version=0.01
 memmodel moving 0x100000 0x1000
 debugport 0
@@ -21,20 +21,21 @@ dataaddress=0x400000
 defaultstackreserve=0x200000
 romchecksum=0x12345678
 
-primary[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_ekern.exe		\sys\bin\ekern.exe
-variant[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_kapmb8876.dll	\sys\bin\kapmb8876.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_dma_v2.dll		\sys\bin\dma.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_lcd.dll			\sys\bin\lcd.dll
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_ekeyb.dll		\sys\bin\ekeyb.dll
+primary[0x09880001]=	build/epoc32/release/armv5/urel/_el71_ekern.exe		\sys\bin\ekern.exe
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_kapmb8876.dll		\sys\bin\kapmb8876.dll
+variant[0x09880001]=	build/epoc32/release/armv5/urel/_el71_ecust.dll			\sys\bin\ecust.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_dma_v2.dll		\sys\bin\dma.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_lcd.dll			\sys\bin\lcd.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_ekeyb.dll		\sys\bin\ekeyb.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/elocd.ldd				\sys\bin\elocd.ldd
-extension[0x09880001]=	build/epoc32/release/armv5/urel/_pmb8876_medint.pdd		\sys\bin\medint.pdd
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_el71_medint.pdd		\sys\bin\medint.pdd
 extension[0x09880001]=	build/epoc32/release/armv5/urel/exstart.dll				\sys\bin\exstart.dll
 
 file=					build/epoc32/release/armv5/urel/euser.dll				\sys\bin\euser.dll
 file=					build/epoc32/release/armv5/urel/drtaeabi.dll			\sys\bin\drtaeabi.dll
 file=					build/epoc32/release/armv5/urel/scppnwdl.dll			\sys\bin\scppnwdl.dll
-file=					build/epoc32/release/armv5/urel/_pmb8876_hal.dll		\sys\bin\hal.dll
-file=					build/epoc32/release/armv5/urel/_pmb8876_ekdata.dll		\sys\bin\ekdata.dll
+file=					build/epoc32/release/armv5/urel/_el71_hal.dll		\sys\bin\hal.dll
+file=					build/epoc32/release/armv5/urel/_el71_ekdata.dll		\sys\bin\ekdata.dll
 file=					build/epoc32/release/armv5/urel/ektran.dll				\sys\bin\ektran.dll
 secondary=				build/epoc32/release/armv5/urel/efile.exe				\sys\bin\efile.exe		fixed heapmax=0x40000
 file=					build/epoc32/release/armv5/urel/efsrv.dll				\sys\bin\efsrv.dll
