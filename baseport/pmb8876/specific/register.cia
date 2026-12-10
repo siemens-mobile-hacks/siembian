@@ -3,14 +3,12 @@
 #include <e32cia.h>
 #include <assp.h>
 
-__NAKED__ TUint64 DoRead64(TLinAddr /*aAddr*/)
-	{
+__NAKED__ TUint64 DoRead64(TLinAddr /*aAddr*/) {
 	asm("ldmia	r0, {r0-r1} ");
 	__JUMP(, lr);
-	}
+}
 
-__NAKED__ void DoWrite64(TLinAddr /*aAddr*/, TUint64 /*aValue*/)
-	{
+__NAKED__ void DoWrite64(TLinAddr /*aAddr*/, TUint64 /*aValue*/) {
 	asm("stmia	r0, {r2-r3} ");
 	__JUMP(, lr);
-	}
+}

@@ -25,8 +25,7 @@ const TInt KMsTickPeriod = 3000;
 const TUint32 KTpuTicksPerMsTick = KHwFsysHz / 1000000 * KMsTickPeriod / KTpuFsysDivider;
 __ASSERT_COMPILE(KHwFsysHz % 1000000 == 0 && KHwFsysHz / 1000000 * KMsTickPeriod % KTpuFsysDivider == 0);
 
-class Pmb8876Interrupt : public Interrupt
-	{
+class Pmb8876Interrupt : public Interrupt {
 public:
 	static void Init1();
 	static void IrqDispatch();
@@ -34,7 +33,7 @@ public:
 	static void Spurious(TAny* aId);
 public:
 	static SInterruptHandler Handlers[VIC_IRQ_COUNT];
-	};
+};
 
 void Pmb8876WaitForInterrupt();
 

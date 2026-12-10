@@ -21,8 +21,7 @@ const TUint32 KEl71DebugBaudRate = 115200;
 // whose level must not change here (pmb887x-dev lib/wdt.c); drive it high when nothing drives it yet.
 const TUint32 KEl71GpioPmWadog = GPIO_DSPOUT1;
 
-void BoardInitialiseHardware()
-	{
+void BoardInitialiseHardware() {
 	Pmb8876StopWatchdog();
 	if ((GPIO_PIN(KEl71GpioPmWadog) & (GPIO_PS | GPIO_DIR)) != (GPIO_PS_MANUAL | GPIO_DIR_OUT))
 		GPIO_PIN(KEl71GpioPmWadog) = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH;
@@ -31,4 +30,4 @@ void BoardInitialiseHardware()
 		KEl71SdramControl, KEl71SdramAltControl);
 	Pmb8876StartPll();
 	Pmb8876StartDebugUart(KEl71DebugBaudRate);
-	}
+}

@@ -6,88 +6,76 @@ __ASSERT_COMPILE(sizeof(SInterruptHandler) == 8);	// Pmb8876Interrupt::IrqDispat
 
 SInterruptHandler Pmb8876Interrupt::Handlers[VIC_IRQ_COUNT];
 
-static TBool IsValidInterrupt(TInt aId)
-	{
+static TBool IsValidInterrupt(TInt aId) {
 	return aId >= 0 && aId < VIC_IRQ_COUNT;
-	}
+}
 
-void Pmb8876Interrupt::Init1()
-	{
-	for (TInt id = 0; id < VIC_IRQ_COUNT; ++id)
-		{
+void Pmb8876Interrupt::Init1() {
+	for (TInt id = 0; id < VIC_IRQ_COUNT; ++id) {
 		Handlers[id].iPtr = (TAny*)id;
 		Handlers[id].iIsr = Spurious;
 		VIC_CON(id) = 0;
-		}
+	}
 	Arm::SetIrqHandler((TLinAddr)IrqDispatch);
 	Arm::SetFiqHandler((TLinAddr)FiqDispatch);
-	}
+}
 
-void Pmb8876Interrupt::Spurious(TAny* aId)
-	{
+void Pmb8876Interrupt::Spurious(TAny* aId) {
 	Kern::Fault("SpuriousInt", (TInt)aId);
-	}
+}
 
-EXPORT_C TInt Interrupt::Bind(TInt anId, TIsr anIsr, TAny* aPtr)
-	{
+EXPORT_C TInt Interrupt::Bind(TInt anId, TIsr anIsr, TAny* aPtr) {
 	if (!IsValidInterrupt(anId))
 		return KErrArgument;
 	SInterruptHandler& handler = Pmb8876Interrupt::Handlers[anId];
 	TInt irq = NKern::DisableAllInterrupts();
 	TInt r = KErrInUse;
-	if (handler.iIsr == Pmb8876Interrupt::Spurious)
-		{
+	if (handler.iIsr == Pmb8876Interrupt::Spurious) {
 		handler.iPtr = aPtr;
 		handler.iIsr = anIsr;
 		r = KErrNone;
-		}
+	}
 	NKern::RestoreInterrupts(irq);
 	return r;
-	}
+}
 
-EXPORT_C TInt Interrupt::Unbind(TInt anId)
-	{
+EXPORT_C TInt Interrupt::Unbind(TInt anId) {
 	if (!IsValidInterrupt(anId))
 		return KErrArgument;
 	SInterruptHandler& handler = Pmb8876Interrupt::Handlers[anId];
 	TInt irq = NKern::DisableAllInterrupts();
 	TInt r = KErrGeneral;
-	if (handler.iIsr != Pmb8876Interrupt::Spurious)
-		{
+	if (handler.iIsr != Pmb8876Interrupt::Spurious) {
 		VIC_CON(anId) = 0;
 		handler.iPtr = (TAny*)anId;
 		handler.iIsr = Pmb8876Interrupt::Spurious;
 		r = KErrNone;
-		}
+	}
 	NKern::RestoreInterrupts(irq);
 	return r;
-	}
+}
 
-EXPORT_C TInt Interrupt::Enable(TInt anId)
-	{
+EXPORT_C TInt Interrupt::Enable(TInt anId) {
 	if (!IsValidInterrupt(anId))
 		return KErrArgument;
 	if (Pmb8876Interrupt::Handlers[anId].iIsr == Pmb8876Interrupt::Spurious)
 		return KErrNotReady;
 	VIC_CON(anId) = KVicConPriorityLowest;
 	return KErrNone;
-	}
+}
 
-EXPORT_C TInt Interrupt::Disable(TInt anId)
-	{
+EXPORT_C TInt Interrupt::Disable(TInt anId) {
 	if (!IsValidInterrupt(anId))
 		return KErrArgument;
 	VIC_CON(anId) = 0;
 	return KErrNone;
-	}
+}
 
 // The VIC latches nothing: each module clears its own service request
-EXPORT_C TInt Interrupt::Clear(TInt anId)
-	{
+EXPORT_C TInt Interrupt::Clear(TInt anId) {
 	return IsValidInterrupt(anId) ? KErrNone : KErrArgument;
-	}
+}
 
-EXPORT_C TInt Interrupt::SetPriority(TInt /*anId*/, TInt /*aPriority*/)
-	{
+EXPORT_C TInt Interrupt::SetPriority(TInt /*anId*/, TInt /*aPriority*/) {
 	return KErrNotSupported;
-	}
+}

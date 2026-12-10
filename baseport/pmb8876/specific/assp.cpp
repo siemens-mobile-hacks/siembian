@@ -4,22 +4,18 @@
 
 DECLARE_STANDARD_ASSP()
 
-EXPORT_C Pmb8876Assp::Pmb8876Assp()
-	{
-	}
+EXPORT_C Pmb8876Assp::Pmb8876Assp() {
+}
 
-EXPORT_C TMachineStartupType Pmb8876Assp::StartupReason()
-	{
+EXPORT_C TMachineStartupType Pmb8876Assp::StartupReason() {
 	return EStartupColdReset;
-	}
+}
 
-EXPORT_C void Pmb8876Assp::Init1()
-	{
+EXPORT_C void Pmb8876Assp::Init1() {
 	Pmb8876Interrupt::Init1();
-	}
+}
 
-EXPORT_C void Pmb8876Assp::Init3()
-	{
+EXPORT_C void Pmb8876Assp::Init3() {
 	TInt r = Interrupt::Bind(VIC_TPU_INT0_IRQ, MsTimerTick, NTimerQ::TimerAddress());
 	if (r != KErrNone)
 		Kern::Fault("BindMsTick", r);
@@ -39,47 +35,40 @@ EXPORT_C void Pmb8876Assp::Init3()
 	if (r != KErrNone)
 		Kern::Fault("EnableMsTick", r);
 	TPU_PARAM = TPU_PARAM_TINI | TPU_PARAM_FDIS;
-	}
+}
 
-void Pmb8876Assp::MsTimerTick(TAny* aTimerQ)
-	{
+void Pmb8876Assp::MsTimerTick(TAny* aTimerQ) {
 	TPU_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
 	((NTimerQ*)aTimerQ)->Tick();
-	}
+}
 
-EXPORT_C void Pmb8876Assp::DebugOutput(TUint aChar)
-	{
+EXPORT_C void Pmb8876Assp::DebugOutput(TUint aChar) {
 	while (((USART_FSTAT(USART0) & USART_FSTAT_TXFFL) >> USART_FSTAT_TXFFL_SHIFT) >= KUsartTxFifoSize)
 		;
 	USART_TXB(USART0) = aChar;
-	}
+}
 
 // The interrupt that ends the wait is taken once interrupts are restored, so none is lost before the wait
-EXPORT_C void Pmb8876Assp::Idle()
-	{
+EXPORT_C void Pmb8876Assp::Idle() {
 	TInt irq = NKern::DisableAllInterrupts();
 	Pmb8876WaitForInterrupt();
 	NKern::RestoreInterrupts(irq);
-	}
+}
 
-EXPORT_C TInt Pmb8876Assp::MsTickPeriod()
-	{
+EXPORT_C TInt Pmb8876Assp::MsTickPeriod() {
 	return KMsTickPeriod;
-	}
+}
 
 // The real time clock is not supported yet
-EXPORT_C TInt Pmb8876Assp::SystemTimeInSecondsFrom2000(TInt& /*aTime*/)
-	{
+EXPORT_C TInt Pmb8876Assp::SystemTimeInSecondsFrom2000(TInt& /*aTime*/) {
 	return KErrNotSupported;
-	}
+}
 
-EXPORT_C TInt Pmb8876Assp::SetSystemTimeInSecondsFrom2000(TInt /*aTime*/)
-	{
+EXPORT_C TInt Pmb8876Assp::SetSystemTimeInSecondsFrom2000(TInt /*aTime*/) {
 	return KErrNotSupported;
-	}
+}
 
 // Nanoseconds of two CPU cycles, one iteration of the NanoWait loop
-EXPORT_C TUint32 Pmb8876Assp::NanoWaitCalibration()
-	{
+EXPORT_C TUint32 Pmb8876Assp::NanoWaitCalibration() {
 	return 2000000000u / KHwCpuHz;
-	}
+}

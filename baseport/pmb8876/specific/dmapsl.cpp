@@ -16,41 +16,36 @@ const TInt KDesCount = 64;
 // A DMA client: the PL080 channel it owns, the request line and SCU_DMARS source of its peripheral, and
 // whether the peripheral sits on AHB master 2 (memory is always on master 1). The request lines come from
 // the .dma table of pmb887x-emu bsp/lib/data/pmb8876.cfg; the EL71 firmware also drives DIF TX on channel 1.
-struct TDmaClient
-	{
+struct TDmaClient {
 	TInt iChannel;
 	TUint iRequest;
 	TUint iRequestSource;
 	TBool iPeripheralOnAhb2;
-	};
+};
 
-static const TDmaClient KDmaClients[EDmaChannelCount] =
-	{
+static const TDmaClient KDmaClients[EDmaChannelCount] = {
 	{1, 4, 0, ETrue},		// EDmaChannelDifTx
-	};
+};
 
 // A PL080 linked list item, followed by the channel configuration of the request it belongs to
-class TDmaDesc
-	{
+class TDmaDesc {
 public:
 	TPhysAddr iSrcAddr;
 	TPhysAddr iDstAddr;
 	TPhysAddr iLli;
 	TUint32 iControl;
 	TUint32 iConfig;
-	};
+};
 
 // The hardware runs one request at a time: a request queued behind a running one waits in iPending
 // until the terminal count interrupt of the running request starts it.
-class TPmb8876SgChannel : public TDmaSgChannel
-	{
+class TPmb8876SgChannel : public TDmaSgChannel {
 public:
 	const TDmaClient* iClient;
 	const SDmaDesHdr* iPending;
-	};
+};
 
-class TPmb8876Dmac : public TDmac
-	{
+class TPmb8876Dmac : public TDmac {
 public:
 	TPmb8876Dmac();
 	TInt Create();
@@ -75,13 +70,12 @@ public:
 	TPmb8876SgChannel iChannels[EDmaChannelCount];
 private:
 	static const SCreateInfo KInfo;
-	};
+};
 
 static TPmb8876Dmac Controller;
 
 // What this PSL implements, not everything the PL080 can do
-const SDmacCaps TPmb8876Dmac::KCaps =
-	{
+const SDmacCaps TPmb8876Dmac::KCaps = {
 	0,						// iChannelPriorities
 	EFalse,					// iChannelPauseAndResume
 	ETrue,					// iAddrAlignedToElementSize
@@ -104,18 +98,16 @@ const SDmacCaps TPmb8876Dmac::KCaps =
 	EFalse,					// iAsymDescriptorInterrupt
 	EFalse,					// iAsymFrameInterrupt
 	{0, 0, 0, 0, 0}			// iReserved
-	};
+};
 
-const TDmac::SCreateInfo TPmb8876Dmac::KInfo =
-	{
+const TDmac::SCreateInfo TPmb8876Dmac::KInfo = {
 	ETrue,										// iCapsHwDes
 	KDesCount,									// iDesCount
 	sizeof(TDmaDesc),							// iDesSize
 	EMapAttrSupRw | EMapAttrFullyBlocking		// iDesChunkAttribs
-	};
+};
 
-static TDmaTestInfo TestInfo =
-	{
+static TDmaTestInfo TestInfo = {
 	KMaxTransferLength,		// iMaxTransferSize
 	KTransferWidth - 1,		// iMemAlignMask
 	0,						// iMemMemPslInfo
@@ -125,15 +117,13 @@ static TDmaTestInfo TestInfo =
 	NULL,					// iDbChannels
 	0,						// iMaxSgChannels: no client is a memory to memory channel
 	NULL					// iSgChannels
-	};
+};
 
-EXPORT_C const TDmaTestInfo& DmaTestInfo()
-	{
+EXPORT_C const TDmaTestInfo& DmaTestInfo() {
 	return TestInfo;
-	}
+}
 
-static TDmaV2TestInfo TestInfoV2 =
-	{
+static TDmaV2TestInfo TestInfoV2 = {
 	KMaxTransferLength,		// iMaxTransferSize
 	KTransferWidth - 1,		// iMemAlignMask
 	0,						// iMemMemPslInfo
@@ -143,27 +133,23 @@ static TDmaV2TestInfo TestInfoV2 =
 	{0},					// iDbChannels
 	0,						// iMaxSgChannels: no client is a memory to memory channel
 	{0}						// iSgChannels
-	};
+};
 
-EXPORT_C const TDmaV2TestInfo& DmaTestInfoV2()
-	{
+EXPORT_C const TDmaV2TestInfo& DmaTestInfoV2() {
 	return TestInfoV2;
-	}
+}
 
 TPmb8876Dmac::TPmb8876Dmac()
-	: TDmac(KInfo)
-	{
-	}
+	: TDmac(KInfo) {
+}
 
-TInt TPmb8876Dmac::Create()
-	{
+TInt TPmb8876Dmac::Create() {
 	TInt r = TDmac::Create(KInfo);
 	if (r != KErrNone)
 		return r;
 
 	DMAC_CONFIG = DMAC_CONFIG_ENABLE;
-	for (TInt i = 0; i < EDmaChannelCount; ++i)
-		{
+	for (TInt i = 0; i < EDmaChannelCount; ++i) {
 		const TDmaClient& client = KDmaClients[i];
 		TUint32 sourceBit = 1u << client.iRequest;
 		AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&SCU_DMARS), sourceBit, client.iRequestSource ? sourceBit : 0);
@@ -176,15 +162,14 @@ TInt TPmb8876Dmac::Create()
 		r = Interrupt::Enable(irq);
 		if (r != KErrNone)
 			return r;
-		}
+	}
 	r = Interrupt::Bind(VIC_DMAC_ERR_IRQ, ErrIsr, this);
 	if (r != KErrNone)
 		return r;
 	return Interrupt::Enable(VIC_DMAC_ERR_IRQ);
-	}
+}
 
-void TPmb8876Dmac::Start(TPmb8876SgChannel& aChannel, const SDmaDesHdr& aHdr)
-	{
+void TPmb8876Dmac::Start(TPmb8876SgChannel& aChannel, const SDmaDesHdr& aHdr) {
 	const TDmaDesc* pD = HdrToHwDes(aHdr);
 	__KTRACE_OPT(KDMA, Kern::Printf(">TPmb8876Dmac::Start channel=%d des=0x%08X", aChannel.iClient->iChannel, pD));
 	TInt n = aChannel.iClient->iChannel;
@@ -193,12 +178,11 @@ void TPmb8876Dmac::Start(TPmb8876SgChannel& aChannel, const SDmaDesHdr& aHdr)
 	DMAC_CH_LLI(n) = pD->iLli;
 	DMAC_CH_CONTROL(n) = pD->iControl;
 	DMAC_CH_CONFIG(n) = pD->iConfig | DMAC_CH_CONFIG_ENABLE;
-	}
+}
 
 // Start the request waiting behind the one that has just ended; the PIL links the descriptor headers of
 // the queued requests, and a request ends with the descriptor that has no linked list item.
-void TPmb8876Dmac::StartPending(TPmb8876SgChannel& aChannel)
-	{
+void TPmb8876Dmac::StartPending(TPmb8876SgChannel& aChannel) {
 	const SDmaDesHdr* pending = aChannel.iPending;
 	if (pending == NULL)
 		return;
@@ -208,18 +192,16 @@ void TPmb8876Dmac::StartPending(TPmb8876SgChannel& aChannel)
 		last = last->iNext;
 	aChannel.iPending = last->iNext;
 	Start(aChannel, *pending);
-	}
+}
 
-void TPmb8876Dmac::Transfer(const TDmaChannel& aChannel, const SDmaDesHdr& aHdr)
-	{
+void TPmb8876Dmac::Transfer(const TDmaChannel& aChannel, const SDmaDesHdr& aHdr) {
 	TPmb8876SgChannel& channel = iChannels[aChannel.PslId()];
 	const TInt irq = NKern::DisableAllInterrupts();
 	Start(channel, aHdr);
 	NKern::RestoreInterrupts(irq);
-	}
+}
 
-void TPmb8876Dmac::StopTransfer(const TDmaChannel& aChannel)
-	{
+void TPmb8876Dmac::StopTransfer(const TDmaChannel& aChannel) {
 	TPmb8876SgChannel& channel = iChannels[aChannel.PslId()];
 	TUint32 channelBit = 1u << channel.iClient->iChannel;
 	__KTRACE_OPT(KDMA, Kern::Printf(">TPmb8876Dmac::StopTransfer channel=%d", channel.iClient->iChannel));
@@ -230,30 +212,26 @@ void TPmb8876Dmac::StopTransfer(const TDmaChannel& aChannel)
 	DMAC_TC_CLEAR = channelBit;
 	DMAC_ERR_CLEAR = channelBit;
 	NKern::RestoreInterrupts(irq);
-	}
+}
 
-TBool TPmb8876Dmac::IsIdle(const TDmaChannel& aChannel)
-	{
+TBool TPmb8876Dmac::IsIdle(const TDmaChannel& aChannel) {
 	const TPmb8876SgChannel& channel = iChannels[aChannel.PslId()];
 	return (DMAC_CH_CONFIG(channel.iClient->iChannel) & DMAC_CH_CONFIG_ENABLE) == 0;
-	}
+}
 
 TUint TPmb8876Dmac::MaxTransferLength(TDmaChannel& /*aChannel*/, TUint /*aSrcFlags*/, TUint /*aDstFlags*/,
-	TUint32 /*aPslInfo*/)
-	{
+	TUint32 /*aPslInfo*/) {
 	return KMaxTransferLength;
-	}
+}
 
 TUint TPmb8876Dmac::AddressAlignMask(TDmaChannel& /*aChannel*/, TUint /*aSrcFlags*/, TUint /*aDstFlags*/,
-	TUint32 /*aPslInfo*/)
-	{
+	TUint32 /*aPslInfo*/) {
 	return KTransferWidth - 1;
-	}
+}
 
 // Every transfer moves 32-bit words in bursts of four; the side that is not memory is the client's
 // peripheral and paces the transfer with its request line.
-TInt TPmb8876Dmac::InitHwDes(const SDmaDesHdr& aHdr, const TDmaTransferArgs& aTransferArgs)
-	{
+TInt TPmb8876Dmac::InitHwDes(const SDmaDesHdr& aHdr, const TDmaTransferArgs& aTransferArgs) {
 	const TDmaTransferConfig& src = aTransferArgs.iSrcConfig;
 	const TDmaTransferConfig& dst = aTransferArgs.iDstConfig;
 	if ((aTransferArgs.iTransferCount % KTransferWidth) != 0)
@@ -294,54 +272,47 @@ TInt TPmb8876Dmac::InitHwDes(const SDmaDesHdr& aHdr, const TDmaTransferArgs& aTr
 	pD->iControl = control;
 	pD->iConfig = config;
 	return KErrNone;
-	}
+}
 
 // Within a request only its last item raises the terminal count interrupt
-void TPmb8876Dmac::ChainHwDes(const SDmaDesHdr& aHdr, const SDmaDesHdr& aNextHdr)
-	{
+void TPmb8876Dmac::ChainHwDes(const SDmaDesHdr& aHdr, const SDmaDesHdr& aNextHdr) {
 	TDmaDesc* pD = HdrToHwDes(aHdr);
 	pD->iLli = HwDesLinToPhys(HdrToHwDes(aNextHdr));
 	pD->iControl &= ~DMAC_CH_CONTROL_I;
-	}
+}
 
 // The new request is not linked to the running one: it waits until the running request has ended. If
 // that has already happened and its interrupt has run too, nothing is left to start it, so it starts here.
 void TPmb8876Dmac::AppendHwDes(const TDmaChannel& aChannel, const SDmaDesHdr& /*aLastHdr*/,
-	const SDmaDesHdr& aNewHdr)
-	{
+	const SDmaDesHdr& aNewHdr) {
 	TPmb8876SgChannel& channel = iChannels[aChannel.PslId()];
 	const TInt irq = NKern::DisableAllInterrupts();
-	if (channel.iPending == NULL)
-		{
+	if (channel.iPending == NULL) {
 		if (!IsIdle(aChannel) || IsInterruptPending(channel))
 			channel.iPending = &aNewHdr;
 		else
 			Start(channel, aNewHdr);
-		}
-	NKern::RestoreInterrupts(irq);
 	}
+	NKern::RestoreInterrupts(irq);
+}
 
-void TPmb8876Dmac::UnlinkHwDes(const TDmaChannel& /*aChannel*/, SDmaDesHdr& aHdr)
-	{
+void TPmb8876Dmac::UnlinkHwDes(const TDmaChannel& /*aChannel*/, SDmaDesHdr& aHdr) {
 	TDmaDesc* pD = HdrToHwDes(aHdr);
 	pD->iLli = 0;
 	pD->iControl |= DMAC_CH_CONTROL_I;
-	}
+}
 
-inline TDmaDesc* TPmb8876Dmac::HdrToHwDes(const SDmaDesHdr& aHdr)
-	{
+inline TDmaDesc* TPmb8876Dmac::HdrToHwDes(const SDmaDesHdr& aHdr) {
 	return static_cast<TDmaDesc*>(TDmac::HdrToHwDes(aHdr));
-	}
+}
 
-TBool TPmb8876Dmac::IsInterruptPending(const TPmb8876SgChannel& aChannel)
-	{
+TBool TPmb8876Dmac::IsInterruptPending(const TPmb8876SgChannel& aChannel) {
 	TUint32 channelBit = 1u << aChannel.iClient->iChannel;
 	TUint32 status = DMAC_TC_STATUS | DMAC_ERR_STATUS;
 	return (status & channelBit) != 0;
-	}
+}
 
-void TPmb8876Dmac::TcIsr(TAny* aChannel)
-	{
+void TPmb8876Dmac::TcIsr(TAny* aChannel) {
 	TPmb8876SgChannel& channel = *static_cast<TPmb8876SgChannel*>(aChannel);
 	TUint32 channelBit = 1u << channel.iClient->iChannel;
 	if ((DMAC_TC_STATUS & channelBit) == 0)
@@ -350,14 +321,12 @@ void TPmb8876Dmac::TcIsr(TAny* aChannel)
 	DMAC_TC_CLEAR = channelBit;
 	Controller.StartPending(channel);
 	HandleIsr(channel, EDmaCallbackRequestCompletion, ETrue);
-	}
+}
 
-void TPmb8876Dmac::ErrIsr(TAny* aThis)
-	{
+void TPmb8876Dmac::ErrIsr(TAny* aThis) {
 	TPmb8876Dmac& me = *static_cast<TPmb8876Dmac*>(aThis);
 	TUint32 status = DMAC_ERR_STATUS;
-	for (TInt i = 0; i < EDmaChannelCount; ++i)
-		{
+	for (TInt i = 0; i < EDmaChannelCount; ++i) {
 		TPmb8876SgChannel& channel = me.iChannels[i];
 		TUint32 channelBit = 1u << channel.iClient->iChannel;
 		if ((status & channelBit) == 0)
@@ -366,11 +335,10 @@ void TPmb8876Dmac::ErrIsr(TAny* aThis)
 		DMAC_ERR_CLEAR = channelBit;
 		me.StartPending(channel);
 		HandleIsr(channel, EDmaCallbackRequestCompletion, EFalse);
-		}
 	}
+}
 
-TDmaChannel* DmaChannelMgr::Open(TUint32 aOpenId, TBool aDynChannel, TUint aPriority)
-	{
+TDmaChannel* DmaChannelMgr::Open(TUint32 aOpenId, TBool aDynChannel, TUint aPriority) {
 	__KTRACE_OPT(KDMA, Kern::Printf(">DmaChannelMgr::Open aOpenId=%d", aOpenId));
 	if (aDynChannel || aOpenId >= static_cast<TUint32>(EDmaChannelCount))
 		return NULL;
@@ -385,22 +353,19 @@ TDmaChannel* DmaChannelMgr::Open(TUint32 aOpenId, TBool aDynChannel, TUint aPrio
 	pC->iDynChannel = EFalse;
 	pC->iPriority = aPriority;
 	return pC;
-	}
+}
 
-void DmaChannelMgr::Close(TDmaChannel* /*aChannel*/)
-	{
-	}
+void DmaChannelMgr::Close(TDmaChannel* /*aChannel*/) {
+}
 
-TInt DmaChannelMgr::StaticExtension(TInt /*aCmd*/, TAny* /*aArg*/)
-	{
+TInt DmaChannelMgr::StaticExtension(TInt /*aCmd*/, TAny* /*aArg*/) {
 	return KErrNotSupported;
-	}
+}
 
-DECLARE_STANDARD_EXTENSION()
-	{
+DECLARE_STANDARD_EXTENSION() {
 	__KTRACE_OPT2(KBOOT, KDMA, Kern::Printf("Starting DMA Extension"));
 	TInt r = DmaChannelMgr::Initialise();
 	if (r != KErrNone)
 		return r;
 	return Controller.Create();
-	}
+}

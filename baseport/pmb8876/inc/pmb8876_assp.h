@@ -7,8 +7,7 @@
 
 #include <assp.h>
 
-class Pmb8876Assp : public Asic
-	{
+class Pmb8876Assp : public Asic {
 public:
 	IMPORT_C Pmb8876Assp();
 public:
@@ -23,6 +22,6 @@ public:
 	IMPORT_C virtual TUint32 NanoWaitCalibration();
 private:
 	static void MsTimerTick(TAny* aTimerQ);
-	};
+};
 
 #endif
