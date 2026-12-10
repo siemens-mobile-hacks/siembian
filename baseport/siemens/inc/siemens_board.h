@@ -23,6 +23,8 @@ public:
 	SiemensBoard(const TSiemensModel* aModels, TInt aModelCount);
 	virtual void Init1();
 	virtual void Init3();
+	virtual void RequestRestart();
+	virtual void StartTerminalWatchdog();
 public:
 	TInt iHwid;
 	TBool iBluetooth;
@@ -32,10 +34,13 @@ protected:
 	virtual void MsTick();
 private:
 	void ReadHardwareId();
+	void ToggleWatchdog();
 private:
 	const TSiemensModel* iModels;
 	TInt iModelCount;
-	TInt iWatchdogTicks;
+	TInt iWatchdogPeriodUs;
+	TInt iWatchdogElapsedUs;
+	TBool iRestartRequested;
 };
 
 #endif

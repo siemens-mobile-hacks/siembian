@@ -21,6 +21,7 @@ const TLinAddr KHwBaseKeypad = KPrimaryIOBase + 15 * KHwLinSeparation;
 const TLinAddr KHwBaseI2c = KPrimaryIOBase + 16 * KHwLinSeparation;		// 13 pages: the registers, I2C_TXD at 0x8000 and I2C_RXD at 0xC000
 const TLinAddr KHwBaseUsart1 = KPrimaryIOBase + 29 * KHwLinSeparation;
 const TLinAddr KHwBaseRtc = KPrimaryIOBase + 30 * KHwLinSeparation;
+const TLinAddr KHwBaseCgu = KPrimaryIOBase + 31 * KHwLinSeparation;
 
 #undef USART0
 #define USART0		KHwBaseUsart0
@@ -42,5 +43,7 @@ const TLinAddr KHwBaseRtc = KPrimaryIOBase + 30 * KHwLinSeparation;
 #define I2C_BASE	KHwBaseI2c
 #undef RTC_BASE
 #define RTC_BASE	KHwBaseRtc
+#undef CGU_BASE
+#define CGU_BASE	KHwBaseCgu
 
 #endif

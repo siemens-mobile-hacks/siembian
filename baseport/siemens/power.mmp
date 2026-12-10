@@ -1,0 +1,20 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(power,dll)
+targettype			kext
+romtarget			power.dll
+
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+sourcepath			specific
+source				power.cpp
+
+library				VariantTarget(pmic,lib)
+noexportlibrary
+deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/empty.def
+epocallowdlldata
+uid					0x1000008d 0x100039e8
+capability			all
+vendorid			0x70000001

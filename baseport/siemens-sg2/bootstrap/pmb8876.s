@@ -44,12 +44,49 @@ InitialiseHardware	ROUT
 Fault	ROUT
 		b		BasicFaultHandler
 
-; Restart the system under software control.
-; A software restart needs the SoC reset, which is not modelled yet: stop here, as the template bootstrap does.
+; Restart the system under software control with the SoC reset (pmb887x-emu bsp/unit/scu/reset.c). The MMU stays on,
+; so the modules are reached at their linear addresses. The clock generator keeps its settings over the reset and
+; would start the boot ROM on the PLL, so they are cleared first, as the phone firmware does.
+; Enter with the MMU on, r0 = restart mode (not kept over the reset).
 	ALIGN	32, 0
 	EXPORT	RestartEntry
 RestartEntry	ROUT
-		sub		pc, pc, #8
+		mrs		r1, cpsr
+		orr		r1, r1, #0xC0
+		msr		cpsr_c, r1
+		ldr		r1, =KHwLinBaseCgu
+		mov		r0, #0
+		str		r0, [r1, #CGU_CON1]
+		str		r0, [r1, #CGU_CON2]
+		str		r0, [r1, #CGU_CON3]
+		ldr		r1, =KHwLinBaseScu
+		mov		r3, #0
+		bl		SetEndInit
+		mov		r0, #0
+		str		r0, [r1, #SCU_BOOT_FLAG]
+		str		r0, [r1, #SCU_RST_CON]
+		mov		r3, #SCU_WDTCON0_ENDINIT
+		bl		SetEndInit
+1
+		b		%BT1
+
+; ENDINIT protects the reset registers: a password access repeats WDTREL, WDTPW and ENDINIT and puts the WDTCON1
+; IR/DR bits in WDTHPW0, then a modify access sets the new ENDINIT.
+; Enter with r1 = SCU linear base, r3 = the new ENDINIT bit; r0 and r2 modified.
+SetEndInit	ROUT
+		ldr		r0, [r1, #SCU_WDTCON0]
+		ldr		r2, =SCU_WDTCON0_WDTREL + SCU_WDTCON0_WDTPW + SCU_WDTCON0_ENDINIT
+		and		r0, r0, r2
+		ldr		r2, [r1, #SCU_WDTCON1]
+		and		r2, r2, #SCU_WDTCON1_WDTIR + SCU_WDTCON1_WDTDR
+		orr		r2, r2, r0
+		orr		r2, r2, #SCU_WDTCON0_WDTHPW1
+		str		r2, [r1, #SCU_WDTCON0]
+		bic		r0, r0, #SCU_WDTCON0_ENDINIT
+		orr		r0, r0, #SCU_WDTCON0_WDTHPW1 + SCU_WDTCON0_WDTLCK
+		orr		r0, r0, r3
+		str		r0, [r1, #SCU_WDTCON0]
+		mov		pc, lr
 
 ;*******************************************************************************
 ; Get the list of RAM banks: the SDRAM, whose size is fixed by the board, so it is not probed.
@@ -96,6 +133,7 @@ GetHwBanks	ROUT
 		HW_MAPPING	KHwBaseI2c,		13,	HW_MULT_4K
 		HW_MAPPING	KHwBaseUsart1,	1,	HW_MULT_4K
 		HW_MAPPING	KHwBaseRtc,		1,	HW_MULT_4K
+		HW_MAPPING	KHwBaseCgu,		1,	HW_MULT_4K
 		DCD		0
 
 ;*******************************************************************************

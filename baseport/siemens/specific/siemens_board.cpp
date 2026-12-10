@@ -15,14 +15,19 @@ const TInt KBandLow = 2;
 
 // The PMIC switches the phone off unless its watchdog input sees an edge at least every few seconds, and no
 // sooner than 450 ms after the previous one; the firmware toggles it from the frame interrupt every 2.2 s, so the
-// edges keep coming while the kernel is still starting
+// edges keep coming while the kernel is still starting. Before a reset it gives one more edge as soon as the
+// minimum interval allows, and when its power-off command fails it toggles too fast on purpose.
 const TInt KPmWadogPinGpio = GPIO_DSPOUT1;
-const TInt KPmWadogPeriodMs = 2200;
+const TInt KPmWadogPeriodUs = 2200000;
+const TInt KPmWadogMinIntervalUs = 450000;
+const TInt KPmWadogTerminalPeriodUs = 112500;
 
 SiemensBoard::SiemensBoard(const TSiemensModel* aModels, TInt aModelCount)
 	: iModel(NULL),
 	iModels(aModels),
-	iModelCount(aModelCount) {
+	iModelCount(aModelCount),
+	iWatchdogPeriodUs(KPmWadogPeriodUs),
+	iWatchdogElapsedUs(KPmWadogPeriodUs) {
 }
 
 static TBool PinIsHigh(TInt aPin) {
@@ -59,9 +64,25 @@ void SiemensBoard::Init3() {
 	Kern::Printf("Siemens %s, HWID %02X, bluetooth %d, band %d", iModel->iName, iHwid, iBluetooth, iBand);
 }
 
-void SiemensBoard::MsTick() {
-	if (--iWatchdogTicks > 0)
-		return;
-	iWatchdogTicks = KPmWadogPeriodMs * 1000 / MsTickPeriod();
+void SiemensBoard::RequestRestart() {
+	iRestartRequested = ETrue;
+}
+
+void SiemensBoard::StartTerminalWatchdog() {
+	iWatchdogPeriodUs = KPmWadogTerminalPeriodUs;
+}
+
+void SiemensBoard::ToggleWatchdog() {
 	GPIO_PIN(KPmWadogPinGpio) ^= GPIO_DATA;
+	iWatchdogElapsedUs = 0;
+}
+
+void SiemensBoard::MsTick() {
+	iWatchdogElapsedUs += MsTickPeriod();
+	if (iRestartRequested && iWatchdogElapsedUs >= KPmWadogMinIntervalUs) {
+		ToggleWatchdog();
+		Kern::Restart(0);
+	}
+	if (iWatchdogElapsedUs >= iWatchdogPeriodUs)
+		ToggleWatchdog();
 }
