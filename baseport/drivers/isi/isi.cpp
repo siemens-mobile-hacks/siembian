@@ -369,6 +369,8 @@ DECLARE_STANDARD_EXTENSION() {
 	if (r == KErrNone)
 		r = NameServiceStart();
 	if (r == KErrNone)
+		r = PhoneInfoStart();
+	if (r == KErrNone)
 		r = IscInstallDevices();
 	return r;
 }

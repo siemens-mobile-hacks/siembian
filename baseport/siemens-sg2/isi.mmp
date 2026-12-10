@@ -6,9 +6,11 @@ targettype			kext
 romtarget			isi.dll
 linkas				isi.dll
 
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			../drivers/isi
-source				isi.cpp isc.cpp mtc.cpp nameservice.cpp
+source				isi.cpp isc.cpp mtc.cpp nameservice.cpp phoneinfo.cpp
 
+library				VariantTarget(ecust,lib)
 noexportlibrary
 deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/empty.def
 epocallowdlldata

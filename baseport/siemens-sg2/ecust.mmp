@@ -9,8 +9,11 @@ targettype			var
 linkas				ecust.dll
 
 SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			specific
 source				variant.cpp
+sourcepath			../siemens/specific
+source				siemens_identity.cpp
 
 staticlibrary		siemens.lib
 

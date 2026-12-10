@@ -58,5 +58,6 @@ public:
 TInt IscInstallDevices();
 TInt MtcStart();
 TInt NameServiceStart();
+TInt PhoneInfoStart();
 
 #endif

@@ -1,2 +1,3 @@
 EXPORTS
 	_Z17VariantInitialisev @ 1 NONAME
+	_ZN14DeviceIdentity7GetImeiER5TDes8 @ 2 NONAME
