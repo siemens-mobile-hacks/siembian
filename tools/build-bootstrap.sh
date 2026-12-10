@@ -1,13 +1,15 @@
 #!/bin/sh
 # Build the EKA2 bootstrap for PMB8876 the way kernel/eka/extension/bootstrap.mk does it for GCC: convert the
-# headers with h2inc.pl and the RVCT sources with armasm2as.pl, assemble with GNU as and link at address 0.
-# BOARD (tools/board.sh) selects the variant and the board configuration.
+# headers with h2inc.pl and the RVCT sources with armasm2as.pl, assemble with GNU as, compile the hardware set-up
+# in C++ position independent and link at address 0. BOARD (tools/board.sh) selects the variant and the board header.
 set -eu
 cd "$(dirname "$0")/.."
 . tools/board.sh
 E32UTIL="$PWD/symbian/oss.FCL.sftools.dev.build/sbsv1/abld/e32util"
 EKA="$PWD/symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka"
 BOOTSTRAP="$PWD/$VARIANT_DIR/bootstrap"
+ASSP="$PWD/baseport/pmb8876"
+PMB887X_DEV="$PWD/third_party/pmb887x-dev/lib"
 OUT="${OUT:-$PWD/build/bootstrap}"
 MEMMODEL=moving
 mkdir -p "$OUT"
@@ -20,7 +22,7 @@ for include in "$EKA/include/kernel/arm/bootcpu.inc" "$EKA/include/kernel/arm/bo
 		"$BOOTSTRAP/config.inc" "$BOOTSTRAP/pmb8876.inc" "$BOOTSTRAP/custom_vectors.inc"; do
 	perl -I"$E32UTIL" "$E32UTIL/armasm2as.pl" "$include" "$OUT/$(basename "$include" .inc).ginc"
 done
-perl -I"$E32UTIL" "$E32UTIL/armasm2as.pl" "$PWD/$BOARD_CONFIG" "$OUT/board.ginc"
+perl -I"$E32UTIL" "$E32UTIL/h2inc.pl" "$PWD/$BOARD_CONFIG" "$OUT/board.ginc" AS > /dev/null
 
 objects=""
 for source in "$EKA/kernel/arm/bootmain.s" "$EKA/kernel/arm/bootcpu.s" "$EKA/kernel/arm/bootutils.s" \
@@ -32,8 +34,17 @@ for source in "$EKA/kernel/arm/bootmain.s" "$EKA/kernel/arm/bootcpu.s" "$EKA/ker
 	objects="$objects $OUT/$name.o"
 done
 
+for source in "$ASSP/bootstrap/pmb8876_init.cpp" "$BOOTSTRAP/$VARIANT"_init.cpp; do
+	name="$(basename "$source" .cpp)"
+	arm-none-eabi-g++ -mcpu=arm926ej-s -marm -O2 -std=c++17 -Wall -Wextra -Werror -ffreestanding -fpic \
+		-fno-exceptions -fno-rtti -fno-builtin -I"$ASSP/bootstrap" -I"$ASSP/inc" -I"$PMB887X_DEV" -I"$PMB887X_DEV/gen" \
+		-DBOARD_HEADER="\"$PWD/$BOARD_CONFIG\"" -c -o "$OUT/$name.o" "$source"
+	objects="$objects $OUT/$name.o"
+done
+
 # shellcheck disable=SC2086
-arm-none-eabi-ld -T "$BOOTSTRAP/bootstrap.ld" -Map "$OUT/bootstrap.map" -o "$OUT/bootstrap.elf" $objects
+arm-none-eabi-ld -T "$BOOTSTRAP/bootstrap.ld" -Map "$OUT/bootstrap.map" -o "$OUT/bootstrap.elf" $objects \
+	"$(arm-none-eabi-gcc -mcpu=arm926ej-s -marm -print-libgcc-file-name)"
 arm-none-eabi-objcopy -O binary "$OUT/bootstrap.elf" "$OUT/bootstrap.bin"
 echo "$BOARD" > "$OUT/board"
 echo "built $OUT/bootstrap.bin ($(wc -c < "$OUT/bootstrap.bin") bytes)"

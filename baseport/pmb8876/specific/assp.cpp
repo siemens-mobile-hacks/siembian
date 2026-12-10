@@ -78,8 +78,8 @@ EXPORT_C TInt Pmb8876Assp::SetSystemTimeInSecondsFrom2000(TInt /*aTime*/)
 	return KErrNotSupported;
 	}
 
-// The boot ROM does not program the CGU, so the CPU runs from the 26 MHz oscillator: two cycles take 77 ns
+// Nanoseconds of two CPU cycles, one iteration of the NanoWait loop
 EXPORT_C TUint32 Pmb8876Assp::NanoWaitCalibration()
 	{
-	return 77;
+	return 2000000000u / KHwCpuHz;
 	}

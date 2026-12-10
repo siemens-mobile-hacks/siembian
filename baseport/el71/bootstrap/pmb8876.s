@@ -10,71 +10,23 @@
 		AREA |Boot$$Code|, CODE, READONLY, ALIGN=6
 
 ;*******************************************************************************
-; Stop the watchdog, bring up the SDRAM and the debug port, set up a temporary super page.
+; Set up the hardware (BoardInitialiseHardware in C, on a stack in the internal SRAM) and a temporary super page.
 ; Enter with r12 = ROM header, r14 = return address, no stack.
 ; Leave with r10 = super page (physical address).
 ;*******************************************************************************
+	IMPORT	BoardInitialiseHardware
+	IMPORT	Pmb8876WriteDebugChar
+
 	EXPORT	InitialiseHardware
 InitialiseHardware	ROUT
-		mov		r13, lr
+		mov		r11, lr
 		adrl	r1, ParameterTable
 		bl		InitCpu
 
-; Watchdog: each change needs a password access, which repeats the WDTCON1 IR/DR bits in WDTHPW0, then a modify
-; access; the new WDTCON1 takes effect when ENDINIT is set again.
-		ldr		r1, =KHwBaseScu
-		ldr		r0, [r1, #SCU_WDTCON0]
-		ldr		r2, =KScuWdtCon0Keep
-		and		r0, r0, r2
-		orr		r2, r0, #SCU_WDTCON0_WDTHPW1
-		str		r2, [r1, #SCU_WDTCON0]
-		bic		r0, r0, #SCU_WDTCON0_ENDINIT
-		orr		r2, r0, #SCU_WDTCON0_WDTHPW1 :OR: SCU_WDTCON0_WDTLCK
-		str		r2, [r1, #SCU_WDTCON0]
-		mov		r2, #SCU_WDTCON1_WDTDR
-		str		r2, [r1, #SCU_WDTCON1]
-		orr		r2, r0, #SCU_WDTCON0_WDTHPW1 :OR: SCU_WDTCON1_WDTDR
-		str		r2, [r1, #SCU_WDTCON0]
-		orr		r2, r0, #SCU_WDTCON0_WDTHPW1 :OR: SCU_WDTCON0_WDTLCK :OR: SCU_WDTCON0_ENDINIT
-		str		r2, [r1, #SCU_WDTCON0]
-
-		ldr		r1, =KHwBaseEbu
-		ldr		r0, =KEbuCon
-		str		r0, [r1, #EBU_CON]
-		ldr		r0, =KEbuBusCon1
-		str		r0, [r1, #EBU_BUSCON1]
-		ldr		r0, =KEbuBusAp1
-		str		r0, [r1, #EBU_BUSAP1]
-		ldr		r0, =KEbuAddrSel1
-		str		r0, [r1, #EBU_ADDRSEL1]
-		ldr		r0, =KEbuSdrMod0
-		str		r0, [r1, #EBU_SDRMOD0]
-		ldr		r0, =KEbuSdrmCon0
-		str		r0, [r1, #EBU_SDRMCON0]
-		ldr		r0, =KEbuSdrmRef0
-		str		r0, [r1, #EBU_SDRMREF0]
-
-	IF	CFG_DebugBootRom
-		ldr		r1, =KHwBaseUsart0
-		ldr		r0, =KUsartClc
-		str		r0, [r1, #USART_CLC]
-		ldr		r0, =KUsartBg
-		str		r0, [r1, #USART_BG]
-		ldr		r0, =KUsartFdv
-		str		r0, [r1, #USART_FDV]
-		ldr		r0, =KUsartCon
-		str		r0, [r1, #USART_CON]
-		ldr		r0, =KUsartWhbCon
-		str		r0, [r1, #USART_WHBCON]
-		ldr		r0, =KUsartFifoCon
-		str		r0, [r1, #USART_RXFCON]
-		str		r0, [r1, #USART_TXFCON]
-		ldr		r1, =KHwBaseGpio
-		ldr		r0, =KGpioUsart0Rxd
-		str		r0, [r1, #GPIO_PIN11]
-		ldr		r0, =KGpioUsart0Txd
-		str		r0, [r1, #GPIO_PIN12]
-	ENDIF
+		mov		r4, r12
+		ldr		r13, =KHwSramBase + KHwSramSize
+		bl		BoardInitialiseHardware
+		mov		r12, r4
 
 		ldr		r10, =KHwRamBaseAddr + KHwRamSize - 0x2000	; the generic code moves the super page later
 		ldr		r0, =CFG_HWVD
@@ -88,7 +40,7 @@ InitialiseHardware	ROUT
 		str		r12, [r10, #SSuperPageBase_iCodeBase]
 		mrc		p15, 0, r0, c0, c0, 0
 		str		r0, [r10, #SSuperPageBase_iCpuId]
-		mov		pc, r13
+		mov		pc, r11
 
 ; Report a fatal bootstrap error.
 	EXPORT	Fault
@@ -200,15 +152,11 @@ FinalInitialise	ROUT
 ;*******************************************************************************
 DoWriteC	ROUT
 	IF	CFG_DebugBootRom
-		stmfd	sp!, {r1, r2, lr}
-		GET_ADDRESS	r1, KHwBaseUsart0, KHwLinBaseUsart0
-1
-		ldr		r2, [r1, #USART_FSTAT]
-		and		r2, r2, #USART_FSTAT_TXFFL
-		cmp		r2, #USART_FIFO_SIZE :SHL: 8
-		bhs		%BT1
-		str		r0, [r1, #USART_TXB]
-		ldmfd	sp!, {r1, r2, pc}
+		stmfd	sp!, {r0-r3, r12, lr}
+		mov		r1, r0
+		GET_ADDRESS	r0, KHwBaseUsart0, KHwLinBaseUsart0
+		bl		Pmb8876WriteDebugChar
+		ldmfd	sp!, {r0-r3, r12, pc}
 	ELSE
 		mov		pc, lr
 	ENDIF
