@@ -16,8 +16,12 @@ public:
 	IMPORT_C virtual TInt SystemTimeInSecondsFrom2000(TInt& aTime);
 	IMPORT_C virtual TInt SetSystemTimeInSecondsFrom2000(TInt aTime);
 	IMPORT_C virtual TUint32 NanoWaitCalibration();
+protected:
+	IMPORT_C virtual void MsTick();
 private:
-	static void MsTimerTick(TAny* aTimerQ);
+	static void MsTimerTick(TAny* aAssp);
+private:
+	TAny* iTimerQ;
 };
 
 #endif

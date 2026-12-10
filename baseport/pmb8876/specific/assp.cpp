@@ -14,7 +14,8 @@ EXPORT_C void Pmb8876Assp::Init1() {
 }
 
 EXPORT_C void Pmb8876Assp::Init3() {
-	TInt r = Interrupt::Bind(VIC_TPU_INT0_IRQ, MsTimerTick, NTimerQ::TimerAddress());
+	iTimerQ = NTimerQ::TimerAddress();
+	TInt r = Interrupt::Bind(VIC_TPU_INT0_IRQ, MsTimerTick, this);
 	if (r != KErrNone)
 		Kern::Fault("BindMsTick", r);
 
@@ -35,9 +36,14 @@ EXPORT_C void Pmb8876Assp::Init3() {
 	TPU_PARAM = TPU_PARAM_TINI | TPU_PARAM_FDIS;
 }
 
-void Pmb8876Assp::MsTimerTick(TAny* aTimerQ) {
+void Pmb8876Assp::MsTimerTick(TAny* aAssp) {
 	TPU_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
-	((NTimerQ*)aTimerQ)->Tick();
+	Pmb8876Assp& me = *static_cast<Pmb8876Assp*>(aAssp);
+	static_cast<NTimerQ*>(me.iTimerQ)->Tick();
+	me.MsTick();
+}
+
+EXPORT_C void Pmb8876Assp::MsTick() {
 }
 
 EXPORT_C void Pmb8876Assp::DebugOutput(TUint aChar) {
