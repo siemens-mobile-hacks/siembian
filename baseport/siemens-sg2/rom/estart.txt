@@ -1,0 +1,2 @@
+C: 0  ELOCAL FAT 0 FS_FORMAT_COLD,FS_SYNC_DRIVE   # internal RAM drive
+E: 1  ELOCAL FAT 0 FS_SCANDRIVE                   # SD card
