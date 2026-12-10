@@ -10,6 +10,7 @@ sourcepath			specific
 source				uart.cpp
 
 library				VariantTarget(kapmb8876,lib)
+library				resman.lib
 
 uid					0 0x1000015b
 vendorid			0x70000001

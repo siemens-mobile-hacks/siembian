@@ -1,6 +1,6 @@
 #include <drivers/resourcecontrol.h>
 #include <pmb8876.h>
-#include <pmb8876_assp.h>
+#include <pmb8876_cpuvote.h>
 
 const TUint KResmanDfcQPriority = 28;
 const TUint16 KResmanKernelClients = 8;
@@ -8,7 +8,6 @@ const TUint16 KResmanUserClients = 1;
 const TUint16 KResmanClientLevels = 8;
 const TUint16 KResmanRequests = 0;
 _LIT(KResmanName, "Pmb8876ResMan");
-_LIT8(KCpuClockName, "CpuClock");
 
 NONSHARABLE_CLASS(DPmb8876ResourceController) : public DPowerResourceController {
 public:
@@ -19,7 +18,7 @@ private:
 };
 
 // The CPU profile is the highest level any client asks for, as in the phone firmware; without requests the CPU
-// stays at the boot clock
+// runs at its lowest clock
 NONSHARABLE_CLASS(DCpuClockResource) : public DStaticPowerResource {
 public:
 	DCpuClockResource();
@@ -58,7 +57,7 @@ TInt DPmb8876ResourceController::DoRegisterStaticResources(
 }
 
 DCpuClockResource::DCpuClockResource()
-	: DStaticPowerResource(KCpuClockName, ECpu104MHz) {
+	: DStaticPowerResource(KCpuClockResourceName, ECpu52MHz) {
 	iFlags = EMultilevel | KShared;
 }
 

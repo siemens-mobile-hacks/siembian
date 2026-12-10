@@ -2,10 +2,12 @@
 #include <drivers/comm.h>
 #include <assp.h>
 #include <pmb8876.h>
+#include <pmb8876_cpuvote.h>
 #include <pmb8876_clock.h>
 
 _LIT(KPddName, "Comm.Pmb8876");
 _LIT(KUartDfcThreadName, "UartDfc");
+_LIT8(KUartCpuVoteName, "USART");
 
 const TInt KMinimumLddMajorVersion = 1;
 const TInt KMinimumLddMinorVersion = 1;
@@ -93,6 +95,7 @@ private:
 	TBool iBound;
 	TInt iInInterrupt;
 	TDynamicDfcQue* iDfcQ;
+	TCpuClockVote iCpuVote;
 };
 
 static void GetCommCaps(TDes8& aCaps) {
@@ -162,6 +165,9 @@ TInt DCommPmb8876::DoCreate(TInt aUnit) {
 	TInt r = Kern::DynamicDfcQCreate(iDfcQ, KUartDfcThreadPriority, KUartDfcThreadName);
 	if (r != KErrNone)
 		return r;
+	r = iCpuVote.Create(KUartCpuVoteName);
+	if (r != KErrNone)
+		return r;
 
 	USART_CLC(iPort->iBase) = KUsartClcRmc << MOD_CLC_RMC_SHIFT;
 	USART_IMSC(iPort->iBase) = 0;
@@ -185,6 +191,7 @@ TDfcQue* DCommPmb8876::DfcQ(TInt aUnit) {
 }
 
 TInt DCommPmb8876::Start() {
+	iCpuVote.Request(ECpu104MHz);
 	iTransmitting = EFalse;
 	iLdd->UpdateSignals(Signals());
 	USART_ICR(iPort->iBase) = USART_ICR_RX | USART_ICR_TX;
@@ -204,8 +211,10 @@ void DCommPmb8876::Stop(TStopMode aMode) {
 	Interrupt::Disable(iPort->iRxIrq);
 	Interrupt::Disable(iPort->iTxIrq);
 	iTransmitting = EFalse;
-	if (aMode != EStopEmergency)
-		Kern::PollingWait(IsTxIdle, this, 3, 100);
+	if (aMode == EStopEmergency)
+		return;
+	Kern::PollingWait(IsTxIdle, this, 3, 100);
+	iCpuVote.Release();
 }
 
 // The module has no break command: TXINV inverts the idle (mark) level of TXD into a break

@@ -16,6 +16,7 @@ sourcepath			specific
 source				board_display.cpp
 
 library				dma2.lib
+library				resman.lib
 library				VariantTarget(pmic,lib)
 noexportlibrary
 deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/empty.def
