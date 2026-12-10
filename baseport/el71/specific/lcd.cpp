@@ -8,64 +8,15 @@
 #include <pmb8876.h>
 #include <pmb8876_dma.h>
 
-const TUint32 KModClcRmc1 = 0x00000100;
+const TUint32 KModClcRmc1 = 1 << MOD_CLC_RMC_SHIFT;
 
-const TUint KHoGpioClc = 0x00;
-const TUint KHoGpioPin = 0x20;
-const TUint32 KGpioIsAlt0 = 0x00000001;
-const TUint32 KGpioOsAlt0 = 0x00000010;
-const TUint32 KGpioPsManual = 0x00000100;
-const TUint32 KGpioDataHigh = 0x00000200;
-const TUint32 KGpioDirOut = 0x00000400;
-const TUint32 KGpioPdpuPulldown = 0x00004000;
-const TUint32 KGpioDifControl = KGpioIsAlt0 | KGpioOsAlt0 | KGpioDataHigh;
-const TUint32 KGpioDifData = KGpioIsAlt0 | KGpioOsAlt0 | KGpioPdpuPulldown;
+const TUint32 KGpioDifControl = GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DATA_HIGH;
+const TUint32 KGpioDifData = GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_PDPU_PULLDOWN;
 
-enum TDifPin {
-	EGpioDifD2 = 23,
-	EGpioDifD0 = 24,
-	EGpioDifCd = 25,
-	EGpioDifCs1 = 26,
-	EGpioDifReset1 = 27,
-	EGpioDifD1 = 30,
-	EGpioDifD3 = 91,
-	EGpioDifD4 = 92,
-	EGpioDifD5 = 93,
-	EGpioDifD6 = 94,
-	EGpioDifD7 = 95,
-	EGpioDifWr = 97,
-	EGpioDifRd = 98,
-	EGpioDifVd = 100
-};
-
-const TUint KHoDifClc = 0x00;
-const TUint KHoDifRunCtrl = 0x10;
-const TUint KHoDifCon = 0x20;
-const TUint KHoDifPerReg = 0x24;
-const TUint KHoDifCsReg = 0x28;
-const TUint KHoDifLcdTim1 = 0x2C;
-const TUint KHoDifLcdTim2 = 0x30;
-const TUint KHoDifStat = 0x38;
-const TUint KHoDifBmReg0 = 0x50;
-const TUint KHoDifTxFifoCfg = 0xA0;
-const TUint KHoDifImsc = 0xC4;
-const TUint KHoDifIsr = 0xD0;
-const TUint KHoDifDmae = 0xD4;
-const TUint KHoDifTxd = 0x8000;
-
-const TUint32 KDifRunCtrlRun = 0x00000001;
-const TUint32 KDifPerRegParallel = 0x00000001;
-const TUint32 KDifCsRegCd = 0x00000001;
-const TUint32 KDifCsRegCs1 = 0x00000002;
-const TUint32 KDifCsRegBsConf1x8 = 0x00000010;
-const TUint32 KDifCsRegBsConf4x8 = 0x00000070;
-const TUint32 KDifLcdTim1Write = 0x00000400;
-const TUint32 KDifLcdTim2Write = 0x02000400;
-const TUint32 KDifStatBsy = 0x00000001;
-const TUint32 KDifTxFifoCfgTxbs8Word = 0x00000003;
-const TUint32 KDifTxFifoCfgTxfa4 = 0x00000200;
-const TUint32 KDifTxFifoCfgTxfc = 0x00010000;
-const TUint32 KDifTxBreq = 0x00000080;
+const TUint32 KDifLcdTim1Write = 4 << DIF_LCDTIM1_ACCESSCYCLE_SHIFT;
+const TUint32 KDifLcdTim2Write = (4 << DIF_LCDTIM2_CSDEACT_SHIFT) | (2 << DIF_LCDTIM2_WRRDDEACT_SHIFT);
+const TUint32 KDifTxFifoCfgPio = DIF_TXFIFO_CFG_TXBS_8_WORD | DIF_TXFIFO_CFG_TXFA_4 | DIF_TXFIFO_CFG_TXFC;
+const TUint32 KDifTxFifoCfgDma = DIF_TXFIFO_CFG_TXBS_8_WORD | DIF_TXFIFO_CFG_TXFA_4;
 
 const TInt KDifBmRegCount = 6;
 static const TUint32 KDifBmRegIdentity[KDifBmRegCount] = {
@@ -370,8 +321,7 @@ void DLcdPowerHandler::PowerDownLcd() {
 	if (iFrameInProgress)
 		iDmaChannel->CancelAll();
 	iFrameInProgress = EFalse;
-	SetDifTransfer(KDifCsRegCs1 | KDifCsRegBsConf1x8, KDifTxFifoCfgTxbs8Word | KDifTxFifoCfgTxfa4 |
-		KDifTxFifoCfgTxfc, KDifBmRegIdentity);
+	SetDifTransfer(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, KDifTxFifoCfgPio, KDifBmRegIdentity);
 }
 
 void DLcdPowerHandler::SendFrame() {
@@ -383,7 +333,7 @@ void DLcdPowerHandler::SendFrame() {
 	WriteJbtCommand(EJbtGramData);
 
 	TDmaTransferConfig src(iVideoRamPhys, KDmaMemAddr | KDmaPhysAddr | KDmaMemIsContiguous);
-	TDmaTransferConfig dst(KHwPhysDif + KHoDifTxd, KDmaPhysAddr, KDmaAddrModeConstant);
+	TDmaTransferConfig dst(KHwPhysDifTxd, KDmaPhysAddr, KDmaAddrModeConstant);
 	TDmaTransferArgs args(src, dst);
 	args.iTransferCount = KConfigLcdFrameSize;
 	TInt r = iDmaRequest->Fragment(args);
@@ -392,22 +342,20 @@ void DLcdPowerHandler::SendFrame() {
 		return;
 	}
 
-	SetDifTransfer(KDifCsRegCs1 | KDifCsRegBsConf4x8, KDifTxFifoCfgTxbs8Word | KDifTxFifoCfgTxfa4,
-		KDifBmRegPixelByteSwap);
-	AsspRegister::Write32(KHwBaseDif + KHoDifImsc, KDifTxBreq);
-	AsspRegister::Write32(KHwBaseDif + KHoDifDmae, KDifTxBreq);
+	SetDifTransfer(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_4x8BIT, KDifTxFifoCfgDma, KDifBmRegPixelByteSwap);
+	DIF_IMSC = DIF_IMSC_TXBREQ;
+	DIF_DMAE = DIF_DMAE_TXBREQ;
 	Cache::SyncMemoryBeforeDmaWrite(iChunk->LinearAddress(), KConfigLcdFrameSize);
 	iFrameInProgress = ETrue;
 	iDmaRequest->Queue();
-	AsspRegister::Write32(KHwBaseDif + KHoDifIsr, KDifTxBreq);
+	DIF_ISR = DIF_ISR_TXBREQ;
 }
 
 void DLcdPowerHandler::FrameSent(DDmaRequest::TResult aResult) {
 	iFrameInProgress = EFalse;
-	AsspRegister::Write32(KHwBaseDif + KHoDifDmae, 0);
-	AsspRegister::Write32(KHwBaseDif + KHoDifImsc, 0);
-	SetDifTransfer(KDifCsRegCs1 | KDifCsRegBsConf1x8, KDifTxFifoCfgTxbs8Word | KDifTxFifoCfgTxfa4 |
-		KDifTxFifoCfgTxfc, KDifBmRegIdentity);
+	DIF_DMAE = 0;
+	DIF_IMSC = 0;
+	SetDifTransfer(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, KDifTxFifoCfgPio, KDifBmRegIdentity);
 	if (aResult != DDmaRequest::EOk) {
 		__KTRACE_OPT(KPANIC, Kern::Printf("LCD: frame DMA failed"));
 	}
@@ -416,35 +364,35 @@ void DLcdPowerHandler::FrameSent(DDmaRequest::TResult aResult) {
 }
 
 void DLcdPowerHandler::WriteGpio(TInt aPin, TUint32 aControl) {
-	AsspRegister::Write32(KHwBaseGpio + KHoGpioPin + aPin * 4, aControl);
+	GPIO_PIN(aPin) = aControl;
 }
 
 void DLcdPowerHandler::SetGpioOutput(TInt aPin, TBool aHigh) {
-	WriteGpio(aPin, KGpioPsManual | KGpioDirOut | (aHigh ? KGpioDataHigh : 0));
+	WriteGpio(aPin, GPIO_PS_MANUAL | GPIO_DIR_OUT | (aHigh ? GPIO_DATA_HIGH : GPIO_DATA_LOW));
 }
 
 void DLcdPowerHandler::WaitDifIdle() {
-	while (AsspRegister::Read32(KHwBaseDif + KHoDifStat) & KDifStatBsy) {
+	while (DIF_STAT & DIF_STAT_BSY) {
 	}
 }
 
 // The DIF takes a new configuration only while it is stopped
 void DLcdPowerHandler::SetDifTransfer(TUint32 aCsReg, TUint32 aTxFifoCfg, const TUint32* aBmReg) {
 	WaitDifIdle();
-	AsspRegister::Write32(KHwBaseDif + KHoDifRunCtrl, 0);
-	AsspRegister::Write32(KHwBaseDif + KHoDifTxFifoCfg, aTxFifoCfg);
-	AsspRegister::Write32(KHwBaseDif + KHoDifCsReg, aCsReg);
+	DIF_RUNCTRL = 0;
+	DIF_TXFIFO_CFG = aTxFifoCfg;
+	DIF_CSREG = aCsReg;
 	for (TInt i = 0; i < KDifBmRegCount; ++i)
-		AsspRegister::Write32(KHwBaseDif + KHoDifBmReg0 + i * 4, aBmReg[i]);
-	AsspRegister::Write32(KHwBaseDif + KHoDifRunCtrl, KDifRunCtrlRun);
+		(&DIF_BMREG0)[i] = aBmReg[i];
+	DIF_RUNCTRL = DIF_RUNCTRL_RUN;
 }
 
 void DLcdPowerHandler::WriteDifByte(TBool aCommand, TUint8 aValue) {
 	WaitDifIdle();
-	AsspRegister::Write32(KHwBaseDif + KHoDifRunCtrl, 0);
-	AsspRegister::Write32(KHwBaseDif + KHoDifCsReg, KDifCsRegCs1 | KDifCsRegBsConf1x8 | (aCommand ? KDifCsRegCd : 0));
-	AsspRegister::Write32(KHwBaseDif + KHoDifRunCtrl, KDifRunCtrlRun);
-	AsspRegister::Write32(KHwBaseDif + KHoDifTxd, aValue);
+	DIF_RUNCTRL = 0;
+	DIF_CSREG = DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT | (aCommand ? DIF_CSREG_CD : 0);
+	DIF_RUNCTRL = DIF_RUNCTRL_RUN;
+	DIF_TXD = aValue;
 	WaitDifIdle();
 }
 
@@ -460,49 +408,48 @@ void DLcdPowerHandler::WriteJbtRegister(TUint16 aIndex, TUint16 aValue) {
 }
 
 void DLcdPowerHandler::InitialiseDif() {
-	AsspRegister::Write32(KHwBaseGpio + KHoGpioClc, KModClcRmc1);
-	WriteGpio(EGpioDifCd, KGpioDifControl);
-	WriteGpio(EGpioDifCs1, KGpioDifControl);
-	WriteGpio(EGpioDifWr, KGpioDifControl);
-	WriteGpio(EGpioDifRd, KGpioDifControl);
-	WriteGpio(EGpioDifD0, KGpioIsAlt0 | KGpioOsAlt0);
-	WriteGpio(EGpioDifD1, KGpioDifData);
-	WriteGpio(EGpioDifD2, KGpioDifData);
-	WriteGpio(EGpioDifD3, KGpioDifData);
-	WriteGpio(EGpioDifD4, KGpioDifData);
-	WriteGpio(EGpioDifD5, KGpioDifData);
-	WriteGpio(EGpioDifD6, KGpioDifData);
-	WriteGpio(EGpioDifD7, KGpioDifData);
-	WriteGpio(EGpioDifVd, KGpioPsManual);
-	SetGpioOutput(EGpioDifReset1, EFalse);
+	GPIO_CLC = KModClcRmc1;
+	WriteGpio(GPIO_DIF_CD, KGpioDifControl);
+	WriteGpio(GPIO_DIF_CS1, KGpioDifControl);
+	WriteGpio(GPIO_DIF_WR, KGpioDifControl);
+	WriteGpio(GPIO_DIF_RD, KGpioDifControl);
+	WriteGpio(GPIO_DIF_D0, GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT);
+	WriteGpio(GPIO_DIF_D1, KGpioDifData);
+	WriteGpio(GPIO_DIF_D2, KGpioDifData);
+	WriteGpio(GPIO_DIF_D3, KGpioDifData);
+	WriteGpio(GPIO_DIF_D4, KGpioDifData);
+	WriteGpio(GPIO_DIF_D5, KGpioDifData);
+	WriteGpio(GPIO_DIF_D6, KGpioDifData);
+	WriteGpio(GPIO_DIF_D7, KGpioDifData);
+	WriteGpio(GPIO_DIF_VD, GPIO_PS_MANUAL);
+	SetGpioOutput(GPIO_DIF_RESET1, EFalse);
 
-	AsspRegister::Write32(KHwBaseDif + KHoDifClc, KModClcRmc1);
-	AsspRegister::Write32(KHwBaseDif + KHoDifRunCtrl, 0);
-	AsspRegister::Write32(KHwBaseDif + KHoDifCon, 0);
-	AsspRegister::Write32(KHwBaseDif + KHoDifPerReg, KDifPerRegParallel);
-	AsspRegister::Write32(KHwBaseDif + KHoDifLcdTim1, KDifLcdTim1Write);
-	AsspRegister::Write32(KHwBaseDif + KHoDifLcdTim2, KDifLcdTim2Write);
-	SetDifTransfer(KDifCsRegCs1 | KDifCsRegCd | KDifCsRegBsConf1x8, KDifTxFifoCfgTxbs8Word | KDifTxFifoCfgTxfa4 |
-		KDifTxFifoCfgTxfc, KDifBmRegIdentity);
+	DIF_CLC = KModClcRmc1;
+	DIF_RUNCTRL = 0;
+	DIF_CON = 0;
+	DIF_PERREG = DIF_PERREG_DIFPERMODE_PARALLEL;
+	DIF_LCDTIM1 = KDifLcdTim1Write;
+	DIF_LCDTIM2 = KDifLcdTim2Write;
+	SetDifTransfer(DIF_CSREG_CS1 | DIF_CSREG_CD | DIF_CSREG_BSCONF_1x8BIT, KDifTxFifoCfgPio, KDifBmRegIdentity);
 }
 
 void DLcdPowerHandler::ResetPanel() {
-	SetGpioOutput(EGpioDifReset1, EFalse);
+	SetGpioOutput(GPIO_DIF_RESET1, EFalse);
 	NKern::Sleep(NKern::TimerTicks(10));
-	SetGpioOutput(EGpioDifReset1, ETrue);
+	SetGpioOutput(GPIO_DIF_RESET1, ETrue);
 	NKern::Sleep(NKern::TimerTicks(10));
 }
 
 // Four zero data bytes with CD low and RD high, both driven by hand, synchronise the 8-bit interface
 void DLcdPowerHandler::SyncParallelInterface() {
-	SetGpioOutput(EGpioDifCd, EFalse);
-	SetGpioOutput(EGpioDifRd, ETrue);
+	SetGpioOutput(GPIO_DIF_CD, EFalse);
+	SetGpioOutput(GPIO_DIF_RD, ETrue);
 	for (TInt i = 0; i < 4; ++i)
 		WriteDifByte(EFalse, 0);
-	SetGpioOutput(EGpioDifCd, ETrue);
-	SetGpioOutput(EGpioDifRd, EFalse);
-	WriteGpio(EGpioDifCd, KGpioDifControl);
-	WriteGpio(EGpioDifRd, KGpioIsAlt0 | KGpioOsAlt0);
+	SetGpioOutput(GPIO_DIF_CD, ETrue);
+	SetGpioOutput(GPIO_DIF_RD, EFalse);
+	WriteGpio(GPIO_DIF_CD, KGpioDifControl);
+	WriteGpio(GPIO_DIF_RD, GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT);
 }
 
 void DLcdPowerHandler::InitialisePanel() {
