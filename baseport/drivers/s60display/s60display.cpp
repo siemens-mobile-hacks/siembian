@@ -1,12 +1,6 @@
 #include <kernel/kernel.h>
 #include <display_frame.h>
 
-// The display channel of the S60 3rd Edition user side: r_display.dll (class CDisplayDriver) opens it as the logical
-// device "DisplayDriver" from d_display.ldd; the screen driver ScDv.dll builds a screen device for each colour mode it
-// reports and draws into the frame buffer of the display extension (DisplayFrame), which refreshes the panel by
-// itself. The requests are those of r_display.dll and d_display.ldd of the Nokia N73 (RM-133 v4.0839.42); the ones
-// this channel does not take, partial display, panel test, TV-out, posting and direct screen bitmaps, fail with
-// KErrNotSupported, as the N73's driver answers for what its panel lacks.
 _LIT(KDisplayDriverName, "DisplayDriver");
 const TInt KDisplayVersionMajor = 1;
 const TInt KDisplayVersionMinor = 1;
@@ -40,8 +34,19 @@ enum TDisplayColourMode {
 	EColourMode16MU = 1
 };
 
+struct TDisplayRect {
+	TUint16 iX;
+	TUint16 iWidth;
+	TUint16 iY;
+	TUint16 iHeight;
+};
+
+const TUint16 KWholeDimension = 0xFFFF;
+
 enum TDisplayInfoWord {
 	EInfoPresent = 0,
+	EInfoUpdateRowsRm170 = 4,
+	EInfoUpdateRows = 5,
 	EInfoHeight = 6,
 	EInfoWidth = 7,
 	EInfoColour64KRm170 = 12,
@@ -69,6 +74,7 @@ private:
 	TInt Control(TInt aFunction, TAny* a1);
 	TInt StartRequest(TInt aFunction, TRequestStatus* aStatus, TAny* aArgs);
 	TInt GetInfo(TAny* aInfo);
+	void UpdateScreen(const TAny* aRect);
 	void CompleteEvent(TInt aReason);
 private:
 	DThread* iClient;
@@ -126,8 +132,12 @@ TInt DDisplayChannel::Control(TInt aFunction, TAny* a1) {
 	switch (aFunction) {
 		case EDisplayUpdateScreen:
 		case EDisplayUpdateRect:
+			if (aFunction == EDisplayUpdateRect && !a1)
+				return KErrArgument;
 			if (iFrozen)
 				++iFrozenUpdates;
+			else
+				UpdateScreen(aFunction == EDisplayUpdateRect ? a1 : NULL);
 			return KErrNone;
 		case EDisplaySetScreen:
 			return reinterpret_cast<TInt>(a1) == 0 ? KErrNone : KErrNotSupported;
@@ -151,9 +161,13 @@ TInt DDisplayChannel::Control(TInt aFunction, TAny* a1) {
 			CompleteEvent(KErrCancel);
 			return KErrNone;
 		case EDisplayFreezeUpdates:
+			if (!iFrozen)
+				iFrozenUpdates = 0;
 			iFrozen = ETrue;
 			return KErrNone;
 		case EDisplayUnfreezeUpdates:
+			if (iFrozen && iFrozenUpdates)
+				UpdateScreen(NULL);
 			iFrozen = EFalse;
 			return KErrNone;
 		case EDisplayFrozenUpdates:
@@ -185,12 +199,32 @@ TInt DDisplayChannel::StartRequest(TInt aFunction, TRequestStatus* aStatus, TAny
 	}
 }
 
+void DDisplayChannel::UpdateScreen(const TAny* aRect) {
+	TVideoInfoV01 frame;
+	DisplayFrame::GetInfo(frame);
+	TInt first = 0;
+	TInt end = frame.iSizeInPixels.iHeight;
+	if (aRect) {
+		TDisplayRect rect;
+		kumemget(&rect, aRect, sizeof(rect));
+		if (rect.iX != KWholeDimension && rect.iWidth != KWholeDimension && rect.iX >= frame.iSizeInPixels.iWidth)
+			return;
+		if (rect.iY != KWholeDimension && rect.iHeight != KWholeDimension) {
+			first = rect.iY;
+			end = Min(end, first + Max(1, TInt(rect.iHeight)));
+		}
+	}
+	if (first < end)
+		DisplayFrame::Update(first, end);
+}
+
 TInt DDisplayChannel::GetInfo(TAny* aInfo) {
 	TVideoInfoV01 frame;
 	DisplayFrame::GetInfo(frame);
 	TUint32 info[EInfoWords];
 	memclr(info, sizeof(info));
 	info[EInfoPresent] = 1;
+	info[iRm170 ? EInfoUpdateRowsRm170 : EInfoUpdateRows] = 1;
 	info[EInfoHeight] = frame.iSizeInPixels.iHeight;
 	info[EInfoWidth] = frame.iSizeInPixels.iWidth;
 	info[iRm170 ? EInfoColour64KRm170 : EInfoColour64K] = 1;

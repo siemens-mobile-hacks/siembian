@@ -25,8 +25,26 @@ const TInt KConfigInitialDisplayBrightness = 128;
 const TInt KConfigLcdMinDisplayBrightness = 1;
 const TInt KConfigLcdMaxDisplayBrightness = 255;
 
-// Clients draw into the frame buffer without telling the driver, so it goes to the panel periodically
-const TInt KFrameIntervalMs = 40;
+const TInt KRefreshIntervalMs = 40;
+const TInt KFrameTimeoutMs = 100;
+const TInt KFrameCoalesceMs = 15;
+const TUint KVideoMapping = EMapAttrUserRw | EMapAttrBufferedC;
+
+enum TLcdMessage {
+	ELcdOff,
+	ELcdOn,
+	ELcdDirectAccess,
+	ELcdUpdate,
+	ELcdFill,
+	ELcdDirty
+};
+
+enum TRefreshMode {
+	ENoDisplayClient,
+	EPeriodicRefresh,
+	EExplicitRefresh
+};
+
 const TInt KLcdDfcQPriority = 27;
 const TInt KDmaDesCount = 16;
 const TUint8 KDmaDfcPriority = 3;
@@ -42,7 +60,8 @@ public:
 	void HandleMsg();
 	void DisplayOn();
 	void UpdateBacklight();
-	void SendFrame();
+	void Refresh();
+	void FillComplete(TInt aResult);
 	void FrameSent(DDmaRequest::TResult aResult);
 public:
 	virtual void PowerDown(TPowerState);
@@ -53,16 +72,26 @@ private:
 	void DisplayOff();
 	void PowerUpLcd();
 	void PowerDownLcd();
-	void WsSwitchScreen(TBool aOn);
+	void SendMessage(TLcdMessage aMessage, TInt aFirstRow = 0, TInt aEndRow = 0);
 	void ScreenInfo(TScreenInfoV01& aInfo);
 	TInt SetContrast(TInt aContrast);
 	TInt SetBrightness(TInt aBrightness);
 	void SplashScreen();
+	void UpdateRows(TInt aFirstRow, TInt aEndRow, TBool aDefer = EFalse);
+	void SendFrame();
+	TInt StartFill(TThreadMessage& aMessage);
+	void StopTransfer();
+	void RetryFrame();
+	TInt StartTransfer(TInt aFirstRow, TInt aEndRow);
 private:
 	MDisplayPanel* iPanel;
 	TDifBus iBus;
 	TCpuClockVote iCpuVote;
-	TInt iFrameSize;
+	TInt iDmaOffset;
+	TInt iDmaBytes;
+	TInt iPendingFirst;
+	TInt iPendingEnd;
+	TRefreshMode iRefreshMode;
 	TDynamicDfcQue* iDfcQ;
 	TMessageQue iMsgQ;
 	TDfc iPowerUpDfc;
@@ -76,6 +105,10 @@ private:
 	TVideoInfoV01 iVideoInfo;
 	TDmaChannel* iDmaChannel;
 	DDmaRequest* iDmaRequest;
+	TDmaChannel* iFillChannel;
+	DDmaRequest* iFillRequest;
+	NTimer iFillTimer;
+	TDfc iFillTimeout;
 	TBool iDisplayOn;
 	TBool iFrameInProgress;
 	TBool iPanelOn;
@@ -109,11 +142,19 @@ static void displayOnDfc(TAny* aPtr) {
 }
 
 static void frameDfc(TAny* aPtr) {
-	static_cast<DLcdPowerHandler*>(aPtr)->SendFrame();
+	static_cast<DLcdPowerHandler*>(aPtr)->Refresh();
 }
 
 static void backlightDfc(TAny* aPtr) {
 	static_cast<DLcdPowerHandler*>(aPtr)->UpdateBacklight();
+}
+
+static void fillDone(DDmaRequest::TResult aResult, TAny* aPtr) {
+	static_cast<DLcdPowerHandler*>(aPtr)->FillComplete(aResult == DDmaRequest::EOk ? KErrNone : KErrGeneral);
+}
+
+static void fillTimeout(TAny* aPtr) {
+	static_cast<DLcdPowerHandler*>(aPtr)->FillComplete(KErrTimedOut);
 }
 
 static void frameSent(DDmaRequest::TResult aResult, TAny* aPtr) {
@@ -128,6 +169,7 @@ DLcdPowerHandler::DLcdPowerHandler()
 	iDisplayOnDfc(displayOnDfc, this, 5),
 	iFrameDfc(frameDfc, this, 4),
 	iBacklightDfc(backlightDfc, this, 3),
+	iFillTimeout(fillTimeout, this, 2),
 	iBacklightOn(ETrue),
 	iContrast(KConfigInitialDisplayContrast),
 	iBrightness(KConfigInitialDisplayBrightness) {
@@ -142,17 +184,16 @@ TInt DLcdPowerHandler::Create() {
 		return r;
 	const TDisplayGeometry& geometry = iPanel->Geometry();
 	TInt offsetBetweenLines = geometry.iWidth * KConfigLcdBitsPerPixel / 8;
-	iFrameSize = offsetBetweenLines * geometry.iHeight;
 
 	r = Kern::DynamicDfcQCreate(iDfcQ, KLcdDfcQPriority, KLitLcd);
 	if (r != KErrNone)
 		return r;
 
-	TInt videoRamSize = Kern::RoundToPageSize(iFrameSize);
+	TInt videoRamSize = Kern::RoundToPageSize(offsetBetweenLines * geometry.iHeight);
 	NKern::ThreadEnterCS();
 	r = Epoc::AllocPhysicalRam(videoRamSize, iVideoRamPhys);
 	if (r == KErrNone)
-		r = DPlatChunkHw::New(iChunk, iVideoRamPhys, videoRamSize, EMapAttrUserRw | EMapAttrBufferedC);
+		r = DPlatChunkHw::New(iChunk, iVideoRamPhys, videoRamSize, KVideoMapping);
 	NKern::ThreadLeaveCS();
 	if (r != KErrNone)
 		return r;
@@ -192,6 +233,7 @@ TInt DLcdPowerHandler::Create() {
 	iPowerDownDfc.SetDfcQ(iDfcQ);
 	iDisplayOnDfc.SetDfcQ(iDfcQ);
 	iFrameDfc.SetDfcQ(iDfcQ);
+	iFillTimeout.SetDfcQ(iDfcQ);
 	iBacklightDfc.SetDfcQ(iDfcQ);
 	iMsgQ.SetDfcQ(iDfcQ);
 	iMsgQ.Receive();
@@ -236,58 +278,132 @@ void DLcdPowerHandler::PowerUpLcd() {
 	iCpuVote.Request(ECpu104MHz);
 	iBus.Configure(iPanel->BusTiming());
 	iPanel->Initialise(iBus);
-	iFrameDfc.Enque();
+	Refresh();
 }
 
-// The panel keeps showing the last frame: nothing in the BSP tests turns it off yet
 void DLcdPowerHandler::PowerDownLcd() {
 	iFrameTimer.Cancel();
 	iFrameDfc.Cancel();
 	if (iFrameInProgress)
-		iDmaChannel->CancelAll();
-	iFrameInProgress = EFalse;
-	iBus.EndFrameTransfer();
+		StopTransfer();
+	iPendingEnd = 0;
 	iPanelOn = EFalse;
 	UpdateBacklight();
 	iPanel->SwitchOff(iBus);
 	iCpuVote.Release();
 }
 
-void DLcdPowerHandler::SendFrame() {
-	if (!iDisplayOn || iFrameInProgress)
-		return;
+void DLcdPowerHandler::StopTransfer() {
+	iDmaChannel->CancelAll();
+	iBus.EndFrameTransfer();
+	iFrameInProgress = EFalse;
+}
 
-	iPanel->StartFrame(iBus);
+void DLcdPowerHandler::RetryFrame() {
+	iPendingFirst = 0;
+	iPendingEnd = iVideoInfo.iSizeInPixels.iHeight;
+	iFrameTimer.OneShot(NKern::TimerTicks(KRefreshIntervalMs), iFrameDfc);
+}
 
-	TDmaTransferConfig src(iVideoRamPhys, KDmaMemAddr | KDmaPhysAddr | KDmaMemIsContiguous);
-	TDmaTransferConfig dst(KHwPhysDifTxd, KDmaPhysAddr, KDmaAddrModeConstant);
-	TDmaTransferArgs args(src, dst);
-	args.iTransferCount = iFrameSize;
-	TInt r = iDmaRequest->Fragment(args);
-	if (r != KErrNone) {
-		__KTRACE_OPT(KPANIC, Kern::Printf("LCD: DMA fragment failed %d", r));
+void DLcdPowerHandler::Refresh() {
+	if (iFrameInProgress) {
+		Kern::Printf("LCD: DMA timeout");
+		StopTransfer();
+	} else if (iPendingEnd) {
+		SendFrame();
 		return;
 	}
+	UpdateRows(0, iVideoInfo.iSizeInPixels.iHeight);
+}
 
-	iBus.StartFrameTransfer();
-	Cache::SyncMemoryBeforeDmaWrite(iChunk->LinearAddress(), iFrameSize);
+void DLcdPowerHandler::UpdateRows(TInt aFirstRow, TInt aEndRow, TBool aDefer) {
+	if (!iDisplayOn)
+		return;
+	TBool pending = iPendingEnd != 0;
+	iPendingFirst = pending ? Min(iPendingFirst, aFirstRow) : aFirstRow;
+	iPendingEnd = Max(iPendingEnd, aEndRow);
+	if (iFrameInProgress)
+		return;
+	if (aDefer) {
+		if (pending)
+			return;
+		iFrameTimer.Cancel();
+		iFrameTimer.OneShot(NKern::TimerTicks(KFrameCoalesceMs), iFrameDfc);
+	} else {
+		SendFrame();
+	}
+}
+
+void DLcdPowerHandler::SendFrame() {
+	iFrameTimer.Cancel();
+	iFrameDfc.Cancel();
+	TInt r = StartTransfer(iPendingFirst, iPendingEnd);
+	iPendingEnd = 0;
+	if (r != KErrNone) {
+		Kern::Printf("LCD: DMA start failed %d", r);
+		RetryFrame();
+		return;
+	}
 	iFrameInProgress = ETrue;
-	iDmaRequest->Queue();
+	iFrameTimer.OneShot(NKern::TimerTicks(KFrameTimeoutMs), iFrameDfc);
 	iBus.RequestFrameData();
 }
 
+TInt DLcdPowerHandler::StartTransfer(TInt aFirstRow, TInt aEndRow) {
+	TInt stride = iVideoInfo.iOffsetBetweenLines;
+	TInt offset = aFirstRow * stride;
+	TInt bytes = (aEndRow - aFirstRow) * stride;
+	if (offset != iDmaOffset || bytes != iDmaBytes) {
+		TDmaTransferConfig src(iVideoRamPhys + offset, KDmaMemAddr | KDmaPhysAddr | KDmaMemIsContiguous);
+		TDmaTransferConfig dst(KHwPhysDifTxd, KDmaPhysAddr, KDmaAddrModeConstant);
+		TDmaTransferArgs args(src, dst);
+		args.iTransferCount = bytes;
+		TInt r = iDmaRequest->Fragment(args);
+		if (r != KErrNone) {
+			iDmaBytes = 0;
+			return r;
+		}
+		iDmaOffset = offset;
+		iDmaBytes = bytes;
+	}
+
+	iPanel->StartFrame(iBus, aFirstRow, aEndRow);
+	if (!iBus.StartFrameTransfer())
+		return KErrTimedOut;
+	Cache::SyncMemoryBeforeDmaWrite(iChunk->LinearAddress() + offset, bytes, KVideoMapping);
+	TInt r = iDmaRequest->Queue();
+	if (r != KErrNone) {
+		iBus.EndFrameTransfer();
+		return r;
+	}
+	return KErrNone;
+}
+
 void DLcdPowerHandler::FrameSent(DDmaRequest::TResult aResult) {
-	iFrameInProgress = EFalse;
-	iBus.EndFrameTransfer();
+	iFrameTimer.Cancel();
+	iFrameDfc.Cancel();
 	if (aResult != DDmaRequest::EOk) {
-		__KTRACE_OPT(KPANIC, Kern::Printf("LCD: frame DMA failed"));
-	} else if (!iPanelOn) {
+		Kern::Printf("LCD: DMA error");
+		StopTransfer();
+		RetryFrame();
+		return;
+	}
+
+	iFrameInProgress = EFalse;
+	if (!iBus.EndFrameTransfer()) {
+		Kern::Printf("LCD: DIF timeout");
+		RetryFrame();
+		return;
+	}
+	if (!iPanelOn) {
 		iPanel->SwitchOn(iBus);
 		iPanelOn = ETrue;
 		UpdateBacklight();
 	}
-	if (iDisplayOn)
-		iFrameTimer.OneShot(NKern::TimerTicks(KFrameIntervalMs), iFrameDfc);
+	if (iPendingEnd)
+		SendFrame();
+	else if (iRefreshMode == EPeriodicRefresh)
+		iFrameTimer.OneShot(NKern::TimerTicks(KRefreshIntervalMs), iFrameDfc);
 }
 
 void DLcdPowerHandler::SplashScreen() {
@@ -341,26 +457,122 @@ void DLcdPowerHandler::ScreenInfo(TScreenInfoV01& aInfo) {
 	aInfo.iScreenSize.iHeight = iVideoInfo.iSizeInPixels.iHeight;
 }
 
+TInt DLcdPowerHandler::StartFill(TThreadMessage& aMessage) {
+	if (!iFillRequest) {
+		TDmaChannel::SCreateInfo info;
+		info.iCookie = EDmaChannelFill;
+		info.iDesCount = KDmaDesCount;
+		info.iDfcQ = iDfcQ;
+		info.iDfcPriority = KDmaDfcPriority;
+		TInt r = TDmaChannel::Open(info, iFillChannel);
+		if (r != KErrNone)
+			return r;
+		iFillRequest = new DDmaRequest(*iFillChannel, fillDone, this);
+		if (!iFillRequest) {
+			iFillChannel->Close();
+			return KErrNoMemory;
+		}
+	}
+
+	TInt stride = iVideoInfo.iOffsetBetweenLines;
+	TInt offset = aMessage.Int0() * stride;
+	TInt bytes = (aMessage.Int1() - aMessage.Int0()) * stride;
+	TUint32 pixel = aMessage.Int2();
+	TLinAddr address = iChunk->LinearAddress() + offset;
+	TPhysAddr physical = iVideoRamPhys + offset;
+	// The DMA framework advances memory endpoints on each fragment. Keep the seed word fixed.
+	TDmaTransferConfig src(physical, KDmaPhysAddr, KDmaAddrModeConstant);
+	TDmaTransferConfig dst(physical + 4, KDmaMemAddr | KDmaPhysAddr | KDmaMemIsContiguous);
+	TDmaTransferArgs args(src, dst);
+	args.iTransferCount = bytes - 4;
+	TInt r = iFillRequest->Fragment(args);
+	if (r != KErrNone)
+		return r;
+
+	*reinterpret_cast<TUint32*>(address) = pixel | (pixel << 16);
+	Cache::SyncMemoryBeforeDmaWrite(address, 4, KVideoMapping);
+	Cache::SyncMemoryBeforeDmaRead(address + 4, bytes - 4, KVideoMapping);
+	r = iFillRequest->Queue();
+	if (r == KErrNone)
+		iFillTimer.OneShot(NKern::TimerTicks(KFrameTimeoutMs), iFillTimeout);
+	return r;
+}
+
+void DLcdPowerHandler::FillComplete(TInt aResult) {
+	iFillTimer.Cancel();
+	iFillTimeout.Cancel();
+	if (aResult != KErrNone)
+		iFillChannel->CancelAll();
+	TThreadMessage* msg = static_cast<TThreadMessage*>(iMsgQ.iMessage);
+	TInt stride = iVideoInfo.iOffsetBetweenLines;
+	TLinAddr address = iChunk->LinearAddress() + msg->Int0() * stride;
+	TInt bytes = (msg->Int1() - msg->Int0()) * stride;
+	Cache::SyncMemoryAfterDmaRead(address + 4, bytes - 4, KVideoMapping);
+	msg->Complete(aResult, ETrue);
+}
+
 void DLcdPowerHandler::HandleMsg() {
-	TMessageBase* msg = iMsgQ.iMessage;
-	if (msg == NULL)
-		return;
-	if (msg->iValue)
-		DisplayOn();
-	else
-		DisplayOff();
+	TThreadMessage* msg = static_cast<TThreadMessage*>(iMsgQ.iMessage);
+	switch (msg->iValue) {
+		case ELcdOn:
+			DisplayOn();
+			break;
+		case ELcdOff:
+			DisplayOff();
+			break;
+		case ELcdDirectAccess:
+			if (iRefreshMode == ENoDisplayClient) {
+				iRefreshMode = EPeriodicRefresh;
+				if (iDisplayOn && !iFrameInProgress && !iPendingEnd)
+					iFrameTimer.OneShot(NKern::TimerTicks(KRefreshIntervalMs), iFrameDfc);
+			}
+			break;
+		case ELcdFill: {
+			TInt r = StartFill(*msg);
+			if (r != KErrNone)
+				msg->Complete(r, ETrue);
+			return;
+		}
+		case ELcdDirty:
+		case ELcdUpdate:
+			iRefreshMode = EExplicitRefresh;
+			UpdateRows(msg->Int0(), msg->Int1(), msg->iValue == ELcdDirty);
+			break;
+	}
 	msg->Complete(KErrNone, ETrue);
 }
 
-void DLcdPowerHandler::WsSwitchScreen(TBool aOn) {
+void DLcdPowerHandler::SendMessage(TLcdMessage aMessage, TInt aFirstRow, TInt aEndRow) {
 	TThreadMessage& m = Kern::Message();
-	m.iValue = aOn;
+	m.iValue = aMessage;
+	m.iArg[0] = reinterpret_cast<TAny*>(aFirstRow);
+	m.iArg[1] = reinterpret_cast<TAny*>(aEndRow);
 	m.SendReceive(&iMsgQ);
 }
 
 TInt DLcdPowerHandler::HalFunction(TInt aFunction, TAny* a1, TAny* a2) {
 	TInt r = KErrNone;
 	switch (aFunction) {
+		case EDisplayHalDirtyRows: {
+			TInt first = reinterpret_cast<TInt>(a1);
+			TInt end = reinterpret_cast<TInt>(a2);
+			if (first < 0 || end <= first || end > iVideoInfo.iSizeInPixels.iHeight)
+				return KErrArgument;
+			SendMessage(ELcdDirty, first, end);
+			break;
+		}
+		case EDisplayHalFillRows: {
+			TDisplayFill fill;
+			kumemget(&fill, a1, sizeof(fill));
+			if (fill.iFirst < 0 || fill.iEnd <= fill.iFirst || fill.iEnd > iVideoInfo.iSizeInPixels.iHeight)
+				return KErrArgument;
+			TThreadMessage& msg = Kern::Message();
+			msg.iValue = ELcdFill;
+			msg.iArg[0] = reinterpret_cast<TAny*>(fill.iFirst);
+			msg.iArg[1] = reinterpret_cast<TAny*>(fill.iEnd);
+			msg.iArg[2] = reinterpret_cast<TAny*>(fill.iPixel);
+			return msg.SendReceive(&iMsgQ);
+		}
 		case EDisplayHalScreenInfo: {
 			TPckgBuf<TScreenInfoV01> info;
 			ScreenInfo(info());
@@ -371,7 +583,7 @@ TInt DLcdPowerHandler::HalFunction(TInt aFunction, TAny* a1, TAny* a2) {
 			iWsSwitchOnScreen = reinterpret_cast<TBool>(a1);
 			break;
 		case EDisplayHalWsSwitchOnScreen:
-			WsSwitchScreen(ETrue);
+			SendMessage(ELcdOn);
 			break;
 		case EDisplayHalMaxDisplayContrast: {
 			TInt contrast = KConfigLcdMaxDisplayContrast;
@@ -434,7 +646,7 @@ TInt DLcdPowerHandler::HalFunction(TInt aFunction, TAny* a1, TAny* a2) {
 			if (!Kern::CurrentThreadHasCapability(ECapabilityPowerMgmt,
 					__PLATSEC_DIAGNOSTIC_STRING("Checked by Hal function EDisplayHalSetState")))
 				return KErrPermissionDenied;
-			WsSwitchScreen(reinterpret_cast<TBool>(a1));
+			SendMessage(a1 ? ELcdOn : ELcdOff);
 			break;
 		case EDisplayHalState:
 			kumemput32(a1, &iDisplayOn, sizeof(iDisplayOn));
@@ -467,11 +679,21 @@ TInt DLcdPowerHandler::HalFunction(TInt aFunction, TAny* a1, TAny* a2) {
 			r = KErrNotSupported;
 			break;
 	}
+	if (iRefreshMode == ENoDisplayClient && r == KErrNone) {
+		if (aFunction == EDisplayHalScreenInfo || aFunction == EDisplayHalCurrentModeInfo ||
+			aFunction == EDisplayHalSpecifiedModeInfo) {
+			SendMessage(ELcdDirectAccess);
+		}
+	}
 	return r;
 }
 
 EXPORT_C void DisplayFrame::GetInfo(TVideoInfoV01& aInfo) {
 	aInfo = TheLcdPowerHandler->iVideoInfo;
+}
+
+EXPORT_C void DisplayFrame::Update(TInt aFirstRow, TInt aEndRow) {
+	TheLcdPowerHandler->SendMessage(ELcdUpdate, aFirstRow, aEndRow);
 }
 
 DECLARE_STANDARD_EXTENSION() {

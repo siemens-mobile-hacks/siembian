@@ -3,5 +3,6 @@ targettype exe
 sourcepath .
 source layout.cpp
 library euser.lib
+capability PowerMgmt
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform

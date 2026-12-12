@@ -12,6 +12,7 @@ const TUint32 KGpioOutput = GPIO_PS_MANUAL | GPIO_DIR_OUT;
 const TUint32 KDifTxFifoCfgPio = DIF_TXFIFO_CFG_TXBS_8_WORD | DIF_TXFIFO_CFG_TXFA_4 | DIF_TXFIFO_CFG_TXFC;
 const TUint32 KDifTxFifoCfgDma = DIF_TXFIFO_CFG_TXBS_8_WORD | DIF_TXFIFO_CFG_TXFA_4;
 
+const TInt KDifTimeoutMs = 10;
 const TInt KDifBmRegCount = 6;
 static const TUint32 KDifBmRegIdentity[KDifBmRegCount] = {
 	0x14830820, 0x2D4920E6, 0x460F39AC, 0x5ED55272, 0x779B6B38, 0x000003FE
@@ -25,14 +26,20 @@ static void SetPinOutput(TInt aPin, TBool aHigh) {
 	GPIO_PIN(aPin) = KGpioOutput | (aHigh ? GPIO_DATA_HIGH : GPIO_DATA_LOW);
 }
 
-static void WaitDifIdle() {
+static TBool WaitDifIdle() {
+	if (!(DIF_STAT & DIF_STAT_BSY))
+		return ETrue;
+	TUint32 start = NKern::TickCount();
+	TUint32 timeout = NKern::TimerTicks(KDifTimeoutMs);
 	while (DIF_STAT & DIF_STAT_BSY) {
+		if (NKern::TickCount() - start >= timeout)
+			return EFalse;
 	}
+	return ETrue;
 }
 
 // The DIF takes a new configuration only while it is stopped
 static void SetDifTransfer(TUint32 aCsReg, TUint32 aTxFifoCfg, const TUint32* aBmReg) {
-	WaitDifIdle();
 	DIF_RUNCTRL = 0;
 	DIF_TXFIFO_CFG = aTxFifoCfg;
 	DIF_CSREG = aCsReg;
@@ -42,6 +49,7 @@ static void SetDifTransfer(TUint32 aCsReg, TUint32 aTxFifoCfg, const TUint32* aB
 }
 
 void TDifBus::Configure(const TDisplayBusTiming& aTiming) {
+	iWriteFailed = EFalse;
 	GPIO_CLC = KModClcRmc1;
 	GPIO_PIN(GPIO_DIF_CD) = KGpioDifControl;
 	GPIO_PIN(GPIO_DIF_CS1) = KGpioDifControl;
@@ -72,12 +80,12 @@ void TDifBus::Configure(const TDisplayBusTiming& aTiming) {
 }
 
 void TDifBus::WriteByte(TBool aCommand, TUint8 aValue) {
-	WaitDifIdle();
 	DIF_RUNCTRL = 0;
 	DIF_CSREG = DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT | (aCommand ? DIF_CSREG_CD : 0);
 	DIF_RUNCTRL = DIF_RUNCTRL_RUN;
 	DIF_TXD = aValue;
-	WaitDifIdle();
+	if (!WaitDifIdle())
+		iWriteFailed = ETrue;
 }
 
 void TDifBus::WriteCommand(TUint8 aValue) {
@@ -102,18 +110,25 @@ void TDifBus::SetReset(TBool aAsserted) {
 	SetPinOutput(GPIO_DIF_RESET1, !aAsserted);
 }
 
-void TDifBus::StartFrameTransfer() {
+TBool TDifBus::StartFrameTransfer() {
+	if (iWriteFailed) {
+		iWriteFailed = EFalse;
+		return EFalse;
+	}
 	SetDifTransfer(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_4x8BIT, KDifTxFifoCfgDma, KDifBmRegPixelByteSwap);
-	DIF_IMSC = DIF_IMSC_TXBREQ;
-	DIF_DMAE = DIF_DMAE_TXBREQ;
+	return ETrue;
 }
 
 void TDifBus::RequestFrameData() {
+	DIF_IMSC = DIF_IMSC_TXBREQ;
+	DIF_DMAE = DIF_DMAE_TXBREQ;
 	DIF_ISR = DIF_ISR_TXBREQ;
 }
 
-void TDifBus::EndFrameTransfer() {
+TBool TDifBus::EndFrameTransfer() {
 	DIF_DMAE = 0;
 	DIF_IMSC = 0;
+	TBool idle = WaitDifIdle();
 	SetDifTransfer(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, KDifTxFifoCfgPio, KDifBmRegIdentity);
+	return idle;
 }

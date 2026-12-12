@@ -10,7 +10,7 @@ public:
 	virtual void Initialise(MDisplayBus& aBus);
 	virtual void SwitchOn(MDisplayBus& aBus);
 	virtual void SwitchOff(MDisplayBus& aBus);
-	virtual void StartFrame(MDisplayBus& aBus);
+	virtual void StartFrame(MDisplayBus& aBus, TInt aFirstRow, TInt aEndRow);
 };
 
 #endif

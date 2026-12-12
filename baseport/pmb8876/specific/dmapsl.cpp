@@ -6,6 +6,7 @@
 #include <pmb8876_dma.h>
 
 const TUint KWordSize = 4;
+const TUint KMaxDifTransferLength = 0xFF0 * KWordSize;
 const TUint KMaxTransferLength = DMAC_CH_CONTROL_TRANSFER_SIZE * KWordSize;
 const TInt KDesCount = 64;
 
@@ -27,6 +28,7 @@ static const TDmaClient KDmaClients[EDmaChannelCount] = {
 	{2, 6, 1, ETrue, ETrue, ETrue, KWordSize},		// EDmaChannelMciRx
 	{3, 6, 1, ETrue, ETrue, ETrue, KWordSize},		// EDmaChannelMciTx
 	{0, SIM_DMA_TX_REQUEST, SIM_DMA_TX_SELECT, EFalse, EFalse, ETrue, 1},
+	{7, 0, 0, EFalse, EFalse, EFalse, KWordSize},
 };
 
 const TUint KMaxFlowControlledLength = 0x00FFFFFC;
@@ -153,8 +155,10 @@ TInt TPmb8876Dmac::Create() {
 	DMAC_CONFIG = DMAC_CONFIG_ENABLE;
 	for (TInt i = 0; i < EDmaChannelCount; ++i) {
 		const TDmaClient& client = KDmaClients[i];
-		TUint32 sourceBit = 1u << client.iRequest;
-		AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&SCU_DMARS), sourceBit, client.iRequestSource ? sourceBit : 0);
+		if (i != EDmaChannelFill) {
+			TUint32 sourceBit = 1u << client.iRequest;
+			AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&SCU_DMARS), sourceBit, client.iRequestSource ? sourceBit : 0);
+		}
 		iChannels[i].iClient = &client;
 
 		TInt irq = VIC_DMAC_CH0_IRQ + client.iChannel;
@@ -224,6 +228,8 @@ TBool TPmb8876Dmac::IsIdle(const TDmaChannel& aChannel) {
 TUint TPmb8876Dmac::MaxTransferLength(TDmaChannel& aChannel, TUint aSrcFlags, TUint aDstFlags,
 	TUint32 /*aPslInfo*/) {
 	const TDmaClient& client = *iChannels[aChannel.PslId()].iClient;
+	if (aChannel.PslId() == EDmaChannelDifTx)
+		return KMaxDifTransferLength;
 	if (client.iRxFlowControl && !(aSrcFlags & KDmaMemAddr))
 		return KMaxFlowControlledLength;
 	if (client.iTxFlowControl && !(aDstFlags & KDmaMemAddr))
@@ -253,7 +259,8 @@ TInt TPmb8876Dmac::InitHwDes(const SDmaDesHdr& aHdr, const TDmaTransferArgs& aTr
 	} else {
 		control |= DMAC_CH_CONTROL_S_WIDTH_DWORD | DMAC_CH_CONTROL_D_WIDTH_DWORD;
 		control |= client.iRxFlowControl && !srcIsMemory ? DMAC_CH_CONTROL_SB_SIZE_SZ_8 : DMAC_CH_CONTROL_SB_SIZE_SZ_4;
-		control |= client.iTxFlowControl && !dstIsMemory ? DMAC_CH_CONTROL_DB_SIZE_SZ_8 : DMAC_CH_CONTROL_DB_SIZE_SZ_4;
+		TBool burst8 = !dstIsMemory && (client.iTxFlowControl || aTransferArgs.iChannelCookie == EDmaChannelDifTx);
+		control |= burst8 ? DMAC_CH_CONTROL_DB_SIZE_SZ_8 : DMAC_CH_CONTROL_DB_SIZE_SZ_4;
 	}
 	if (src.iAddrMode == KDmaAddrModePostIncrement)
 		control |= DMAC_CH_CONTROL_SI;
@@ -265,7 +272,7 @@ TInt TPmb8876Dmac::InitHwDes(const SDmaDesHdr& aHdr, const TDmaTransferArgs& aTr
 		control |= DMAC_CH_CONTROL_D_AHB2;
 
 	TUint32 config = DMAC_CH_CONFIG_INT_MASK_ERR | DMAC_CH_CONFIG_INT_MASK_TC;
-	if (srcIsMemory && dstIsMemory)
+	if ((srcIsMemory || aTransferArgs.iChannelCookie == EDmaChannelFill) && dstIsMemory)
 		config |= DMAC_CH_CONFIG_FLOW_CTRL_MEM2MEM;
 	else if (srcIsMemory)
 		config |= (client.iTxFlowControl ? DMAC_CH_CONFIG_FLOW_CTRL_MEM2PER_PER : DMAC_CH_CONFIG_FLOW_CTRL_MEM2PER) |
