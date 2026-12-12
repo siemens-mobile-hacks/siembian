@@ -5,8 +5,8 @@
 #include <pmb8876.h>
 #include <pmb8876_dma.h>
 
-const TUint KTransferWidth = 4;
-const TUint KMaxTransferLength = DMAC_CH_CONTROL_TRANSFER_SIZE * KTransferWidth;
+const TUint KWordSize = 4;
+const TUint KMaxTransferLength = DMAC_CH_CONTROL_TRANSFER_SIZE * KWordSize;
 const TInt KDesCount = 64;
 
 // Memory is on AHB master 1. A peripheral that ends the transfer itself (flow controller) gets one descriptor for the
@@ -16,14 +16,17 @@ struct TDmaClient {
 	TUint iRequest;
 	TUint iRequestSource;
 	TBool iPeripheralOnAhb2;
-	TBool iPeripheralFlowControl;
+	TBool iTxFlowControl;
+	TBool iRxFlowControl;
+	TUint iWidth;
 };
 
 // The MCI serves both directions on request 6 with source select 1 (pmb887x-emu bsp/unit/mmci/dma.c)
 static const TDmaClient KDmaClients[EDmaChannelCount] = {
-	{1, 4, 0, ETrue, EFalse},		// EDmaChannelDifTx
-	{2, 6, 1, ETrue, ETrue},		// EDmaChannelMciRx
-	{3, 6, 1, ETrue, ETrue},		// EDmaChannelMciTx
+	{1, 4, 0, ETrue, EFalse, EFalse, KWordSize},		// EDmaChannelDifTx
+	{2, 6, 1, ETrue, ETrue, ETrue, KWordSize},		// EDmaChannelMciRx
+	{3, 6, 1, ETrue, ETrue, ETrue, KWordSize},		// EDmaChannelMciTx
+	{0, SIM_DMA_TX_REQUEST, SIM_DMA_TX_SELECT, EFalse, EFalse, ETrue, 1},
 };
 
 const TUint KMaxFlowControlledLength = 0x00FFFFFC;
@@ -108,7 +111,7 @@ const TDmac::SCreateInfo TPmb8876Dmac::KInfo = {
 
 static TDmaTestInfo TestInfo = {
 	KMaxTransferLength,		// iMaxTransferSize
-	KTransferWidth - 1,		// iMemAlignMask
+	KWordSize - 1,			// iMemAlignMask
 	0,						// iMemMemPslInfo
 	0,						// iMaxSbChannels
 	NULL,					// iSbChannels
@@ -124,7 +127,7 @@ EXPORT_C const TDmaTestInfo& DmaTestInfo() {
 
 static TDmaV2TestInfo TestInfoV2 = {
 	KMaxTransferLength,		// iMaxTransferSize
-	KTransferWidth - 1,		// iMemAlignMask
+	KWordSize - 1,			// iMemAlignMask
 	0,						// iMemMemPslInfo
 	0,						// iMaxSbChannels
 	{0},					// iSbChannels
@@ -218,34 +221,40 @@ TBool TPmb8876Dmac::IsIdle(const TDmaChannel& aChannel) {
 	return (DMAC_CH_CONFIG(channel.iClient->iChannel) & DMAC_CH_CONFIG_ENABLE) == 0;
 }
 
-TUint TPmb8876Dmac::MaxTransferLength(TDmaChannel& aChannel, TUint /*aSrcFlags*/, TUint /*aDstFlags*/,
+TUint TPmb8876Dmac::MaxTransferLength(TDmaChannel& aChannel, TUint aSrcFlags, TUint aDstFlags,
 	TUint32 /*aPslInfo*/) {
-	return iChannels[aChannel.PslId()].iClient->iPeripheralFlowControl ? KMaxFlowControlledLength : KMaxTransferLength;
+	const TDmaClient& client = *iChannels[aChannel.PslId()].iClient;
+	if (client.iRxFlowControl && !(aSrcFlags & KDmaMemAddr))
+		return KMaxFlowControlledLength;
+	if (client.iTxFlowControl && !(aDstFlags & KDmaMemAddr))
+		return KMaxFlowControlledLength;
+	return DMAC_CH_CONTROL_TRANSFER_SIZE * client.iWidth;
 }
 
-TUint TPmb8876Dmac::AddressAlignMask(TDmaChannel& /*aChannel*/, TUint /*aSrcFlags*/, TUint /*aDstFlags*/,
+TUint TPmb8876Dmac::AddressAlignMask(TDmaChannel& aChannel, TUint /*aSrcFlags*/, TUint /*aDstFlags*/,
 	TUint32 /*aPslInfo*/) {
-	return KTransferWidth - 1;
+	return iChannels[aChannel.PslId()].iClient->iWidth - 1;
 }
 
 TInt TPmb8876Dmac::InitHwDes(const SDmaDesHdr& aHdr, const TDmaTransferArgs& aTransferArgs) {
 	const TDmaTransferConfig& src = aTransferArgs.iSrcConfig;
 	const TDmaTransferConfig& dst = aTransferArgs.iDstConfig;
-	if ((aTransferArgs.iTransferCount % KTransferWidth) != 0)
+	const TDmaClient& client = KDmaClients[aTransferArgs.iChannelCookie];
+	if (aTransferArgs.iTransferCount % client.iWidth)
 		return KErrArgument;
 
-	const TDmaClient& client = KDmaClients[aTransferArgs.iChannelCookie];
 	TBool srcIsMemory = (src.iFlags & KDmaMemAddr) != 0;
 	TBool dstIsMemory = (dst.iFlags & KDmaMemAddr) != 0;
-	// DWORD is the 32-bit width in the register header's naming; a flow controller bursts half its FIFO
-	TUint32 words = Min<TUint32>(aTransferArgs.iTransferCount / KTransferWidth, DMAC_CH_CONTROL_TRANSFER_SIZE);
-	TUint32 control = words | DMAC_CH_CONTROL_S_WIDTH_DWORD | DMAC_CH_CONTROL_D_WIDTH_DWORD | DMAC_CH_CONTROL_I;
-	if (client.iPeripheralFlowControl && !srcIsMemory)
-		control |= DMAC_CH_CONTROL_SB_SIZE_SZ_8 | DMAC_CH_CONTROL_DB_SIZE_SZ_4;
-	else if (client.iPeripheralFlowControl)
-		control |= DMAC_CH_CONTROL_SB_SIZE_SZ_4 | DMAC_CH_CONTROL_DB_SIZE_SZ_8;
-	else
-		control |= DMAC_CH_CONTROL_SB_SIZE_SZ_4 | DMAC_CH_CONTROL_DB_SIZE_SZ_4;
+	TUint32 count = Min<TUint32>(aTransferArgs.iTransferCount / client.iWidth, DMAC_CH_CONTROL_TRANSFER_SIZE);
+	TUint32 control = count | DMAC_CH_CONTROL_I;
+	if (client.iWidth == 1) {
+		control |= DMAC_CH_CONTROL_S_WIDTH_BYTE | DMAC_CH_CONTROL_D_WIDTH_BYTE | (1u << DMAC_CH_CONTROL_PROTECTION_SHIFT);
+		control |= srcIsMemory ? DMAC_CH_CONTROL_SB_SIZE_SZ_4 : DMAC_CH_CONTROL_DB_SIZE_SZ_4;
+	} else {
+		control |= DMAC_CH_CONTROL_S_WIDTH_DWORD | DMAC_CH_CONTROL_D_WIDTH_DWORD;
+		control |= client.iRxFlowControl && !srcIsMemory ? DMAC_CH_CONTROL_SB_SIZE_SZ_8 : DMAC_CH_CONTROL_SB_SIZE_SZ_4;
+		control |= client.iTxFlowControl && !dstIsMemory ? DMAC_CH_CONTROL_DB_SIZE_SZ_8 : DMAC_CH_CONTROL_DB_SIZE_SZ_4;
+	}
 	if (src.iAddrMode == KDmaAddrModePostIncrement)
 		control |= DMAC_CH_CONTROL_SI;
 	if (dst.iAddrMode == KDmaAddrModePostIncrement)
@@ -259,10 +268,10 @@ TInt TPmb8876Dmac::InitHwDes(const SDmaDesHdr& aHdr, const TDmaTransferArgs& aTr
 	if (srcIsMemory && dstIsMemory)
 		config |= DMAC_CH_CONFIG_FLOW_CTRL_MEM2MEM;
 	else if (srcIsMemory)
-		config |= (client.iPeripheralFlowControl ? DMAC_CH_CONFIG_FLOW_CTRL_MEM2PER_PER : DMAC_CH_CONFIG_FLOW_CTRL_MEM2PER) |
+		config |= (client.iTxFlowControl ? DMAC_CH_CONFIG_FLOW_CTRL_MEM2PER_PER : DMAC_CH_CONFIG_FLOW_CTRL_MEM2PER) |
 			(client.iRequest << DMAC_CH_CONFIG_DST_PERIPH_SHIFT);
 	else if (dstIsMemory)
-		config |= (client.iPeripheralFlowControl ? DMAC_CH_CONFIG_FLOW_CTRL_PER2MEM_PER : DMAC_CH_CONFIG_FLOW_CTRL_PER2MEM) |
+		config |= (client.iRxFlowControl ? DMAC_CH_CONFIG_FLOW_CTRL_PER2MEM_PER : DMAC_CH_CONFIG_FLOW_CTRL_PER2MEM) |
 			(client.iRequest << DMAC_CH_CONFIG_SRC_PERIPH_SHIFT);
 	else
 		return KErrNotSupported;
