@@ -5,7 +5,6 @@
 // replies go to the channel that asked, indications to the channels subscribed to them. Everything runs in the
 // router's thread, in the order the requests came; the router mutex keeps a channel from closing while a frame is
 // handed to it.
-const TInt KIsiMaxEndpoints = 64;
 const TInt KIsiMaxServedResources = 16;
 const TInt KIsiMaxSubscriptions = 512;
 const TInt KIsiResources = 256;
@@ -20,6 +19,7 @@ _LIT(KIsiMutexName, "IsiRouter");
 struct TIsiEndpointEntry {
 	MIsiEndpoint* iEndpoint;
 	TInt iObject;
+	TUint iSession;
 	TBuf8<KIsiMaxServedResources> iServed;
 };
 
@@ -33,7 +33,7 @@ class DIsiRouter : public DBase {
 public:
 	DIsiRouter();
 	TInt Create();
-	TInt Attach(MIsiEndpoint* aEndpoint, TInt aObject, const TDesC8& aServedResources);
+	TInt Attach(MIsiEndpoint* aEndpoint, TInt aObject, const TDesC8* aServedResources);
 	void Detach(MIsiEndpoint* aEndpoint);
 	TInt Subscribe(MIsiEndpoint* aEndpoint, const TDesC8& aIndications);
 	TInt Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame);
@@ -44,7 +44,6 @@ private:
 	static void RequestDfc(TAny* aRouter);
 	void HandleRequests();
 	void Route(TIsiFrame* aRequest);
-	TIsiEndpointEntry* FindByObject(TInt aObject);
 	TIsiEndpointEntry* FindServing(TUint8 aResource);
 	void Deliver(TIsiEndpointEntry& aEntry, TIsiFrame* aFrame);
 	void Lock();
@@ -61,6 +60,7 @@ private:
 	TIsiEndpointEntry iEndpoints[KIsiMaxEndpoints];
 	TIsiSubscription iSubscriptions[KIsiMaxSubscriptions];
 	TInt iSubscriptionCount;
+	TUint iLastSession;
 };
 
 static DIsiRouter* TheIsiRouter;
@@ -109,18 +109,27 @@ void DIsiRouter::Unlock() {
 	NKern::ThreadLeaveCS();
 }
 
-TInt DIsiRouter::Attach(MIsiEndpoint* aEndpoint, TInt aObject, const TDesC8& aServedResources) {
-	if (aServedResources.Length() > KIsiMaxServedResources)
+TInt DIsiRouter::Attach(MIsiEndpoint* aEndpoint, TInt aObject, const TDesC8* aServedResources) {
+	if (aObject < 0 || aObject >= KIsiMaxEndpoints)
+		return KErrArgument;
+	if (aServedResources && aServedResources->Length() > KIsiMaxServedResources)
 		return KErrArgument;
 	Lock();
-	TIsiEndpointEntry* entry = FindByObject(-1);
-	if (entry != NULL) {
-		entry->iEndpoint = aEndpoint;
-		entry->iObject = aObject;
-		entry->iServed = aServedResources;
+	TIsiEndpointEntry& entry = iEndpoints[aObject];
+	if (entry.iEndpoint && entry.iEndpoint != aEndpoint) {
+		Unlock();
+		return KErrAlreadyExists;
+	}
+	entry.iEndpoint = aEndpoint;
+	entry.iObject = aObject;
+	if (aServedResources && !entry.iSession) {
+		if (++iLastSession == 0)
+			++iLastSession;
+		entry.iSession = iLastSession;
+		entry.iServed = *aServedResources;
 	}
 	Unlock();
-	return entry != NULL ? KErrNone : KErrOverflow;
+	return KErrNone;
 }
 
 void DIsiRouter::Detach(MIsiEndpoint* aEndpoint) {
@@ -128,7 +137,8 @@ void DIsiRouter::Detach(MIsiEndpoint* aEndpoint) {
 	for (TInt i = 0; i < KIsiMaxEndpoints; ++i) {
 		if (iEndpoints[i].iEndpoint == aEndpoint) {
 			iEndpoints[i].iEndpoint = NULL;
-			iEndpoints[i].iObject = -1;
+			iEndpoints[i].iSession = 0;
+			iEndpoints[i].iServed.Zero();
 		}
 	}
 	TInt kept = 0;
@@ -162,17 +172,6 @@ TInt DIsiRouter::Subscribe(MIsiEndpoint* aEndpoint, const TDesC8& aIndications) 
 TInt DIsiRouter::Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame) {
 	if (aFrame.Length() < KIsiHeaderSize || aFrame.Length() > KIsiMaxFrame)
 		return KErrArgument;
-	Lock();
-	TIsiEndpointEntry* sender = NULL;
-	for (TInt i = 0; i < KIsiMaxEndpoints && sender == NULL; ++i) {
-		if (iEndpoints[i].iEndpoint == aEndpoint)
-			sender = &iEndpoints[i];
-	}
-	TInt object = sender != NULL ? sender->iObject : -1;
-	Unlock();
-	if (object < 0)
-		return KErrNotReady;
-
 	TIsiFrame* frame = NewFrame();
 	if (frame == NULL)
 		return KErrNoMemory;
@@ -180,9 +179,23 @@ TInt DIsiRouter::Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame) {
 	frame->iLength = aFrame.Length();
 	memcpy(frame->iData, aFrame.Ptr(), frame->iLength);
 	frame->iData[EIsiSenderDevice] = KPnDevSos;
-	frame->iData[EIsiSenderObject] = object;
 	SetLength(*frame);
 
+	Lock();
+	TIsiEndpointEntry* sender = NULL;
+	for (TInt i = 0; i < KIsiMaxEndpoints; ++i) {
+		if (iEndpoints[i].iEndpoint == aEndpoint) {
+			sender = &iEndpoints[i];
+			break;
+		}
+	}
+	if (!sender || !sender->iSession) {
+		Unlock();
+		FreeFrame(frame);
+		return KErrNotReady;
+	}
+	frame->iSenderSession = sender->iSession;
+	frame->iData[EIsiSenderObject] = sender->iObject;
 	NKern::FMWait(&iQueueLock);
 	if (iRequestTail != NULL)
 		iRequestTail->iNext = frame;
@@ -190,6 +203,7 @@ TInt DIsiRouter::Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame) {
 		iRequestHead = frame;
 	iRequestTail = frame;
 	NKern::FMSignal(&iQueueLock);
+	Unlock();
 	iRequestDfc.Enque();
 	return KErrNone;
 }
@@ -244,15 +258,6 @@ void DIsiRouter::NotIdentified(const TIsiFrame& aRequest) {
 	Reply(aRequest, KCommonMessage, notIdentified);
 }
 
-TIsiEndpointEntry* DIsiRouter::FindByObject(TInt aObject) {
-	for (TInt i = 0; i < KIsiMaxEndpoints; ++i) {
-		TBool free = iEndpoints[i].iEndpoint == NULL;
-		if (aObject < 0 ? free : (!free && iEndpoints[i].iObject == aObject))
-			return &iEndpoints[i];
-	}
-	return NULL;
-}
-
 TIsiEndpointEntry* DIsiRouter::FindServing(TUint8 aResource) {
 	for (TInt i = 0; i < KIsiMaxEndpoints; ++i) {
 		if (iEndpoints[i].iEndpoint != NULL && iEndpoints[i].iServed.Locate(aResource) != KErrNotFound)
@@ -284,12 +289,14 @@ void DIsiRouter::Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8&
 	memcpy(frame->iData + EIsiData, aData.Ptr(), length - KIsiHeaderSize);
 	SetLength(*frame);
 	Lock();
-	TIsiEndpointEntry* entry = FindByObject(aRequest.iData[EIsiSenderObject]);
-	if (entry != NULL)
-		Deliver(*entry, frame);
-	Unlock();
-	if (entry == NULL)
+	TIsiEndpointEntry& entry = iEndpoints[aRequest.iData[EIsiSenderObject]];
+	if (entry.iSession != aRequest.iSenderSession) {
+		Unlock();
 		FreeFrame(frame);
+		return;
+	}
+	Deliver(entry, frame);
+	Unlock();
 }
 
 void DIsiRouter::Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData) {
@@ -301,7 +308,7 @@ void DIsiRouter::Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData
 			continue;
 		TIsiEndpointEntry* entry = NULL;
 		for (TInt e = 0; e < KIsiMaxEndpoints && entry == NULL; ++e) {
-			if (iEndpoints[e].iEndpoint == subscription.iEndpoint)
+			if (iEndpoints[e].iEndpoint == subscription.iEndpoint && iEndpoints[e].iSession)
 				entry = &iEndpoints[e];
 		}
 		TIsiFrame* frame = entry != NULL ? NewFrame() : NULL;
@@ -321,7 +328,7 @@ void DIsiRouter::Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData
 	Unlock();
 }
 
-TInt IsiRouter::Attach(MIsiEndpoint* aEndpoint, TInt aObject, const TDesC8& aServedResources) {
+TInt IsiRouter::Attach(MIsiEndpoint* aEndpoint, TInt aObject, const TDesC8* aServedResources) {
 	return TheIsiRouter->Attach(aEndpoint, aObject, aServedResources);
 }
 
@@ -380,6 +387,14 @@ DECLARE_STANDARD_EXTENSION() {
 		r = LightsStart();
 	if (r == KErrNone)
 		r = AccessoryStart();
+	if (r == KErrNone)
+		r = AudioStart();
+	if (r == KErrNone)
+		r = SimStart();
+	if (r == KErrNone)
+		r = SelfTestStart();
+	if (r == KErrNone)
+		r = NetworkStart();
 	if (r == KErrNone)
 		r = IscInstallDevices();
 	return r;

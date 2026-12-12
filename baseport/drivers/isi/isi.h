@@ -6,6 +6,7 @@
 // ISI messages between the S60 user side and the modem as the ISC channels carry them (Nokia ISA frame):
 // [0] media, [1] receiver device, [2] sender device, [3] resource, [4..5] length of the rest after byte 5 (little-endian
 // inside Symbian), [6] receiver object, [7] sender object, [8] transaction id, [9] message id, [10..] data
+const TInt KIsiMaxEndpoints = 64;
 const TInt KIsiMaxFrame = 2048;
 const TInt KIsiHeaderSize = 10;
 
@@ -26,6 +27,7 @@ struct TIsiFrame {
 	TIsiFrame* iNext;
 	TInt iLength;
 	TUint8 iData[KIsiMaxFrame];
+	TUint iSenderSession;
 };
 
 // A channel the router delivers to: Deliver runs in the router's thread and takes the frame
@@ -43,7 +45,7 @@ public:
 // The ISI router of the modem model
 class IsiRouter {
 public:
-	static TInt Attach(MIsiEndpoint* aEndpoint, TInt aObject, const TDesC8& aServedResources);
+	static TInt Attach(MIsiEndpoint* aEndpoint, TInt aObject, const TDesC8* aServedResources);
 	static void Detach(MIsiEndpoint* aEndpoint);
 	static TInt Subscribe(MIsiEndpoint* aEndpoint, const TDesC8& aIndications);
 	static TInt Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame);
@@ -58,10 +60,15 @@ public:
 // The ISC channel devices and the servers of the modem model, started with the router
 TInt IscInstallDevices();
 TInt MtcStart();
+TBool MtcIsRfActive();
 TInt NameServiceStart();
 TInt PhoneInfoStart();
 TInt EnergyStart();
 TInt LightsStart();
 TInt AccessoryStart();
+TInt AudioStart();
+TInt SimStart();
+TInt SelfTestStart();
+TInt NetworkStart();
 
 #endif

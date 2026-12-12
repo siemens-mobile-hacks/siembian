@@ -10,7 +10,9 @@ const TInt KImeiPlainStringSize = 16;
 
 enum TInfoMessage {
 	EInfoSerialNumberReadReq = 0x00,
-	EInfoSerialNumberReadResp = 0x01
+	EInfoSerialNumberReadResp = 0x01,
+	EInfoPpReadReq = 0x02,
+	EInfoPpReadResp = 0x03
 };
 
 enum TInfoStatus {
@@ -19,27 +21,55 @@ enum TInfoStatus {
 	EInfoNotSupported = 0x03
 };
 
+const TUint8 KInfoSbPp = 0x47;
+const TInt KInfoPpSize = 8;
+const TUint8 KInfoPpAls = 0x01;
 const TUint8 KInfoSnImeiPlain = 0x41;
 
 class DPhoneInfoServer : public DBase, public MIsiServer {
 public:
 	virtual void HandleRequest(const TIsiFrame& aRequest);
 private:
+	void ReadProductProfile(const TIsiFrame& aRequest);
 	void ReadSerialNumber(const TIsiFrame& aRequest);
 };
 
 void DPhoneInfoServer::HandleRequest(const TIsiFrame& aRequest) {
-	if (aRequest.iData[EIsiMessage] == EInfoSerialNumberReadReq)
-		ReadSerialNumber(aRequest);
-	else
-		IsiRouter::NotIdentified(aRequest);
+	switch (aRequest.iData[EIsiMessage]) {
+		case EInfoSerialNumberReadReq:
+			ReadSerialNumber(aRequest);
+			return;
+		case EInfoPpReadReq:
+			ReadProductProfile(aRequest);
+			return;
+	}
+	IsiRouter::NotIdentified(aRequest);
+}
+
+void DPhoneInfoServer::ReadProductProfile(const TIsiFrame& aRequest) {
+	TBuf8<2 + KInfoPpSize> reply;
+	const TUint8* data = aRequest.iData + EIsiData;
+	if (aRequest.iLength != KIsiHeaderSize + reply.MaxLength() || data[0] != 0 || data[1] != 1 ||
+		data[2] != KInfoSbPp || data[3] != KInfoPpSize || data[5] != 1 || data[6] != KInfoPpAls) {
+		reply.Append(EInfoNotSupported);
+		reply.Append(0);
+	} else {
+		reply.FillZ(reply.MaxLength());
+		reply[0] = EInfoOk;
+		reply[1] = 1;
+		reply[2] = KInfoSbPp;
+		reply[3] = KInfoPpSize;
+		reply[5] = 1;
+		reply[6] = KInfoPpAls;
+	}
+	IsiRouter::Reply(aRequest, EInfoPpReadResp, reply);
 }
 
 void DPhoneInfoServer::ReadSerialNumber(const TIsiFrame& aRequest) {
 	TBuf8<2 + KImeiPlainSubBlockSize> reply;
 	reply.SetLength(2);
 	reply.FillZ();
-	if (aRequest.iData[EIsiData] != KInfoSnImeiPlain) {
+	if (aRequest.iLength == KIsiHeaderSize || aRequest.iData[EIsiData] != KInfoSnImeiPlain) {
 		reply[0] = EInfoNotSupported;
 		IsiRouter::Reply(aRequest, EInfoSerialNumberReadResp, reply);
 		return;

@@ -106,13 +106,6 @@ DIscChannel::DIscChannel() {
 
 DIscChannel::~DIscChannel() {
 	Detach();
-	while (iQueueHead != NULL) {
-		TIsiFrame* frame = iQueueHead;
-		iQueueHead = frame->iNext;
-		IsiRouter::Free(frame);
-	}
-	CancelReceive();
-	Complete(iConnectionStatus, KErrCancel);
 	iClient->Close(NULL);
 }
 
@@ -120,7 +113,11 @@ TInt DIscChannel::DoCreate(TInt aUnit, const TDesC8* /*aInfo*/, const TVersion& 
 	if (aUnit < 0 || aUnit >= KIscChannels)
 		return KErrArgument;
 	iChannel = static_cast<DIscDevice*>(iDevice)->iFirstChannel + aUnit;
-	return KErrNone;
+	if (iChannel == 0)
+		return KErrNone;
+	TInt r = IsiRouter::Attach(this, iChannel, NULL);
+	iAttached = r == KErrNone;
+	return r;
 }
 
 TInt DIscChannel::Request(TInt aReqNo, TAny* a1, TAny* /*a2*/) {
@@ -176,10 +173,9 @@ TInt DIscChannel::Open(TAny* aArgs) {
 	TBuf8<KIscMaxServedResources> served;
 	if (args[2] != NULL)
 		Kern::KUDesGet(served, *static_cast<const TDesC8*>(args[2]));
-	TInt r = KErrNone;
-	if (!iAttached)
-		r = IsiRouter::Attach(this, iChannel, served);
-	iAttached = iAttached || r == KErrNone;
+	TInt r = IsiRouter::Attach(this, iChannel, &served);
+	if (r == KErrNone)
+		iAttached = ETrue;
 	Kern::RequestComplete(status, r);
 	return KErrNone;
 }
@@ -322,6 +318,19 @@ void DIscChannel::Detach() {
 	if (iAttached)
 		IsiRouter::Detach(this);
 	iAttached = EFalse;
+
+	NKern::FMWait(&iLock);
+	TIsiFrame* frame = iQueueHead;
+	iQueueHead = NULL;
+	iQueueTail = NULL;
+	NKern::FMSignal(&iLock);
+	while (frame != NULL) {
+		TIsiFrame* next = frame->iNext;
+		IsiRouter::Free(frame);
+		frame = next;
+	}
+	CancelReceive();
+	Complete(iConnectionStatus, KErrCancel);
 }
 
 static TInt InstallDevice(TInt aFirstChannel, const TDesC& aName) {

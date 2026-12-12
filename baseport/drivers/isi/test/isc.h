@@ -1,0 +1,52 @@
+#ifndef __ISI_TEST_ISC_H__
+#define __ISI_TEST_ISC_H__
+
+#include <e32std.h>
+
+class RIscTest : public RBusLogicalChannel {
+public:
+	using RBusLogicalChannel::DoControl;
+
+	TInt Create(TInt aChannel) {
+		_LIT(KDriver, "IscDriver");
+		_LIT(KExtension, "IscDriverExtension");
+		if (aChannel < 32)
+			return DoCreate(KDriver, TVersion(0, 0, 0), aChannel, NULL, NULL);
+		return DoCreate(KExtension, TVersion(0, 0, 0), aChannel - 32, NULL, NULL);
+	}
+
+	TInt Open(TInt aChannel) {
+		TInt r = Create(aChannel);
+		return r == KErrNone ? Attach(aChannel) : r;
+	}
+
+	TInt Attach(TInt aChannel) {
+		TRequestStatus status = KRequestPending;
+		TAny* args[] = {&status, reinterpret_cast<TAny*>(aChannel), NULL};
+		TInt r = DoControl(1, args);
+		if (r != KErrNone)
+			return r;
+		User::WaitForRequest(status);
+		return status.Int();
+	}
+
+	TInt Exchange(const TDesC8& aRequest, const TDesC8& aExpected) {
+		const TDesC8* frame = &aRequest;
+		TInt r = DoControl(17, &frame);
+		if (r != KErrNone)
+			return r;
+		TBuf8<64> reply;
+		TPckgBuf<TUint16> needed;
+		TRequestStatus status = KRequestPending;
+		TAny* args[] = {&status, &reply, &needed};
+		r = DoControl(4, args);
+		if (r != KErrNone)
+			return r;
+		User::WaitForRequest(status);
+		if (status != KErrNone)
+			return status.Int();
+		return reply == aExpected ? KErrNone : KErrCorrupt;
+	}
+};
+
+#endif

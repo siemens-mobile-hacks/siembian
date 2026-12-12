@@ -26,14 +26,13 @@ const TUint8 KMtcReady = 0x04;
 
 class DMtcServer : public DBase, public MIsiServer {
 public:
-	DMtcServer();
 	virtual void HandleRequest(const TIsiFrame& aRequest);
-private:
-	TUint8 iState;
 };
 
-DMtcServer::DMtcServer()
-	: iState(EMtcNormal) {
+static TMtcState TheMtcState = EMtcNormal;
+
+TBool MtcIsRfActive() {
+	return TheMtcState == EMtcNormal;
 }
 
 void DMtcServer::HandleRequest(const TIsiFrame& aRequest) {
@@ -42,21 +41,25 @@ void DMtcServer::HandleRequest(const TIsiFrame& aRequest) {
 	data.FillZ();
 	switch (aRequest.iData[EIsiMessage]) {
 		case EMtcStateReq: {
+			if (aRequest.iLength != KIsiHeaderSize + 2) {
+				IsiRouter::NotIdentified(aRequest);
+				return;
+			}
 			TUint8 target = aRequest.iData[EIsiData];
 			TBool known = target == EMtcNormal || target == EMtcRfInactive;
 			data[0] = known ? EMtcOk : EMtcNotSupported;
 			IsiRouter::Reply(aRequest, EMtcStateResp, data);
 			if (!known)
 				return;
-			iState = target;
-			data[0] = iState;
+			TheMtcState = static_cast<TMtcState>(target);
+			data[0] = TheMtcState;
 			data[1] = KMtcReady;
 			IsiRouter::Indicate(KResourceMtc, EMtcStateInfoInd, data);
 			return;
 		}
 		case EMtcStateQueryReq:
-			data[0] = iState;
-			data[1] = iState;
+			data[0] = TheMtcState;
+			data[1] = TheMtcState;
 			IsiRouter::Reply(aRequest, EMtcStateQueryResp, data);
 			return;
 		default:

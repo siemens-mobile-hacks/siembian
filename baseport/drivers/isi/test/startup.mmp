@@ -1,0 +1,8 @@
+target isistartuptest.exe
+targettype exe
+sourcepath .
+source startup.cpp
+library euser.lib
+capability MultimediaDD
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
