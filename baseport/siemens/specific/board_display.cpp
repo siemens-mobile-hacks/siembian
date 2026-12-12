@@ -9,7 +9,6 @@ const TUint32 KGpioInput = GPIO_PS_MANUAL | GPIO_DIR_IN;
 const TUint32 KGpioDifAlt = GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT;
 const TInt KPanelProbeSettleMs = 19;
 const TInt KHwidS68 = 0x24;
-const TInt KHwidEl71 = 0x28;
 
 enum TPanelType {
 	EPanelL2F50333T,

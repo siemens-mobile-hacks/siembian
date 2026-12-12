@@ -23,10 +23,19 @@ const TInt KPmWadogPeriodUs = 2200000;
 const TInt KPmWadogMinIntervalUs = 450000;
 const TInt KPmWadogTerminalPeriodUs = 112500;
 
-SiemensBoard::SiemensBoard(const TSiemensModel* aModels, TInt aModelCount)
+static const TSiemensModel KModels[] = {
+	{KHwidEl71, "EL71", EVboostLightControl, EFalse, EFalse},
+	{KHwidE71, "E71", EVboostSupplyEnable, ETrue, ETrue},
+};
+
+GLDEF_D SiemensBoard TheVariant;
+
+EXPORT_C Asic* VariantInitialise() {
+	return &TheVariant;
+}
+
+SiemensBoard::SiemensBoard()
 	: iModel(NULL),
-	iModels(aModels),
-	iModelCount(aModelCount),
 	iWatchdogPeriodUs(KPmWadogPeriodUs),
 	iWatchdogElapsedUs(KPmWadogPeriodUs) {
 }
@@ -52,12 +61,13 @@ void SiemensBoard::ReadHardwareId() {
 void SiemensBoard::Init1() {
 	Pmb8876Assp::Init1();
 	ReadHardwareId();
-	for (TInt i = 0; i < iModelCount; ++i) {
-		if (iModels[i].iHwid == iHwid)
-			iModel = &iModels[i];
+	for (TUint i = 0; i < sizeof(KModels) / sizeof(KModels[0]); ++i) {
+		if (KModels[i].iHwid == iHwid) {
+			iModel = &KModels[i];
+			return;
+		}
 	}
-	if (iModel == NULL)
-		Kern::Fault("SiemensHwid", iHwid);
+	Kern::Fault("SiemensHwid", iHwid);
 }
 
 void SiemensBoard::Init3() {
@@ -65,6 +75,25 @@ void SiemensBoard::Init3() {
 	SiemensEeprom::Init();
 	SiemensBatteryInit(iHwid);
 	Kern::Printf("Siemens %s, HWID %02X, bluetooth %d, band %d", iModel->iName, iHwid, iBluetooth, iBand);
+}
+
+TInt SiemensBoard::VariantHal(TInt aFunction, TAny* a1, TAny*) {
+	switch (aFunction) {
+		case EVariantHalVariantInfo: {
+			TVariantInfoV01Buf infoBuf;
+			TVariantInfoV01& info = infoBuf();
+			info.iRomVersion = Epoc::RomHeader().iVersion;
+			info.iProcessorClockInKHz = Pmb8876Assp::CpuClockInKHz();
+			Kern::InfoCopy(*static_cast<TDes8*>(a1), infoBuf);
+			return KErrNone;
+		}
+		default:
+			return KErrNotSupported;
+	}
+}
+
+TPtr8 SiemensBoard::MachineConfiguration() {
+	return TPtr8((TUint8*)&Kern::MachineConfig(), sizeof(TMachineConfig), sizeof(TMachineConfig));
 }
 
 void SiemensBoard::RequestRestart() {

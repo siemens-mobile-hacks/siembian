@@ -31,7 +31,7 @@ file=					build/epoc32/release/armv5/urel/efsrv.dll				\sys\bin\efsrv.dll
 file=					build/epoc32/release/armv5/urel/efat32.fsy				\sys\bin\elocal.fsy
 file=					build/epoc32/release/armv5/urel/sieffs.fsy				\sys\bin\sieffs.fsy
 file=					build/epoc32/release/armv5/urel/e32strt.exe				\sys\bin\estart.exe		heapmax=0x10000
-data=					baseport/siemens-sg2/rom/estart.txt				\sys\data\estart.txt
+data=					baseport/siemens/rom/estart.txt				\sys\data\estart.txt
 file=					build/epoc32/release/armv5/urel/domainsrv.exe			\sys\bin\domainsrv.exe	heapmax=0x20000
 file=					build/epoc32/release/armv5/urel/domaincli.dll			\sys\bin\domaincli.dll
 file=					build/epoc32/release/armv5/urel/domainpolicy.dll		\sys\bin\domainpolicy.dll

@@ -18,8 +18,8 @@ defaultstackreserve=0x200000
 romchecksum=0x12345678
 
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_isi.dll			\sys\bin\isi.dll
-data=					baseport/siemens-sg2/rom/hybrid/isc_config.ini			\resource\ISC\isc_config.ini
+data=					baseport/siemens/rom/hybrid/isc_config.ini			\resource\ISC\isc_config.ini
 device[0x09880001]=		build/epoc32/release/armv5/urel/ehwaomap.pdd			\sys\bin\ehwaomap.pdd
 device[0x09880001]=		build/epoc32/release/armv5/urel/ehwa.ldd			\sys\bin\ehwa.ldd
 device[0x09880001]=		build/epoc32/release/armv5/urel/d_display.ldd			\sys\bin\d_display.ldd
-data=					baseport/siemens-sg2/rom/hybrid/EComSrvr.ini			\private\10009D8F\EComSrvr.ini
+data=					baseport/siemens/rom/hybrid/EComSrvr.ini			\private\10009D8F\EComSrvr.ini

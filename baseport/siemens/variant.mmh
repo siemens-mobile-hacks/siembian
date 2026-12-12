@@ -6,7 +6,7 @@ SYMBIAN_BASE_SYSTEMINCLUDE(memmodel/epoc/moving/arm)
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 
 #define VariantTarget(name,ext) _sg2_##name.ext
-#define VariantMediaDefIncludePath SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(siemens-sg2)
+#define VariantMediaDefIncludePath SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(siemens)
 
 #if defined(__USING_ASSP_INTERRUPT_API__) || defined(__USING_ASSP_REGISTER_API__)
 library				VariantTarget(kapmb8876,lib)

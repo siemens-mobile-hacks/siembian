@@ -11,11 +11,8 @@ linkas				ecust.dll
 SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			specific
-source				variant.cpp
-sourcepath			../siemens/specific
-source				siemens_identity.cpp
-
-staticlibrary		siemens.lib
+source				siemens_board.cpp siemens_identity.cpp siemens_eeprom.cpp
+source				siemens_battery.cpp siemens_battery_tables.cpp
 
 deffile				./~/ecust.def
 nostrictdef

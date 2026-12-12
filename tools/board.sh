@@ -8,7 +8,7 @@ case "$BOARD" in
 	siemens-el71_32m) VARIANT=sg2; MEMORY=32m; FLASH_SIZE=0x8000000; ROM_SIZE=0x3EC0000 ;;
 	*) echo "unknown BOARD: $BOARD" >&2; exit 1 ;;
 esac
-VARIANT_DIR="baseport/siemens-$VARIANT"
+VARIANT_DIR=baseport/siemens
 IMAGE_NAME="$VARIANT-$MEMORY"
 BOARD_CONFIG="$VARIANT_DIR/bootstrap/board/$IMAGE_NAME.h"
 IMAGE="build/simba-$IMAGE_NAME.bin"

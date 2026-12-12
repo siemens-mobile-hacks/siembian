@@ -1,13 +1,14 @@
 #include "../pmb8876/pmb8876.inf"
 #include "../drivers/drivers.inf"
-#include "../siemens/siemens.inf"
-#include "../siemens/pasic/pasic.inf"
+#include "pasic/pasic.inf"
 
 PRJ_PLATFORMS
 ARMV5
 
 PRJ_EXPORTS
-inc/variantmediadef.h		SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(siemens-sg2/variantmediadef.h)
+inc/siemens_board.h		SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(siemens/)
+inc/siemens_eeprom.h	SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(siemens/)
+inc/variantmediadef.h	SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(siemens/)
 
 PRJ_EXTENSIONS
 start		extension		base/config
@@ -17,13 +18,20 @@ option		SOURCE			$(EXTENSION_ROOT)/hal
 end
 
 PRJ_MMPFILES
+gnumakefile dsp/firmware.mke
 ecust
+power
+dsp
 lcd
 ekeyb
 hal/hal
 ekdata
 ehwaomap
 ehwa
+mci
+mednor
 medrofs
+sieffs/sieffs
+s60display
 isi
 aamdaifdriver

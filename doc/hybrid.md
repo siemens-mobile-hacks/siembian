@@ -133,10 +133,10 @@ The monitor sampled the kernel free-page counter about every 100 ms. Shorter dip
 Use the EL71 16/64 build and the same base fullflash as above. Make a separate guest test image under `build/`.
 
 ```sh
-rom=baseport/siemens-sg2/rom
+rom=baseport/siemens/rom
 out=build/sim-test
 mkdir -p "$out"
-python3 tools/mmpbuild.py build -I baseport/siemens-sg2 baseport/drivers/isi/test/sim.mmp
+python3 tools/mmpbuild.py build -I baseport/siemens baseport/drivers/isi/test/sim.mmp
 sed -e "s|^romname=.*|romname=$out/test.img|" -e 's|/eshell.exe|/isisimtest.exe|' "$rom/textshell.oby" > "$out/test.oby"
 cat "$rom/system.oby" >> "$out/test.oby"
 grep '_sg2_isi.dll' "$rom/hybrid.oby" >> "$out/test.oby"
@@ -156,7 +156,7 @@ Expect `ISI SIM PIN regression result 0` for malformed input without a lost atte
 For the guest regression, build a separate TextShell image after the kernel and user builds.
 
 ```sh
-python3 tools/mmpbuild.py build -I baseport/siemens-sg2 baseport/drivers/s60mdaif/test/startup.mmp
+python3 tools/mmpbuild.py build -I baseport/siemens baseport/drivers/s60mdaif/test/startup.mmp
 ```
 
 Build `baseport/siemens/dsp/test/script.mmp` and substitute `audioscript.exe` for `eshell.exe` in a temporary TextShell image.
@@ -207,10 +207,10 @@ Decline the tutorial with F2. F5 opens Menu, the arrow keys move the selection a
 
 ```sh
 export BOARD=siemens-el71_32m
-python3 tools/mmpbuild.py build -I baseport/siemens-sg2 baseport/drivers/s60display/test/layout.mmp
-python3 tools/mmpbuild.py build -I baseport/siemens-sg2 baseport/drivers/s60hwa/test/catalog.mmp
-python3 tools/mmpbuild.py build -I baseport/siemens-sg2 baseport/drivers/isi/test/audio.mmp
-python3 tools/mmpbuild.py build -I baseport/siemens-sg2 baseport/drivers/isi/test/startup.mmp
+python3 tools/mmpbuild.py build -I baseport/siemens baseport/drivers/s60display/test/layout.mmp
+python3 tools/mmpbuild.py build -I baseport/siemens baseport/drivers/s60hwa/test/catalog.mmp
+python3 tools/mmpbuild.py build -I baseport/siemens baseport/drivers/isi/test/audio.mmp
+python3 tools/mmpbuild.py build -I baseport/siemens baseport/drivers/isi/test/startup.mmp
 ```
 
 Build a separate TextShell ROM for each test, using its executable as the source for `\sys\bin\eshell.exe` and keeping the system files from `system.oby`.

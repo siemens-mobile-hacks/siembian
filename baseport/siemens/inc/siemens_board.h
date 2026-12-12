@@ -9,6 +9,9 @@ enum TVboostTopology {
 	EVboostSupplyEnable = 2
 };
 
+const TInt KHwidEl71 = 0x28;
+const TInt KHwidE71 = 0x2D;
+
 void SiemensBatteryInit(TInt aHwid);
 
 // What the phone firmware decides by HWID
@@ -22,7 +25,9 @@ struct TSiemensModel {
 
 class SiemensBoard : public Pmb8876Assp {
 public:
-	SiemensBoard(const TSiemensModel* aModels, TInt aModelCount);
+	SiemensBoard();
+	virtual TInt VariantHal(TInt aFunction, TAny* a1, TAny* a2);
+	virtual TPtr8 MachineConfiguration();
 	virtual void Init1();
 	virtual void Init3();
 	virtual void RequestRestart();
@@ -40,8 +45,6 @@ private:
 	void ReadHardwareId();
 	void ToggleWatchdog();
 private:
-	const TSiemensModel* iModels;
-	TInt iModelCount;
 	TInt iWatchdogPeriodUs;
 	TInt iWatchdogElapsedUs;
 	TBool iRestartRequested;
