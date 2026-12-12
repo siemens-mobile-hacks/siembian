@@ -31,7 +31,8 @@ sed "s/^romsize=.*/romsize=$OURS_SIZE/" "$VARIANT_DIR/rom/hybrid.oby" | cat - "$
 	"$OUT/donor.oby" > "$OUT/ours.oby"
 build/hosttools/rombuild -logfile="$OUT/rombuild.log" "$OUT/ours.oby"
 python3 tools/romlink.py "$DONOR/core.rom" "$OUT/ours.img" "$OUT/hybrid.img" --keep-both drtaeabi.dll \
-	--keep-both scppnwdl.dll --drop usbuinotif.dll --share drtaeabi.dll "$COMPSUPP/drtaeabiu.def" \
+	--keep-both scppnwdl.dll --drop usbuinotif.dll --drop drmbb5keystorage.dll \
+	--share drtaeabi.dll "$COMPSUPP/drtaeabiu.def" \
 	"$COMPSUPP/drtaeabi_gcceu.def"
 python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/hybrid.img" "build/simba-hybrid-$IMAGE_NAME.bin" \
 	--flash-size "$FLASH_SIZE" --rom-size "$ROM_SIZE"
