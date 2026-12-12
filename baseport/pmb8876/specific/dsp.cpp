@@ -15,12 +15,12 @@ static DMutex* TheDspLock;
 static TBool TheDspReady;
 static TPmb8876DspVersion TheDspVersion;
 
-static TInt Submit() {
-	DSP_COM_SET = 1;
-	SCU_DSP_INT = 1;
+static TInt Submit(TUint aFlag = 1) {
+	DSP_COM_SET = aFlag;
+	SCU_DSP_INT = aFlag;
 	SCU_DSP_INT = 0;
 	for (TUint i = 0; i < KWaitUs; ++i) {
-		if (!(DSP_COM_STATUS & 1))
+		if (!(DSP_COM_STATUS & aFlag))
 			return KErrNone;
 		Kern::NanoWait(1000);
 	}
@@ -65,6 +65,34 @@ static TInt Transfer(const TPtrC8& aRom, TBool aSubmit) {
 			return KErrNone;
 	}
 	return KErrCorrupt;
+}
+
+TInt DspCommand(TInt aPipe, TUint16 aCommand, const TUint16* aParams, TInt aWords) {
+	const TInt KPipeWords = 0x1c;
+	const TUint16 KConfJTab = 43;
+	if (aPipe < 0 || aPipe > 2 || aWords < 0 || aWords >= KPipeWords)
+		return KErrArgument;
+	if (!TheDspLock)
+		return KErrNotReady;
+	NKern::ThreadEnterCS();
+	Kern::MutexWait(*TheDspLock);
+	TInt r = KErrNotReady;
+	if (TheDspReady) {
+		volatile TUint16* pipe = TheDspShared + KPipe + aPipe * KPipeWords;
+		pipe[0] = aCommand;
+		for (TInt i = 0; i < aWords; ++i)
+			pipe[i + 1] = aParams[i];
+		r = Submit(1 << aPipe);
+		if (r == KErrTimedOut)
+			TheDspReady = EFalse;
+		if (r == KErrNone && aCommand != KConfJTab && pipe[0] != TUint16(-aCommand))
+			r = KErrGeneral;
+	}
+	Kern::MutexSignal(*TheDspLock);
+	NKern::ThreadLeaveCS();
+	if (r != KErrNone)
+		Kern::Printf("DSP pipe %d command %d failed %d", aPipe, aCommand, r);
+	return r;
 }
 
 static TInt ReadWords(TUint16 aAddress, TUint16* aResult, TInt aWords) {

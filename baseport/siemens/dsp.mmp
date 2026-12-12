@@ -7,14 +7,17 @@ linkas			dsp.dll
 
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
+SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			dsp
 source				el71.cpp
+source				audio.cpp audio_script.cpp
 sourcepath			../pmb8876/specific
 source				dsp.cpp
 
 library				VariantTarget(kapmb8876,lib)
 library				VariantTarget(ecust,lib)
+library				VariantTarget(pmic,lib)
 deffile				./~/dsp.def
 nostrictdef
 epocallowdlldata

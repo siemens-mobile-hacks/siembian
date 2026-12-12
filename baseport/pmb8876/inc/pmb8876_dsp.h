@@ -12,9 +12,15 @@ class Pmb8876Dsp {
 public:
 	IMPORT_C static TInt GetVersion(TPmb8876DspVersion& aVersion);
 	IMPORT_C static TInt CheckRuntime();
+	IMPORT_C static TInt OpenPlayback();
+	IMPORT_C static TInt WritePlayback(const TUint16* aSamples, TInt aWords);
+	IMPORT_C static TBool PlaybackReady();
+	IMPORT_C static TInt ClosePlayback();
 	IMPORT_C static TInt ReadData(TUint16 aAddress, TUint16* aResult, TInt aWords);
 };
 
+const TInt KDspPcmWords = 640;
+TInt DspCommand(TInt aPipe, TUint16 aCommand, const TUint16* aParams, TInt aWords);
 TBool DspBoardSupported();
 TPtrC8 DspBoardFirmware(TUint16 aMask);
 

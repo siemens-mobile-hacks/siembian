@@ -705,3 +705,39 @@ DECLARE_STANDARD_EXTENSION() {
 	TPasicLock lock;
 	return SetUp();
 }
+
+EXPORT_C TInt Pasic::SetAudioMux(TInt aPath, TUint8 aValue) {
+	static const TUint8 KSwitchMux[] = {
+		D1094XX_SWITCH_MUX_1, D1094XX_SWITCH_MUX_2, D1094XX_SWITCH_MUX_3,
+		D1094XX_SWITCH_MUX_4, D1094XX_SWITCH_MUX_5
+	};
+	if (aPath < 1 || aPath > 5)
+		return KErrArgument;
+	TPasicLock lock;
+	TUint8 reg = KSwitchMux[aPath - 1];
+	if (aPath == 2)
+		aValue |= PasicShadow[reg] & D1094XX_SWITCH_MUX_2_VLPREG_EN;
+	if (aPath == 5 && PasicFamily < EPasicFamilyMozart5)
+		aValue &= 0x3f;
+	PasicShadow[reg] = aValue;
+	return WriteShadow(reg);
+}
+
+EXPORT_C TInt Pasic::ControlPushPullAmplifier(TInt aPath, TInt aEnable, TInt aSource) {
+	if (aPath < 10 || aPath > 15 || aSource < 0 || aSource > 8)
+		return KErrArgument;
+	if (aPath >= 14)
+		return SetRegister(aPath == 14 ? D1094XX_PP_ROUTE_1 : D1094XX_PP_ROUTE_2, aSource);
+	if (aEnable == 1 && (aSource & 1))
+		return KErrArgument;
+
+	TPasicLock lock;
+	TUint8 reg = aPath < 12 ? D1094XX_PP_AMPLIFIER_1 : D1094XX_PP_AMPLIFIER_2;
+	TInt shift = (aPath & 1) * 4;
+	if (aEnable == 1) {
+		SetShadowField(reg, 0xf << shift, (8 | (aSource >> 1)) << shift);
+	} else {
+		PasicShadow[reg] &= ~(8 << shift);
+	}
+	return WriteShadow(reg);
+}

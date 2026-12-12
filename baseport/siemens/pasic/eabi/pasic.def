@@ -15,3 +15,5 @@ EXPORTS
 	_ZN5Pasic18SetWatchdogTimeoutEi @ 14 NONAME
 	_ZN5Pasic17ReadTurnoffReasonER19TPasicTurnoffReason @ 15 NONAME
 	_ZN5Pasic8PowerOffEv @ 16 NONAME
+	_ZN5Pasic11SetAudioMuxEih @ 17 NONAME
+	_ZN5Pasic24ControlPushPullAmplifierEiii @ 18 NONAME
