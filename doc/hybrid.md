@@ -47,6 +47,22 @@ Expect `ROFS PASS` on the serial port. The test verifies `Z:` is composite, the 
 The pending receive belongs to ISC. Unsupported asynchronous LDD requests complete with `KErrNotSupported`. Controls 0, 1 and 3 remain unsupported.
 During playback `EapDsp.dll` looks up entry 2 at `0xf83be52a`. Control 2 maps an empty 80-byte directory at selector `0x08000000` with writable flag 0 on a separate read-only page. The client copies the directory even if the mapping fails (`0xf83b280c`). The selectors never grant access to arbitrary physical memory.
 
+### Siemens DSP User ROM
+
+The Siemens variant selects `pmb8876-0800.bin` or `pmb8876-0801.bin` by DSP mask ID at boot.
+The E71 and EL71 fullflashes contain identical copies of both images.
+The EL71 loudspeaker route requires mask 0801 and the EL71 hardware ID.
+
+To check model independence, build the ISI startup test below once for 16 MiB and use the same test ROM on both boards.
+After the EL71 run, set `E71_FULLFLASH` to an E71 dump and run the following commands.
+
+```sh
+python3 tools/mkflash.py "$E71_FULLFLASH" "$out/test.img" "$out/e71.bin" --flash-size 0x4000000 --rom-size 0x2F80000
+BOARD=siemens-e71 tools/run.sh "$out/e71.bin" "$out/e71.log"
+```
+
+Expect HWID 28 on EL71 and 2d on E71, followed by `DSP mask 0801, User ROM 14742 bytes, READ_DSP 0` and `ISI startup regression result 0` on both.
+
 ### EL71 Audio Script
 
 `baseport/siemens/dsp/el71-audio.bin` contains 0x3836 little-endian words from EL71 v45 at 0xa080ec66 (version 0x25, SHA-256 `c31519851e11a1c3b6293b9317bc818127be82766147fe57eb0e0f767eba538e`).

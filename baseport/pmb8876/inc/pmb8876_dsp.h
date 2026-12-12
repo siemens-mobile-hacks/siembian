@@ -21,7 +21,6 @@ public:
 
 const TInt KDspPcmWords = 640;
 TInt DspCommand(TInt aPipe, TUint16 aCommand, const TUint16* aParams, TInt aWords);
-TBool DspBoardSupported();
-TPtrC8 DspBoardFirmware(TUint16 aMask);
+TPtrC8 DspUserRom(TUint16 aMask);
 
 #endif

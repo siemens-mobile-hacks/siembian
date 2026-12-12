@@ -1,9 +1,9 @@
 include_dir := $(subst \,/,$(EPOCROOT))epoc32/include
-headers := $(include_dir)/el71-dsp-0800.inc $(include_dir)/el71-dsp-0801.inc $(include_dir)/el71-audio.inc
+headers := $(include_dir)/siemens-dsp-0800.inc $(include_dir)/siemens-dsp-0801.inc $(include_dir)/el71-audio.inc
 
 MAKMAKE: $(headers)
 
-$(include_dir)/el71-dsp-%.inc: el71-%.bin
+$(include_dir)/siemens-dsp-%.inc: pmb8876-%.bin
 	xxd -i < $< > $@.tmp
 	mv $@.tmp $@
 

@@ -1,6 +1,7 @@
 #include <kernel/kernel.h>
 #include <pmb8876.h>
 #include <pmb8876_dsp.h>
+#include <siemens_board.h>
 #include <pasic.h>
 #include <D1094XX.h>
 #include "audio_script.h"
@@ -179,7 +180,7 @@ EXPORT_C TInt Pmb8876Dsp::OpenPlayback() {
 	TInt r = GetVersion(version);
 	if (r != KErrNone)
 		return r;
-	if (version.iMaskRom != 0x0801)
+	if (version.iMaskRom != 0x0801 || static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid != KHwidEl71)
 		return KErrNotSupported;
 	if (ThePlaybackOpen)
 		return KErrInUse;

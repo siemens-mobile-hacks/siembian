@@ -145,8 +145,6 @@ EXPORT_C TInt Pmb8876Dsp::CheckRuntime() {
 }
 
 DECLARE_STANDARD_EXTENSION() {
-	if (!DspBoardSupported())
-		return KErrNone;
 	TInt irq = NKern::DisableAllInterrupts();
 	CGU_OSC |= CGU_OSC_PHASE1_POWER_UP | CGU_OSC_PHASE1_BYPASS_N;
 	Kern::NanoWait(1000);
@@ -165,7 +163,7 @@ DECLARE_STANDARD_EXTENSION() {
 	if (!mask || (DSP_COM_STATUS & 1))
 		return KErrTimedOut;
 	TUint16 subsystem = TheDspShared[1];
-	TPtrC8 rom = DspBoardFirmware(mask);
+	TPtrC8 rom = DspUserRom(mask);
 	if (!rom.Length())
 		return KErrNotSupported;
 	TInt r = Transfer(rom, EFalse);

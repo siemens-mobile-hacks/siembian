@@ -28,7 +28,8 @@ tools/build-gcc-runtime.sh
 ```
 
 Supply your own EL71 fullflash for the bootcore and EEPROM.
-The repository includes two EL71 DSP firmware blocks and the audio routing script.
+The Siemens port selects the PMB8876 DSP User ROM by mask version (0800 or 0801) on every supported phone.
+The audio routing script is specific to the EL71.
 For TextShell, run the following commands with the emulator built and `PMB887X_EMU` pointing to its launcher.
 
 ```sh

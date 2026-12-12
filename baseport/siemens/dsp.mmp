@@ -10,7 +10,7 @@ SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			dsp
-source				el71.cpp
+source				user_rom.cpp
 source				audio.cpp audio_script.cpp
 sourcepath			../pmb8876/specific
 source				dsp.cpp
