@@ -1,0 +1,8 @@
+target isisimtest.exe
+targettype exe
+sourcepath .
+source sim.cpp
+library euser.lib
+capability MultimediaDD ReadDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
