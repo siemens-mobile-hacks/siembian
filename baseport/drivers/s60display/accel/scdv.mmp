@@ -1,0 +1,10 @@
+target scdv.dll
+targettype dll
+sourcepath .
+source accel.cpp
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+library euser.lib
+deffile ./scdv.def
+uid 0x1000008d
+capability all

@@ -34,7 +34,9 @@ if [ "$#" -eq 1 ] && { [ "$1" = --rm170 ] || [ "$1" = --rm170-test ]; }; then
 		python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/rofs/test/rofs.mmp
 		printf '%s\n' 'file= build/epoc32/release/armv5/urel/rofstest.exe \sys\bin\sysstart.exe' >> "$OUT/files.oby"
 	fi
-	set -- --rofs "$DONOR/rofs.img"
+	accel=baseport/drivers/s60display/accel
+	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$accel/scdv.mmp"
+	set -- --rofs "$DONOR/rofs.img" --keep-both scdv.dll --share scdv.dll "$accel/donor.def" "$accel/scdvu.def"
 elif [ "$#" -eq 0 ]; then
 	NAME=hybrid
 	DONOR="$PWD/build/donor"

@@ -1,0 +1,4 @@
+EXPORTS
+	_ZN15RHardwareBitmap20SetAsScreenReferenceEi @ 1 NONAME
+	_ZN28CHardwareGraphicsAccelerator4NewLE15RHardwareBitmap @ 2 NONAME
+	_ZN28CHardwareGraphicsAccelerator19GenericCapabilitiesEv @ 3 NONAME
