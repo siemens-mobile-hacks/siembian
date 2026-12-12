@@ -1,0 +1,83 @@
+#include <e32debug.h>
+#include "../audio_script.h"
+
+static TInt CheckSpeaker(TAudioScript& aScript) {
+	aScript.iSelectors[TAudioScript::EFormat] = 10;
+	aScript.iSelectors[TAudioScript::EMMiOpt] = 2;
+	aScript.iSelectors[TAudioScript::EVolume] = 7;
+	aScript.iSelectors[TAudioScript::ESMVoice] = 8;
+	aScript.iSelectors[TAudioScript::ESampleChn] = 1;
+	TInt r = aScript.Start(TAudioScript::EOpen);
+	if (r != KErrNone)
+		return r;
+
+	static const TUint16 KJobs[] = {
+		0x6016, 0x6116, 0x6208, 0x6309, 0x6460, 0x6502, 0x6615, 0x6715, 0x6817, 0x6917,
+		0x6a0a, 0x6b0b, 0x6c17, 0x6d17, 0x6e17, 0x6f17, 0x70d9, 0x71da, 0x72de, 0x73df,
+		0x7486, 0x0000, 0x0107, 0x0203, 0x400c, 0x4104, 0x803f
+	};
+	const TInt KJobCount = sizeof(KJobs) / sizeof(TUint16);
+	TInt jobs = 0;
+	TBool pcm = EFalse;
+	TBool gain = EFalse;
+	TAudioCommand command;
+	while ((r = aScript.Next(command)) == KErrNone) {
+		const TUint16* args = command.iArgs;
+		if (command.iOpcode == EDConfJTab) {
+			if (jobs >= KJobCount || args[0] != command.iCount - 1 || args[1] != KJobs[jobs])
+				return 1;
+			++jobs;
+		} else if (command.iOpcode == EDConfPcmA) {
+			pcm = command.iCount == 4 && args[0] == 640 && args[1] == 0xd6db && args[2] == 640 && args[3] == 0x400;
+		} else if (command.iOpcode == EASetAmpG) {
+			gain = command.iCount == 2 && args[0] == 4 && args[1] == 12;
+		}
+	}
+	if (r != KErrEof || jobs != KJobCount || !pcm || !gain)
+		return 2;
+
+	r = aScript.Start(TAudioScript::EClose);
+	if (r != KErrNone)
+		return r;
+	TBool reset = EFalse;
+	while ((r = aScript.Next(command)) == KErrNone) {
+		if (command.iOpcode == EDConfJTab)
+			reset = command.iCount == 2 && command.iArgs[0] == 1 && command.iArgs[1] == 1;
+	}
+	return r == KErrEof && reset ? KErrNone : 3;
+}
+
+static TInt CheckTemplate(TAudioScript& aScript) {
+	memclr(aScript.iSelectors, sizeof(aScript.iSelectors));
+	aScript.iSelectors[TAudioScript::EFormat] = 1;
+	aScript.iSelectors[TAudioScript::EAction] = 1;
+	aScript.iSelectors[TAudioScript::EWiredAcc] = 1;
+	TInt r = aScript.Start(TAudioScript::EOpen);
+	if (r != KErrNone)
+		return r;
+	static const TUint16 KJob[] = {
+		18, 0x211c, 32, 0xfffc, 0xffff, 0xffff, 25, 0x6666, 0x419a, 0x4000, 1024, 160, 480, 2, 3, 256, 4, 1, 20
+	};
+	TAudioCommand command;
+	while (aScript.Next(command) == KErrNone) {
+		if (command.iOpcode == EDConfJTab && command.iArgs[1] == 0x211c) {
+			if (command.iCount * sizeof(TUint16) != sizeof(KJob))
+				return 4;
+			for (TInt i = 0; i < command.iCount; ++i)
+				if (command.iArgs[i] != KJob[i])
+					return 5;
+			return KErrNone;
+		}
+	}
+	return 6;
+}
+
+GLDEF_C TInt E32Main() {
+	TAudioScript script;
+	memclr(script.iSelectors, sizeof(script.iSelectors));
+	TInt r = CheckSpeaker(script);
+	if (r == KErrNone)
+		r = CheckTemplate(script);
+	RDebug::Print(_L("Audio script regression result %d"), r);
+	return r;
+}

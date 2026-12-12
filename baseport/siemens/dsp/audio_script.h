@@ -1,0 +1,69 @@
+#ifndef __SIEMENS_AUDIO_SCRIPT_H__
+#define __SIEMENS_AUDIO_SCRIPT_H__
+
+#include <e32def.h>
+
+enum TAudioOpcode {
+	ENoCmd = 0,
+	EASetAmpG = 0x11,
+	EACtrlPPAm = 0x12,
+	EASwitMux = 0x14,
+	EASetDacSR = 0x16,
+	EAConModeS = 0x17,
+	EASetMuxI = 0x18,
+	EAMonoCtrl = 0x19,
+	EAStCtrl = 0x1a,
+	EAAdcCtrl = 0x1b,
+	EADacCtrl = 0x1c,
+	EASetVolt = 0x1d,
+	EAI2sRx = 0x1e,
+	EDSetLevels = 0x21,
+	EDConfAux = 0x22,
+	EDConfVBSy = 0x24,
+	EDConf2S = 0x25,
+	EDSetVol = 0x28,
+	EDSetScal = 0x29,
+	EDSetMicM = 0x2a,
+	EDConfJTab = 0x2b,
+	EDConfLib = 0x2c,
+	EDConfPcmA = 0x2d,
+	EDUser14 = 0x2e,
+	EDUser15 = 0x2f,
+	EWaitMs = 0x30,
+	EExtLsMic = 0x31,
+	EAudioExit = 0x32,
+	EJTabReset = 0x33,
+	EJTabBank = 0x36,
+	EAudioOp37 = 0x37,
+	ECallFunT = 0x3e,
+	ECallSubC = 0x3f
+};
+
+struct TAudioCommand {
+	TAudioOpcode iOpcode;
+	TInt iCount;
+	TUint16 iArgs[27];
+};
+
+class TAudioScript {
+public:
+	enum TEntry { EOpen = 0x10, EClose = 0x11 };
+	enum TSelector { EAction = 2, EFormat = 3, EMMiOpt = 4, EWiredAcc = 5, EVolume = 9, ESMVoice = 10, ESampleChn = 15 };
+	TInt Start(TEntry aEntry);
+	TInt Next(TAudioCommand& aCommand);
+	TUint8 iSelectors[16];
+private:
+	struct TFrame {
+		TInt iPc;
+		TInt iRemaining;
+	};
+	TInt Enter(TInt aPc);
+	TInt Decode(TFrame& aFrame, TAudioCommand& aCommand);
+	static const TInt KMaxDepth = 32;
+	TFrame iStack[KMaxDepth];
+	TInt iDepth;
+	TUint16 iIndices[8];
+	TUint16 iBank;
+};
+
+#endif

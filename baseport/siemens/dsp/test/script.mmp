@@ -1,0 +1,9 @@
+target audioscript.exe
+targettype exe
+sourcepath .
+source script.cpp
+sourcepath ..
+source audio_script.cpp
+library euser.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
