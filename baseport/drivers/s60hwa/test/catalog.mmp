@@ -1,0 +1,8 @@
+target hwacatalogtest.exe
+targettype exe
+sourcepath .
+source catalog.cpp
+library euser.lib efsrv.lib
+capability MultimediaDD
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

@@ -1,0 +1,14 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				ehwa.ldd
+targettype			ldd
+
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+sourcepath			../drivers/s60hwa
+source				ehwa.cpp
+
+library				VariantTarget(dsp,lib)
+uid					0 0x100000c9
+capability			all
+vendorid			0x70000001

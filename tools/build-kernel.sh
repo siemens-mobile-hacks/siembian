@@ -22,7 +22,7 @@ for mmp in "$EKA/compsupp/gcce/ksrt_gcce.mmp" "$EKA/kernel/kc_exe.mmp" "$EKA/ker
 		baseport/siemens/siemens.mmp "$VARIANT_DIR/ecust.mmp" baseport/siemens/dsp.mmp "$VARIANT_DIR/lcd.mmp" "$VARIANT_DIR/ekeyb.mmp" "$EKA/drivers/locmedia/elocd.mmp" \
 		"$EKA/drivers/pbus/mmc/sdcard/sdcard3c/epbussd.mmp" \
 		"$EKA/drivers/pbus/mmc/epbusmmc.mmp" "$EKA/drivers/medmmc/emmcptn_lib.mmp" "$EKA/drivers/medmmc/emmcptn.mmp" \
-		"$EKA/drivers/medmmc/medmmc.mmp" "$VARIANT_DIR/mci.mmp" "$VARIANT_DIR/mednor.mmp" "$VARIANT_DIR/s60display.mmp" "$VARIANT_DIR/isi.mmp" \
+		"$EKA/drivers/medmmc/medmmc.mmp" "$VARIANT_DIR/mci.mmp" "$VARIANT_DIR/mednor.mmp" "$VARIANT_DIR/ehwaomap.mmp" "$VARIANT_DIR/ehwa.mmp" "$VARIANT_DIR/s60display.mmp" "$VARIANT_DIR/isi.mmp" \
 		"$EKA/kernel/exstart.mmp"; do
 	$MMPBUILD build -I "$VARIANT_DIR" "$mmp"
 done
