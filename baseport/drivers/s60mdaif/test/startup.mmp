@@ -1,0 +1,10 @@
+target mdaifstartup.exe
+targettype exe
+sourcepath .
+source startup.cpp
+library euser.lib
+secureid 0x101f457f
+vendorid 0x101fb657
+capability MultimediaDD CommDD
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

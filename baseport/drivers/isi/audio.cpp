@@ -1,4 +1,12 @@
 #include "isi.h"
+#include "../s60mdaif/mdaif.h"
+
+const TUint8 KResourceMdaif = 0xF3;
+
+enum TMdaifMessage {
+	EMdaifBuffersReq = 0x30,
+	EMdaifBuffersResp = 0x31
+};
 
 const TUint8 KResourceAudio = 0x0B;
 const TUint8 KClientTypes[] = { 0x01, 0x0A, 0x03 };
@@ -77,7 +85,32 @@ static TInt ParameterIndex(TUint8 aDevice, TUint8 aParameter) {
 	return KErrNotFound;
 }
 
+static void PutUint32(TUint8* aData, TUint32 aValue) {
+	aData[0] = aValue >> 24;
+	aData[1] = aValue >> 16;
+	aData[2] = aValue >> 8;
+	aData[3] = aValue;
+}
+
+static void HandleMdaifRequest(const TIsiFrame& aRequest) {
+	if (aRequest.iData[EIsiMessage] != EMdaifBuffersReq || aRequest.iLength != KIsiHeaderSize + 6) {
+		IsiRouter::NotIdentified(aRequest);
+		return;
+	}
+	TBuf8<2 + 8 * KMdaifBufferCount> data;
+	data.FillZ(data.MaxLength());
+	for (TInt i = 0; i < KMdaifBufferCount; ++i) {
+		PutUint32(&data[2 + 4 * i], i * KMdaifBufferSize);
+		PutUint32(&data[2 + 4 * (KMdaifBufferCount + i)], KMdaifBufferSize);
+	}
+	IsiRouter::Reply(aRequest, EMdaifBuffersResp, data);
+}
+
 void DAudioServer::HandleRequest(const TIsiFrame& aRequest) {
+	if (aRequest.iData[EIsiResource] == KResourceMdaif) {
+		HandleMdaifRequest(aRequest);
+		return;
+	}
 	TAudioSession& session = iSessions[aRequest.iData[EIsiSenderObject]];
 	if (session.iSession != aRequest.iSenderSession) {
 		session.iSession = aRequest.iSenderSession;
@@ -207,5 +240,6 @@ TInt AudioStart() {
 	if (server == NULL)
 		return KErrNoMemory;
 	IsiRouter::Register(KResourceAudio, server);
+	IsiRouter::Register(KResourceMdaif, server);
 	return KErrNone;
 }

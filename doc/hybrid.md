@@ -24,7 +24,7 @@ The last bytes of the ROM contain independent 16 KiB LZ4 blocks, a little-endian
 - The 38 MiB volume takes 25.65 MiB including the index. The linked ROM takes 54.38 MiB of the 54.5 MiB allowance starting at flash offset `0x80000`.
 - `C:` occupies `0x3700000` through `0x3f3ffff` on 64 MiB flash. The test boot reported 7,820,456 free bytes after formatting. Changing from the TextShell layout moves the start of `C:` and can destroy existing data. Build from a backup and use the emulator.
 - The E50 display client 1.1.1063 uses 88 bytes for control 11 and word 12 for 64K colour. The N73 client 1.1.1071 uses 92 bytes and word 13. The sizes and indices come from the donor `r_display.dll` and `ScDv.dll`.
-- The window server displays the Nokia logo. The hybrid excludes the donor kernel drivers. Loading `AAMdaifDriver.ldd` returns `KErrNotFound` and `!AudioServer` exits with `MdaifApi Panic 2`. Hardware boot is untested.
+- The E50 audio server completes initialization on the EL71 emulator. The Nokia logo gave way to a clock screen showing Offline. The interactive standby screen and Menu navigation still need verification. PCM playback is not implemented. Hardware boot is untested.
 - The linker reports unresolved references in 14 donor modules.
 
 For the storage regression, keep the same build environment and run the test image in place of S60 startup.
@@ -35,6 +35,24 @@ tools/run.sh build/simba-hybrid-rm170-test-sg2-16m.bin build/hybrid-rm170-test/r
 ```
 
 Expect `ROFS PASS` on the serial port. The test verifies `Z:` is composite, the kernel is in ROM, `C:` is mounted, and files from both ROFS layers have the expected CRC32. It reads the entire write-protected local drive in unaligned chunks and checks CRC32 `9f4c3a43` for this donor and display configuration.
+
+### E50 audio startup
+
+`AAMdaifApi.dll` loads `AAMdaifDriver.ldd` and opens `MdaifDriver` 1.0.1 with a process-owned handle, no unit, no PDD and no extra data. The original LDD checks both policies at `0xf83b2bfc`. The client needs SID `0x101f457f`, vendor `0x101fb657`, MultimediaDD and CommDD. The Siemens channel checks the running PMB8876 DSP and allocates a zeroed 16 KiB shared I/O buffer for its process.
+
+1. `Aamm.dll` sends ISI resource `0xf3`, message `0x30` (16 bytes on the ISC channel). Its `0x31` handler at `0xf817f9dc` reads four big-endian offsets starting at frame byte 12 and four sizes starting at byte 28.
+2. The port advertises four 4096-byte slots. This is a local allocation choice. `AAMdaif.dll` calls the mapping API at `0xf83b0d84` once per slot. Synchronous control 2 takes four 32-bit words in order, `0x10000000 + offset`, size in bytes, address of the result word and writable flag 1. Only complete slots can be mapped. The result is a user address in the channel's buffer. Closing the channel releases the mapping.
+3. `MmfAudioServer.exe` calls `RProcess::Rendezvous(0)` **before** the first open. Check the subsequent semaphore signal at `0xf83b329e`, scheduler entry at `0xf83b32a2` and return from the startup wait at `0xf83b3356` in `AudioServer.dll`. The EL71 trace then shows Starter changing `0x101f8766/0x41` from 201 to 202.
+
+The pending receive belongs to ISC. The LDD has no asynchronous startup operation. Unsupported asynchronous requests complete with `KErrNotSupported`. Controls 0, 1 and 3, the read-only directory at `0x08000000`, streaming messages and PCM transfer to the DSP remain unsupported. The map selector never grants access to arbitrary physical memory.
+
+For the guest regression, build a separate TextShell image after the kernel and user builds.
+
+```sh
+python3 tools/mmpbuild.py build -I baseport/siemens-sg2 baseport/drivers/s60mdaif/test/startup.mmp
+```
+
+In a temporary copy of `textshell.oby`, use `mdaifstartup.exe` as the source for `\sys\bin\eshell.exe`. Include the `_sg2_isi.dll` line from `hybrid.oby` and the `aamdaifdriver.ldd` line from `rm170.oby`. Build with `tools/build-rom.sh` and run `tools/run.sh build/simba-sg2-16m.bin`. The test uses the audio server's identity only in this test image. Expect `Mdaif startup regression result 0` for the ISI reply, slot isolation, invalid mappings, close and reopen, and cancellation of an outstanding ISC receive.
 
 ## N73 build
 

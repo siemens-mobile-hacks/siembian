@@ -1,0 +1,95 @@
+#include <kernel/kern_priv.h>
+#include <platform.h>
+#include <pmb8876_dsp.h>
+#include "mdaif.h"
+
+_LIT(KMdaifName, "MdaifDriver");
+
+enum TMdaifControl {
+	EMdaifMap = 2
+};
+
+struct TMdaifMap {
+	TUint32 iAddress;
+	TUint32 iSize;
+	TLinAddr* iResult;
+	TUint32 iWritable;
+};
+
+__ASSERT_COMPILE(sizeof(TMdaifMap) == 16);
+
+class DMdaifChannel : public DLogicalChannelBase {
+public:
+	~DMdaifChannel() {
+		delete iBuffers;
+	}
+	TInt DoCreate(TInt, const TDesC8*, const TVersion& aVersion);
+	TInt Request(TInt aFunction, TAny* a1, TAny* a2);
+private:
+	DSharedIoBuffer* iBuffers;
+};
+
+class DMdaifDevice : public DLogicalDevice {
+public:
+	DMdaifDevice() {
+		iVersion = TVersion(1, 0, 1);
+		iParseMask = KDeviceAllowInfo;
+	}
+	TInt Install() {
+		return SetName(&KMdaifName);
+	}
+	void GetCaps(TDes8& aCaps) const {
+		aCaps.Zero();
+	}
+	TInt Create(DLogicalChannelBase*& aChannel) {
+		aChannel = new DMdaifChannel;
+		return aChannel ? KErrNone : KErrNoMemory;
+	}
+};
+
+TInt DMdaifChannel::DoCreate(TInt, const TDesC8*, const TVersion& aVersion) {
+	DProcess* process = &Kern::CurrentProcess();
+	TSecurityPolicy vendor(TVendorId(0x101fb657), ECapabilityMultimediaDD, ECapabilityCommDD);
+	TSecurityPolicy server(TSecureId(0x101f457f));
+	if (!vendor.CheckPolicy(process) || !server.CheckPolicy(process))
+		return KErrPermissionDenied;
+	if (!iDevice->QueryVersionSupported(aVersion))
+		return KErrNotSupported;
+	TInt r = Pmb8876Dsp::CheckRuntime();
+	if (r != KErrNone)
+		return r;
+	r = DSharedIoBuffer::New(iBuffers, KMdaifBufferSize * KMdaifBufferCount, EMapAttrUserRw);
+	if (r != KErrNone)
+		return r;
+	memclr(reinterpret_cast<TAny*>(iBuffers->iAddress), iBuffers->iSize);
+	return iBuffers->UserMap(process);
+}
+
+TInt DMdaifChannel::Request(TInt aFunction, TAny* a1, TAny*) {
+	DThread* client = &Kern::CurrentThread();
+	if (aFunction < 0) {
+		TRequestStatus* status = static_cast<TRequestStatus*>(a1);
+		Kern::RequestComplete(client, status, KErrNotSupported);
+		return KErrNone;
+	}
+	if (aFunction != EMdaifMap)
+		return KErrNotSupported;
+	if (iBuffers->iUserProcess != &Kern::CurrentProcess())
+		return KErrPermissionDenied;
+
+	TMdaifMap map;
+	TInt r = Kern::ThreadRawRead(client, a1, &map, sizeof(map));
+	if (r != KErrNone)
+		return r;
+	TUint32 offset = map.iAddress - KMdaifBufferBase;
+	if (offset >= iBuffers->iSize || map.iWritable != 1)
+		return KErrNotSupported;
+	if (offset % KMdaifBufferSize || map.iSize != KMdaifBufferSize)
+		return KErrArgument;
+	TLinAddr address = iBuffers->iUserAddress + offset;
+	return Kern::ThreadRawWrite(client, map.iResult, &address, sizeof(address));
+}
+
+DECLARE_STANDARD_LDD() {
+	return new DMdaifDevice;
+}

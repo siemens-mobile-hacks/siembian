@@ -1,3 +1,4 @@
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_medrofs.pdd		\sys\bin\medrofs.pdd
 file=					build/epoc32/release/armv5/urel/erofs.fsy				\sys\bin\erofs.fsy
 file=					build/epoc32/release/armv5/urel/ecomp.fsy				\sys\bin\ecomp.fsy
+device[0x09880001]=	build/epoc32/release/armv5/urel/aamdaifdriver.ldd		\sys\bin\AAMdaifDriver.ldd
