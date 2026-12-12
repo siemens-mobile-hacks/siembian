@@ -11,7 +11,16 @@ const TUint16 KSharedBase = 0xd000;
 const TUint16 KIdle = 14;
 const TUint8 KPlaySpk = 0;
 const TUint8 KPcm0 = 10;
+const TUint8 KSrtDsp = 12;
+const TUint8 KStdHand = 0;
 const TUint8 KStdHdsfre = 2;
+const TInt KMaxVolumeStep = 15;
+const TUint8 KFreq8 = 0;
+const TUint8 KMono = 0;
+const TUint16 KUpdateAfe = 52;
+const TUint16 KVrxCtrl1 = 3;
+const TUint16 KAfeOutput = 6;
+const TUint16 KSampleRateConverter = 0x6006;
 const TUint8 KFreq48 = 8;
 const TUint8 KStereo = 1;
 
@@ -25,6 +34,9 @@ struct TPcmConfig {
 static TPcmConfig ThePcm;
 static TBool ThePcmStarted;
 static TBool ThePlaybackOpen;
+static TBool TheReceiver;
+static TInt TheSpeakerVolume;
+static TInt TheReceiverVolume;
 static const TInt KI2sPins[] = {
 	GPIO_I2S2_CLK0, GPIO_I2S2_RX, GPIO_I2S2_TX, GPIO_I2S2_WA0, GPIO_I2S2_CLK1, GPIO_I2S2_WA1
 };
@@ -87,6 +99,10 @@ static TInt ExecuteCommand(TAudioCommand& aCommand) {
 			return Pasic::SetVoltage(EPasicVlpreg, args[1]);
 		case EAI2sRx:
 			return Pasic::SetRegister(D1094XX_I2S_RX_CONTROL, args[0]);
+		case EDAfeVrx1: {
+			TUint16 update[] = { KVrxCtrl1, args[0], args[1] };
+			return DspCommand(1, KUpdateAfe, update, 3);
+		}
 		case EDConfAux:
 			return DspCommand(2, 25, args, 7);
 		case EDConf2S: {
@@ -132,11 +148,12 @@ static TInt RunScript(TAudioScript::TEntry aEntry) {
 	TAudioScript script;
 	memclr(script.iSelectors, sizeof(script.iSelectors));
 	script.iSelectors[TAudioScript::EAction] = KPlaySpk;
-	script.iSelectors[TAudioScript::EFormat] = KPcm0;
-	script.iSelectors[TAudioScript::EMMiOpt] = KStdHdsfre;
-	script.iSelectors[TAudioScript::EVolume] = 7;
-	script.iSelectors[TAudioScript::ESMVoice] = KFreq48;
-	script.iSelectors[TAudioScript::ESampleChn] = KStereo;
+	TBool handset = TheReceiver && aEntry == TAudioScript::ESetVolume;
+	script.iSelectors[TAudioScript::EFormat] = handset ? KSrtDsp : KPcm0;
+	script.iSelectors[TAudioScript::EMMiOpt] = TheReceiver ? KStdHand : KStdHdsfre;
+	script.iSelectors[TAudioScript::EVolume] = TheReceiver ? TheReceiverVolume : TheSpeakerVolume;
+	script.iSelectors[TAudioScript::ESMVoice] = TheReceiver ? KFreq8 : KFreq48;
+	script.iSelectors[TAudioScript::ESampleChn] = TheReceiver ? KMono : KStereo;
 	TInt r = script.Start(aEntry);
 	if (r != KErrNone)
 		return r;
@@ -150,6 +167,24 @@ static TInt RunScript(TAudioScript::TEntry aEntry) {
 			Kern::Printf("Audio script %x decode failed %d", aEntry, r);
 			return r;
 		}
+		if (TheReceiver && aEntry == TAudioScript::EOpen) {
+			if (handset) {
+				if (command.iOpcode != EDConf2S && command.iOpcode != EDSetVol && command.iOpcode != EDAfeVrx1)
+					continue;
+			} else if (command.iOpcode == EDConfLib) {
+				command.iArgs[10] = 0;
+				command.iArgs[12] = KAfeOutput;
+			} else if (command.iOpcode == EDConfJTab && (command.iArgs[1] & 0xe0ff) == KSampleRateConverter) {
+				command.iArgs[2] = 0;
+			} else if (command.iOpcode == EAI2sRx) {
+				handset = ETrue;
+				script.iSelectors[TAudioScript::EFormat] = KSrtDsp;
+				r = script.Start(aEntry);
+				if (r != KErrNone)
+					return r;
+				continue;
+			}
+		}
 		r = ExecuteCommand(command);
 		if (r != KErrNone) {
 			Kern::Printf("Audio script %x command %x failed %d", aEntry, command.iOpcode, r);
@@ -161,6 +196,24 @@ static TInt RunScript(TAudioScript::TEntry aEntry) {
 	}
 }
 
+EXPORT_C TInt Pmb8876Dsp::SetPlaybackVolume(TInt aSpeaker, TInt aReceiver) {
+	if (aSpeaker < 0 || aSpeaker > KMaxVolumeStep || aReceiver < 0 || aReceiver > KMaxVolumeStep)
+		return KErrArgument;
+	TInt speaker = TheSpeakerVolume;
+	TInt receiver = TheReceiverVolume;
+	TheSpeakerVolume = aSpeaker;
+	TheReceiverVolume = aReceiver;
+	if (!ThePlaybackOpen || (TheReceiver ? receiver == aReceiver : speaker == aSpeaker))
+		return KErrNone;
+	TInt r = RunScript(TAudioScript::ESetVolume);
+	if (r != KErrNone) {
+		TheSpeakerVolume = speaker;
+		TheReceiverVolume = receiver;
+		RunScript(TAudioScript::ESetVolume);
+	}
+	return r;
+}
+
 EXPORT_C TInt Pmb8876Dsp::ClosePlayback() {
 	if (!ThePlaybackOpen)
 		return KErrNotReady;
@@ -170,14 +223,15 @@ EXPORT_C TInt Pmb8876Dsp::ClosePlayback() {
 	ThePcmStarted = EFalse;
 	DSP_COM_CLEAR = KPcmFlag;
 	TInt close = RunScript(TAudioScript::EClose);
-	ReleasePins();
+	if (!TheReceiver)
+		ReleasePins();
 	ThePlaybackOpen = EFalse;
 	return r == KErrNone ? close : r;
 }
 
-EXPORT_C TInt Pmb8876Dsp::OpenPlayback() {
+static TInt OpenPcm(TBool aReceiver) {
 	TPmb8876DspVersion version;
-	TInt r = GetVersion(version);
+	TInt r = Pmb8876Dsp::GetVersion(version);
 	if (r != KErrNone)
 		return r;
 	if (version.iMaskRom != 0x0801 || static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid != KHwidEl71)
@@ -187,20 +241,33 @@ EXPORT_C TInt Pmb8876Dsp::OpenPlayback() {
 	r = DspCommand(0, KIdle, NULL, 0);
 	if (r != KErrNone)
 		return r;
-	AcquirePins();
+	TheReceiver = aReceiver;
+	if (!TheReceiver)
+		AcquirePins();
 	DSP_COM_CLEAR = KPcmFlag;
 	r = RunScript(TAudioScript::EClose);
 	if (r != KErrNone) {
-		ReleasePins();
+		if (!TheReceiver)
+			ReleasePins();
 		return r;
 	}
 	ThePlaybackOpen = ETrue;
+	ThePcm = TPcmConfig();
 	r = RunScript(TAudioScript::EOpen);
-	if (r == KErrNone && (ThePcm.iWords != KDspPcmWords || ThePcm.iActive != KDspPcmWords))
+	TInt words = TheReceiver ? KDspReceiverWords : KDspPcmWords;
+	if (r == KErrNone && (ThePcm.iWords != words || ThePcm.iActive != words))
 		r = KErrNotSupported;
 	if (r != KErrNone)
-		ClosePlayback();
+		Pmb8876Dsp::ClosePlayback();
 	return r;
+}
+
+EXPORT_C TInt Pmb8876Dsp::OpenPlayback() {
+	return OpenPcm(EFalse);
+}
+
+EXPORT_C TInt Pmb8876Dsp::OpenReceiver() {
+	return OpenPcm(ETrue);
 }
 
 EXPORT_C TBool Pmb8876Dsp::PlaybackReady() {
@@ -210,15 +277,21 @@ EXPORT_C TBool Pmb8876Dsp::PlaybackReady() {
 EXPORT_C TInt Pmb8876Dsp::WritePlayback(const TUint16* aSamples, TInt aWords) {
 	if (!ThePlaybackOpen)
 		return KErrNotReady;
-	if (aWords < 0 || aWords > KDspPcmWords || (aWords & 1) || (aWords && !aSamples))
+	if (aWords < 0 || aWords > ThePcm.iWords || (!TheReceiver && (aWords & 1)) || (aWords && !aSamples))
 		return KErrArgument;
 	if (!PlaybackReady())
 		return KErrInUse;
 	volatile TUint16* pcm = reinterpret_cast<volatile TUint16*>(DSP_RAM_BASE) + (ThePcm.iAddress - KSharedBase);
 	TInt i = 0;
-	for (; i < aWords; ++i)
-		pcm[i] = aSamples[i];
-	for (; i < KDspPcmWords; ++i)
+	if (TheReceiver) {
+		TInt gain = (TheReceiverVolume << 15) / KMaxVolumeStep;
+		for (; i < aWords; ++i)
+			pcm[i] = (TInt16(aSamples[i]) * gain) >> 15;
+	} else {
+		for (; i < aWords; ++i)
+			pcm[i] = aSamples[i];
+	}
+	for (; i < ThePcm.iWords; ++i)
 		pcm[i] = 0;
 	DSP_COM_SET = KPcmFlag;
 	if (ThePcmStarted)

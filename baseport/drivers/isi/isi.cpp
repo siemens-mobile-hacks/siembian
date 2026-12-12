@@ -177,7 +177,7 @@ TInt DIsiRouter::Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame) {
 	TUint8 message = aFrame[EIsiMessage];
 	if (!SimAccessAllowed(resource, message) || !AccessoryAccessAllowed(resource, message))
 		return KErrPermissionDenied;
-	if (!MdaifAccessAllowed(resource, message))
+	if (!AudioAccessAllowed(resource, message) || !MdaifAccessAllowed(resource, message))
 		return KErrPermissionDenied;
 	TIsiFrame* frame = NewFrame();
 	if (frame == NULL)

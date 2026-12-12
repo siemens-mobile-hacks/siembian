@@ -43,7 +43,90 @@ static TInt CheckRate(RIscTest& aIsc, const TDesC8& aWrite, const TDesC8& aDone,
 	return KErrNone;
 }
 
-static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing) {
+static TInt OpenAudio(RIscTest& aIsc) {
+	_LIT8(KOpen, "\x00\x00\x6c\x0b\x06\x00\x00\x25\x00\x00\x01\x00");
+	_LIT8(KOpened, "\x00\x6c\x00\x0b\x06\x00\x25\x00\x00\x01\x01\x00");
+	return aIsc.Exchange(KOpen, KOpened);
+}
+
+static TInt SetVolume(RIscTest& aIsc) {
+	_LIT8(KVolume, "\x00\x00\x6c\x0b\x16\x00\x00\x25\x00\x14\x01\x04\x00\x00\x00\x01"
+		"\x03\x08\x02\x00\x00\x05\x00\x00\x00\x00\x00\x00");
+	_LIT8(KWritten, "\x00\x6c\x00\x0b\x0a\x00\x25\x00\x00\x15\x00\x00\x00\x00\x00\x00");
+	return aIsc.Exchange(KVolume, KWritten);
+}
+
+static TInt CheckReceiver(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
+	_LIT8(KRoute, "\x00\x00\x6c\xf3\x0e\x00\x00\x25\x01\x3f\x00\x04\x00\x01\x00\x0a\x00\xff\x00\x00");
+	_LIT8(KClear, "\x00\x00\x6c\xf3\x0a\x00\x00\x25\x01\x3f\x00\xff\x00\x00\x00\x00");
+	_LIT8(KRouted, "\x00\x6c\x00\xf3\x06\x00\x25\x00\x01\x40\x00\x00");
+	_LIT8(KStart, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x02\x32\x00\x02\x00\x02\x00\x00\x00\x00\x00\x02\x00\x02\x00\x00");
+	_LIT8(KStop, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x02\x32\x00\x02\x00\x01\x00\x00\x00\x00\x00\x02\x00\x02\x00\x00");
+	_LIT8(KDone, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x02\x33\x00\x02\x00\x00\x00\x02");
+	_LIT8(KGain, "\x00\x00\x6c\xf3\x1e\x00\x00\x25\x03\x41\x00\x00\x00\x00\x00\x00\x00\x02\x00\x0a\x40\x00\x00\x01"
+		"\x00\x40\x00\x00\x00\x02\x00\x00\x00\x00\x00\x00");
+	_LIT8(KApplied, "\x00\x6c\x00\xf3\x06\x00\x25\x00\x03\x42\x00\x00");
+	_LIT8(KWrite, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x04\x34\x00\x02\x00\x00\x00\x00\x00\x01\x00\x00\x00\x02\x00\x00");
+	_LIT8(KPlayed, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x04\x35\x00\x02\x00\x00\x00\x00");
+	_LIT8(KVolume, "\x00\x00\x6c\x0b\x16\x00\x00\x25\x00\x14\x01\x01\x00\x00\x00\x01\x03\x08\x00\x00\x00\x09\x00\x00"
+		"\x00\x00\x00\x00");
+	_LIT8(KWritten, "\x00\x6c\x00\x0b\x0a\x00\x25\x00\x00\x15\x00\x00\x00\x00\x00\x00");
+
+	TUint8* address = NULL;
+	TMap map = { 0x10003c00, 640, &address, 1 };
+	if (aDriver.DoControl(2, &map) != KErrNone)
+		return 29;
+	static const TInt16 KTone[] = { 0, 1567, 2896, 3784, 4096, 3784, 2896, 1567 };
+	TInt16* ring = reinterpret_cast<TInt16*>(address);
+	for (TInt i = 0; i < 320; ++i)
+		ring[i] = KTone[i % 8] * ((i / 8) & 1 ? -1 : 1);
+
+	if (aIsc.Exchange(KRoute, KRouted) != KErrNone || aIsc.Exchange(KStart, KDone) != KErrNone)
+		return 30;
+	if (aIsc.Exchange(KGain, KApplied) != KErrNone || aIsc.Exchange(KVolume, KWritten) != KErrNone)
+		return 31;
+	_LIT8(KEnable, "\x00\x00\x6c\x0b\x16\x00\x00\x25\x00\x14\x01\x05\x00\x00\x00\x01"
+		"\x03\x08\x08\x00\x00\x01\x00\x00\x00\x00\x00\x00");
+	if (aIsc.Exchange(KEnable, KWritten) != KErrNone)
+		return 36;
+	TUint32 sent = 0;
+	for (TInt i = 0; i < 24; ++i) {
+		if (i == 12) {
+			TBuf8<28> quieter(KVolume);
+			quieter[21] = 3;
+			if (aIsc.Exchange(quieter, KWritten) != KErrNone)
+				return 32;
+			sent = User::NTickCount();
+		}
+		if (aIsc.Exchange(KWrite, KPlayed) != KErrNone)
+			return 33;
+	}
+	TUint32 elapsed = (User::NTickCount() - sent) * aPeriod;
+	RDebug::Print(_L("Mdaif 480 ms mono in %d us"), elapsed);
+	if (elapsed < 460000 || elapsed > 500000)
+		return 34;
+	_LIT8(KMute, "\x00\x00\x6c\xf3\x1e\x00\x00\x25\x03\x41\x00\x00\x00\x00\x00\x00\x00\x15\x00\x0a\x70\x00\xff\xf4"
+		"\x00\x70\x00\x00\xff\xf4\x00\x00\x00\x00\x00\x00");
+	TBuf8<28> lowest(KVolume);
+	lowest[21] = 0;
+	TBuf8<28> disable(KEnable);
+	disable[21] = 0;
+	if (aIsc.Exchange(lowest, KWritten) != KErrNone)
+		return 37;
+	for (TInt i = 0; i < 36; ++i) {
+		if (i == 12 && (aIsc.Exchange(disable, KWritten) != KErrNone || aIsc.Exchange(KMute, KApplied) != KErrNone))
+			return 38;
+		if (i == 24 && (aIsc.Exchange(KGain, KApplied) != KErrNone || aIsc.Exchange(KEnable, KWritten) != KErrNone))
+			return 39;
+		if (aIsc.Exchange(KWrite, KPlayed) != KErrNone)
+			return 40;
+	}
+	if (aIsc.Exchange(KStop, KDone) != KErrNone || aIsc.Exchange(KClear, KRouted) != KErrNone)
+		return 35;
+	return KErrNone;
+}
+
+static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TInt aPeriod) {
 	_LIT8(KStart, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x01\x32\x00\x00\x00\x02\x00\x01\x00\x03\x02\x00\x00\x02\x00\x00");
 	_LIT8(KStarted, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x01\x33\x00\x00\x00\x00\x02\x00");
 	_LIT8(KStop, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x02\x32\x00\x00\x00\x01\x00\x01\x00\x03\x02\x00\x00\x02\x00\x00");
@@ -54,10 +137,8 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing) {
 
 	if (aIsc.Exchange(KStart, KStarted) != KErrNone)
 		return 16;
-	TInt period;
-	TInt r = UserSvr::HalFunction(EHalGroupKernel, EKernelHalNTickPeriod, &period, NULL);
-	if (r != KErrNone)
-		return r;
+	if (SetVolume(aIsc) != KErrNone)
+		return 27;
 	static const TInt16 KTone[] = {
 		0, 535, 1060, 1567, 2048, 2493, 2896, 3250, 3547, 3784, 3956, 4061,
 		4096, 4061, 3956, 3784, 3547, 3250, 2896, 2493, 2048, 1567, 1060, 535
@@ -66,7 +147,7 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing) {
 		aRing[i] = KTone[i % 24] * ((i / 24) & 1 ? -256 : 256);
 
 	for (TInt duration = 5; duration <= 10; duration += 5) {
-		r = CheckRate(aIsc, KWrite, KDone, duration, period);
+		TInt r = CheckRate(aIsc, KWrite, KDone, duration, aPeriod);
 		if (r != KErrNone)
 			return r;
 	}
@@ -112,23 +193,24 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 	_LIT8(KRequest, "\x00\x00\x6c\xf3\x0a\x00\x00\x25\x09\x30\x00\x00\x00\x00\x00\x00");
 	_LIT8(KReply, "\x00\x6c\x00\xf3\x26\x00\x25\x00\x09\x31\x00\x00"
 		"\x00\x00\x00\x00\x00\x00\x1e\x00\x00\x00\x3c\x00\x00\x00\x5a\x00"
-		"\x00\x00\x1e\x00\x00\x00\x1e\x00\x00\x00\x1e\x00\x00\x00\x1e\x00");
+		"\x00\x00\x1e\x00\x00\x00\x1e\x00\x00\x00\x02\x80\x00\x00\x1e\x00");
 	_LIT8(KRejected, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x09\xf0\x01\x30\x00\x00\x00\x00");
 	if (aIsc.Exchange(KRequest().Left(10), KRejected) != KErrNone)
 		return 2;
 	if (aIsc.Exchange(KRequest, KReply) != KErrNone)
 		return 3;
 
+	static const TUint32 KSizes[] = { 7680, 7680, 640, 7680 };
 	TUint8* buffers[4];
 	for (TInt i = 0; i < 4; ++i) {
-		TMap map = { 0x10000000u + i * 7680u, 7680, &buffers[i], 1 };
+		TMap map = { 0x10000000u + i * 7680u, KSizes[i], &buffers[i], 1 };
 		if (aDriver.DoControl(2, &map) != KErrNone)
 			return 4;
 		buffers[i][0] = i + 1;
-		buffers[i][7679] = i + 5;
+		buffers[i][KSizes[i] - 1] = i + 5;
 	}
 	for (TInt i = 0; i < 4; ++i) {
-		if (buffers[i][0] != i + 1 || buffers[i][7679] != i + 5)
+		if (buffers[i][0] != i + 1 || buffers[i][KSizes[i] - 1] != i + 5)
 			return 5;
 	}
 	TUint8* address = NULL;
@@ -170,7 +252,16 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 	lookup.iSize = 81;
 	if (aDriver.DoControl(2, &lookup) != KErrArgument)
 		return 15;
-	r = CheckPlayback(aDriver, aIsc, reinterpret_cast<TInt32*>(address));
+	TInt period;
+	r = UserSvr::HalFunction(EHalGroupKernel, EKernelHalNTickPeriod, &period, NULL);
+	if (r != KErrNone)
+		return r;
+	if (OpenAudio(aIsc) != KErrNone)
+		return 25;
+	r = CheckReceiver(aDriver, aIsc, period);
+	if (r != KErrNone)
+		return r;
+	r = CheckPlayback(aDriver, aIsc, reinterpret_cast<TInt32*>(address), period);
 	if (r != KErrNone)
 		return r;
 

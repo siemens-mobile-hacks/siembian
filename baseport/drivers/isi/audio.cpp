@@ -1,3 +1,4 @@
+#include <pmb8876_dsp.h>
 #include "isi.h"
 
 const TUint8 KResourceTone = 0x77;
@@ -48,16 +49,25 @@ struct TAudioParameter {
 	TUint8 iParameter;
 };
 
+enum TPlaybackParameter {
+	EReceiverVolume,
+	ESpeakerVolume,
+	EOutputEnabled
+};
+
 const TAudioParameter KAudioParameters[] = {
+	{1, 0x00},
+	{4, 0x02},
+	{5, 0x08},
 	{4, 0x00},
 	{4, 0x01},
-	{4, 0x02},
 	{4, 0x0C},
 	{5, 0x05},
-	{5, 0x08},
+	{5, 0x06},
 	{5, 0x0C},
 	{5, 0x0D},
 	{5, 0x0E},
+	{6, 0x01},
 	{8, 0x0F}
 };
 const TInt KParameterCount = sizeof(KAudioParameters) / sizeof(KAudioParameters[0]);
@@ -74,10 +84,17 @@ public:
 	virtual void HandleRequest(const TIsiFrame& aRequest);
 private:
 	void ReadParameter(const TIsiFrame& aRequest);
+	TBool ApplyParameters(const TUint16* aValues);
 	TBool WriteParameters(const TIsiFrame& aRequest, const TAudioSession& aSession);
 	TAudioSession iSessions[KIsiMaxEndpoints];
 	TUint16 iValues[KParameterCount];
 };
+
+TBool AudioAccessAllowed(TUint8 aResource, TUint8 aMessage) {
+	if (aResource == KResourceAudio && (aMessage == EAudioWriteReq || aMessage == EAudioResetReq))
+		return Kern::CurrentThreadHasCapability(ECapabilityMultimediaDD, __PLATSEC_DIAGNOSTIC_STRING("Set audio parameters"));
+	return ETrue;
+}
 
 static TInt ParameterIndex(TUint8 aDevice, TUint8 aParameter) {
 	for (TInt i = 0; i < KParameterCount; ++i) {
@@ -85,6 +102,24 @@ static TInt ParameterIndex(TUint8 aDevice, TUint8 aParameter) {
 			return i;
 	}
 	return KErrNotFound;
+}
+
+TBool DAudioServer::ApplyParameters(const TUint16* aValues) {
+	if (aValues[ESpeakerVolume] > 10 || aValues[EReceiverVolume] > 9 || aValues[EOutputEnabled] > 1)
+		return EFalse;
+	if (aValues[ESpeakerVolume] != iValues[ESpeakerVolume] || aValues[EReceiverVolume] != iValues[EReceiverVolume] ||
+			aValues[EOutputEnabled] != iValues[EOutputEnabled]) {
+		TInt speaker = 0;
+		TInt receiver = 0;
+		if (aValues[EOutputEnabled]) {
+			speaker = (aValues[ESpeakerVolume] * 15 + 5) / 10;
+			receiver = ((aValues[EReceiverVolume] + 1) * 15 + 5) / 10;
+		}
+		if (Pmb8876Dsp::SetPlaybackVolume(speaker, receiver) != KErrNone)
+			return EFalse;
+	}
+	memcpy(iValues, aValues, sizeof(iValues));
+	return ETrue;
 }
 
 static void HandleToneRequest(const TIsiFrame& aRequest) {
@@ -159,8 +194,10 @@ void DAudioServer::HandleRequest(const TIsiFrame& aRequest) {
 				IsiRouter::Reply(aRequest, EAudioResetFail, data);
 				return;
 			}
-			iValues[index] = 0;
-			IsiRouter::Reply(aRequest, EAudioResetResp, data);
+			TUint16 values[KParameterCount];
+			memcpy(values, iValues, sizeof(values));
+			values[index] = 0;
+			IsiRouter::Reply(aRequest, ApplyParameters(values) ? EAudioResetResp : EAudioResetFail, data);
 			return;
 		}
 		case EAudioWriteReq: {
@@ -232,8 +269,7 @@ TBool DAudioServer::WriteParameters(const TIsiFrame& aRequest, const TAudioSessi
 				return EFalse;
 		}
 	}
-	memcpy(iValues, values, sizeof(values));
-	return ETrue;
+	return ApplyParameters(values);
 }
 
 TInt AudioStart() {

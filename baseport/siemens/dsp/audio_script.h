@@ -35,6 +35,7 @@ enum TAudioOpcode {
 	EJTabReset = 0x33,
 	EJTabBank = 0x36,
 	EAudioOp37 = 0x37,
+	EDAfeVrx1 = 0x3a,
 	ECallFunT = 0x3e,
 	ECallSubC = 0x3f
 };
@@ -47,7 +48,7 @@ struct TAudioCommand {
 
 class TAudioScript {
 public:
-	enum TEntry { EOpen = 0x10, EClose = 0x11 };
+	enum TEntry { EOpen = 0x10, EClose = 0x11, ESetVolume = 0x14 };
 	enum TSelector { EAction = 2, EFormat = 3, EMMiOpt = 4, EWiredAcc = 5, EVolume = 9, ESMVoice = 10, ESampleChn = 15 };
 	TInt Start(TEntry aEntry);
 	TInt Next(TAudioCommand& aCommand);

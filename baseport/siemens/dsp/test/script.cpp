@@ -47,6 +47,56 @@ static TInt CheckSpeaker(TAudioScript& aScript) {
 	return r == KErrEof && reset ? KErrNone : 3;
 }
 
+static TInt CheckVolume(TAudioScript& aScript) {
+	static const TUint8 KSteps[] = { 0, 7, 15 };
+	static const TUint8 KGains[] = { 57, 12, 2 };
+	for (TInt i = 0; i < 3; ++i) {
+		aScript.iSelectors[TAudioScript::EVolume] = KSteps[i];
+		TInt r = aScript.Start(TAudioScript::ESetVolume);
+		if (r != KErrNone)
+			return r;
+		TAudioCommand command;
+		if (aScript.Next(command) != KErrNone || command.iOpcode != EDSetVol || command.iCount != 4 ||
+				command.iArgs[0] != (i ? 0x4000 : 0) || command.iArgs[3] != KSteps[i] + 1)
+			return 7;
+		if (aScript.Next(command) != KErrNone || command.iOpcode != EASetAmpG || command.iCount != 2 ||
+				command.iArgs[0] != 4 || command.iArgs[1] != KGains[i])
+			return 8;
+		if (aScript.Next(command) != KErrEof)
+			return 9;
+	}
+	return KErrNone;
+}
+
+static TInt CheckReceiver(TAudioScript& aScript) {
+	memclr(aScript.iSelectors, sizeof(aScript.iSelectors));
+	aScript.iSelectors[TAudioScript::EFormat] = 10;
+	aScript.iSelectors[TAudioScript::EVolume] = 14;
+	TInt r = aScript.Start(TAudioScript::EOpen);
+	if (r != KErrNone)
+		return r;
+	TAudioCommand command;
+	TBool pcm = EFalse;
+	while ((r = aScript.Next(command)) == KErrNone) {
+		const TUint16* args = command.iArgs;
+		if (command.iOpcode == EDConfPcmA)
+			pcm = command.iCount == 4 && args[0] == 160 && args[1] == 0xd6db && args[2] == 160 && args[3] == 0x400;
+	}
+	if (r != KErrEof || !pcm)
+		return 10;
+
+	aScript.iSelectors[TAudioScript::EFormat] = 12;
+	r = aScript.Start(TAudioScript::ESetVolume);
+	if (r != KErrNone)
+		return r;
+	if (aScript.Next(command) != KErrNone || command.iOpcode != EDSetVol || command.iArgs[3] != 15)
+		return 11;
+	if (aScript.Next(command) != KErrNone || command.iOpcode != EDAfeVrx1 || command.iCount != 2 ||
+			command.iArgs[0] != 0xffff || command.iArgs[1] != 0x180)
+		return 12;
+	return aScript.Next(command) == KErrEof ? KErrNone : 13;
+}
+
 static TInt CheckTemplate(TAudioScript& aScript) {
 	memclr(aScript.iSelectors, sizeof(aScript.iSelectors));
 	aScript.iSelectors[TAudioScript::EFormat] = 1;
@@ -76,6 +126,10 @@ GLDEF_C TInt E32Main() {
 	TAudioScript script;
 	memclr(script.iSelectors, sizeof(script.iSelectors));
 	TInt r = CheckSpeaker(script);
+	if (r == KErrNone)
+		r = CheckVolume(script);
+	if (r == KErrNone)
+		r = CheckReceiver(script);
 	if (r == KErrNone)
 		r = CheckTemplate(script);
 	RDebug::Print(_L("Audio script regression result %d"), r);

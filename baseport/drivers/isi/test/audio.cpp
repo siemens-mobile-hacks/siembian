@@ -27,8 +27,8 @@ static TInt Check(RIscTest& aFirst, RIscTest& aSecond) {
 	if (aSecond.Exchange(KClose, KExpired) != KErrNone)
 		return 5;
 
-	_LIT8(KRead, "\x00\x00\x6c\x0b\x06\x00\x00\x25\x0e\x11\x06\x01");
-	_LIT8(KReadFail, "\x00\x6c\x00\x0b\x0a\x00\x25\x00\x0e\x13\x06\x01\x00\x00\x00\x00");
+	_LIT8(KRead, "\x00\x00\x6c\x0b\x06\x00\x00\x25\x0e\x11\x06\x02");
+	_LIT8(KReadFail, "\x00\x6c\x00\x0b\x0a\x00\x25\x00\x0e\x13\x06\x02\x00\x00\x00\x00");
 	if (aSecond.Exchange(KRead, KReadFail) != KErrNone)
 		return 6;
 	_LIT8(KAnd, "\x00\x00\x6c\x0b\x16\x00\x00\x25\x00\x14\x01\x05\x00\x00\x00\x01"
@@ -65,6 +65,10 @@ static TInt Check(RIscTest& aFirst, RIscTest& aSecond) {
 	_LIT8(KResetFail, "\x00\x6c\x00\x0b\x06\x00\x24\x00\x00\x1b\x00\x00");
 	_LIT8(KResetOk, "\x00\x6c\x00\x0b\x06\x00\x25\x00\x00\x1a\x00\x00");
 	_LIT8(KCleared, "\x00\x6c\x00\x0b\x0e\x00\x24\x00\x52\x12\x05\x01\x02\x08\x05\x00\x00\x00\x00\x00");
+	TBuf8<28> tooLoud(KSetOther);
+	tooLoud[21] = 11;
+	if (aSecond.Exchange(tooLoud, KWriteFail) != KErrNone)
+		return 31;
 	if (aSecond.Exchange(KSet, KWritten) != KErrNone || aSecond.Exchange(KSetOther, KWritten) != KErrNone)
 		return 14;
 	if (aFirst.Exchange(KReset, KResetFail) != KErrNone || aFirst.Exchange(KReadLevel, KLevel) != KErrNone)

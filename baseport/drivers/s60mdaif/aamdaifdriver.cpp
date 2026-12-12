@@ -102,13 +102,14 @@ TInt DMdaifChannel::Request(TInt aFunction, TAny* a1, TAny*) {
 	TUint32 offset = map.iAddress - KMdaifBufferBase;
 	if (offset >= KMdaifBufferSize * KMdaifBufferCount || map.iWritable != 1)
 		return KErrNotSupported;
-	if (offset % KMdaifBufferSize || map.iSize != KMdaifBufferSize)
+	TInt slot = offset / KMdaifBufferSize;
+	if (offset % KMdaifBufferSize || map.iSize != Mdaif::BufferSize(slot))
 		return KErrArgument;
 	TLinAddr address = iBuffers->iUserAddress + offset;
 	r = Kern::ThreadRawWrite(client, map.iResult, &address, sizeof(address));
 	if (r != KErrNone)
 		return r;
-	return Mdaif::Map(offset / KMdaifBufferSize, iBuffers->iAddress);
+	return Mdaif::Map(slot, iBuffers->iAddress);
 }
 
 DECLARE_STANDARD_LDD() {

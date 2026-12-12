@@ -13,6 +13,8 @@ public:
 	IMPORT_C static TInt GetVersion(TPmb8876DspVersion& aVersion);
 	IMPORT_C static TInt CheckRuntime();
 	IMPORT_C static TInt OpenPlayback();
+	IMPORT_C static TInt OpenReceiver();
+	IMPORT_C static TInt SetPlaybackVolume(TInt aSpeaker, TInt aReceiver);
 	IMPORT_C static TInt WritePlayback(const TUint16* aSamples, TInt aWords);
 	IMPORT_C static TBool PlaybackReady();
 	IMPORT_C static TInt ClosePlayback();
@@ -20,6 +22,7 @@ public:
 };
 
 const TInt KDspPcmWords = 640;
+const TInt KDspReceiverWords = 160;
 TInt DspCommand(TInt aPipe, TUint16 aCommand, const TUint16* aParams, TInt aWords);
 TPtrC8 DspUserRom(TUint16 aMask);
 

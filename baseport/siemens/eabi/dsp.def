@@ -6,3 +6,5 @@ EXPORTS
 	_ZN10Pmb8876Dsp13WritePlaybackEPKti @ 5 NONAME
 	_ZN10Pmb8876Dsp13PlaybackReadyEv @ 6 NONAME
 	_ZN10Pmb8876Dsp13ClosePlaybackEv @ 7 NONAME
+	_ZN10Pmb8876Dsp17SetPlaybackVolumeEii @ 8 NONAME
+	_ZN10Pmb8876Dsp12OpenReceiverEv @ 9 NONAME

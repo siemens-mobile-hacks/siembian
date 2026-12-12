@@ -18,6 +18,8 @@ enum TMdaifMessage {
 	EMdaifCloseResp = 0x3E,
 	EMdaifRoutesReq = 0x3F,
 	EMdaifRoutesResp = 0x40,
+	EMdaifGainReq = 0x41,
+	EMdaifGainResp = 0x42,
 	EMdaifEffectsReq = 0x51,
 	EMdaifEffectsResp = 0x52
 };
@@ -27,15 +29,19 @@ enum TMdaifOperation {
 	EMdaifStart = 2
 };
 
+const TUint16 KMdaifRate8000 = 0x0002;
 const TUint16 KMdaifRate48000 = 0x0200;
 const TInt KMdaifTimeoutMs = 100;
 const TInt KMdaifRefillMs = 7;
+const TInt KMdaifReceiverBytes = KDspReceiverWords * sizeof(TInt16);
 const TInt KMdaifQueueWords = 12 * KDspPcmWords;
 
 class TMdaifPlayback {
 public:
 	TMdaifPlayback();
 	TInt Stop(TInt aSlot);
+	TBool SetReceiverGain(const TUint8* aData, TInt aLength);
+	TBool SetRoutes(const TUint8* aData, TInt aLength);
 	TBool Start(const TUint8* aData);
 	TBool Write(const TIsiFrame& aRequest);
 	TInt Map(TInt aSlot, TLinAddr aBase);
@@ -50,7 +56,15 @@ private:
 	TDfc iCloseDfc;
 	NFastMutex iLock;
 	TLinAddr iBuffers[KMdaifBufferCount];
+	enum TRoute {
+		ENoRoute,
+		ESpeaker,
+		EReceiver
+	};
 	TInt iSlot;
+	TRoute iRoute;
+	TBool iReceiver;
+	TBool iReceiverMuted;
 	TBool iAttached;
 	TBool iPending;
 	TUint32 iPosition;
@@ -73,7 +87,8 @@ public:
 static DMdaifServer* TheMdaifServer;
 
 TBool MdaifAccessAllowed(TUint8 aResource, TUint8 aMessage) {
-	if (aResource == KResourceMdaif && (aMessage == EMdaifStreamReq || aMessage == EMdaifWriteReq))
+	if (aResource == KResourceMdaif && (aMessage == EMdaifStreamReq || aMessage == EMdaifWriteReq ||
+			aMessage == EMdaifRoutesReq || aMessage == EMdaifGainReq))
 		return Mdaif::CheckAccess(&Kern::CurrentProcess());
 	return ETrue;
 }
@@ -157,6 +172,8 @@ TInt TMdaifPlayback::Stop(TInt aSlot) {
 	iPosition = 0;
 	iWords = 0;
 	iOffset = 0;
+	iReceiver = EFalse;
+	iReceiverMuted = EFalse;
 	NKern::FMWait(&iLock);
 	iAttached = EFalse;
 	iSlot = -1;
@@ -167,10 +184,55 @@ TInt TMdaifPlayback::Stop(TInt aSlot) {
 	return r;
 }
 
+TBool TMdaifPlayback::SetReceiverGain(const TUint8* aData, TInt aLength) {
+	if (!iReceiver || aLength != 26 || GetUint16(aData + 8) != 10)
+		return EFalse;
+	TUint16 gain = GetUint16(aData + 10);
+	TInt exponent = TInt16(GetUint16(aData + 12));
+	if (gain == 0x4000 && exponent == 1) {
+		iReceiverMuted = EFalse;
+	} else if (gain == 0x7000 && exponent == -12) {
+		iReceiverMuted = ETrue;
+	} else {
+		return EFalse;
+	}
+	return ETrue;
+}
+
+TBool TMdaifPlayback::SetRoutes(const TUint8* aData, TInt aLength) {
+	TRoute route = ENoRoute;
+	for (TInt offset = 0; offset + 2 <= aLength; offset += 6) {
+		TUint16 source = GetUint16(aData + offset);
+		if (source == 0xff) {
+			if (iSlot >= 0 && route != iRoute)
+				return EFalse;
+			iRoute = route;
+			return ETrue;
+		}
+		if (offset + 6 > aLength || GetUint16(aData + offset + 2) != 1)
+			return EFalse;
+		TUint16 sink = GetUint16(aData + offset + 4);
+		if (source == 4 && sink == 10 && route == ENoRoute) {
+			route = EReceiver;
+		} else if (route != EReceiver && ((source == 12 && sink == 6) || (source == 13 && sink == 7) ||
+				(source == 0 && sink == 14) || (source == 1 && sink == 15))) {
+			route = ESpeaker;
+		} else {
+			return EFalse;
+		}
+	}
+	return EFalse;
+}
+
 TBool TMdaifPlayback::Start(const TUint8* aData) {
-	if (GetUint16(aData + 4) != 1 || GetUint16(aData + 8) != KMdaifRate48000)
+	TBool receiver = iRoute == EReceiver;
+	if (receiver && (GetUint16(aData + 4) != 0 || GetUint16(aData + 8) != KMdaifRate8000))
+		return EFalse;
+	if (!receiver && (GetUint16(aData + 4) != 1 || GetUint16(aData + 8) != KMdaifRate48000))
 		return EFalse;
 	TInt slot = GetUint16(aData);
+	if (receiver != (slot == KMdaifVoiceSlot))
+		return EFalse;
 	if (iSlot >= 0 && iSlot != slot)
 		return EFalse;
 	if (Stop(slot) != KErrNone)
@@ -183,8 +245,10 @@ TBool TMdaifPlayback::Start(const TUint8* aData) {
 	NKern::FMSignal(&iLock);
 	if (iSlot < 0)
 		return EFalse;
-	TInt r = Pmb8876Dsp::OpenPlayback();
+	TInt r = receiver ? Pmb8876Dsp::OpenReceiver() : Pmb8876Dsp::OpenPlayback();
+	iReceiver = receiver && r == KErrNone;
 	iStarted = NKern::TickCount();
+	iSubmitted = iStarted;
 	iSilenceBlocks = 0;
 	iWrites = 0;
 	if (r == KErrNone)
@@ -200,10 +264,16 @@ TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 	const TUint8* data = aRequest.iData + EIsiData;
 	if (GetUint16(data) != iSlot || iPending)
 		return EFalse;
-	if (GetUint16(data + 2) || GetUint16(data + 8) != 1 || GetUint16(data + 10) != KMdaifRate48000)
+	if (GetUint16(data + 2))
+		return EFalse;
+	if (GetUint16(data + 8) != (iReceiver ? 0 : 1))
+		return EFalse;
+	if (GetUint16(data + 10) != (iReceiver ? KMdaifRate8000 : KMdaifRate48000))
 		return EFalse;
 	TUint32 position = GetUint16(data + 4);
-	if (position >= KMdaifBufferSize || position % KMdaifBlockBytes)
+	TInt blockBytes = iReceiver ? KMdaifReceiverBytes : KMdaifBlockBytes;
+	TUint32 size = Mdaif::BufferSize(iSlot);
+	if (position >= size || position % blockBytes)
 		return EFalse;
 
 	NKern::FMWait(&iLock);
@@ -213,15 +283,18 @@ TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 	}
 	const TUint8* buffer = reinterpret_cast<const TUint8*>(iBuffers[iSlot]) + iSlot * KMdaifBufferSize;
 	do {
-		const TInt32* block = reinterpret_cast<const TInt32*>(buffer + iPosition);
-		for (TInt i = 0; i < KMdaifChannelSamples; ++i) {
-			TInt left = block[i] >> 8;
-			TInt right = block[i + KMdaifChannelSamples] >> 8;
-			iSamples[iWords++] = left;
-			iSamples[iWords++] = right;
+		if (iReceiver) {
+			memcpy(iSamples + iWords, buffer + iPosition, blockBytes);
+			iWords += KDspReceiverWords;
+		} else {
+			const TInt32* block = reinterpret_cast<const TInt32*>(buffer + iPosition);
+			for (TInt i = 0; i < KMdaifChannelSamples; ++i) {
+				iSamples[iWords++] = block[i] >> 8;
+				iSamples[iWords++] = block[i + KMdaifChannelSamples] >> 8;
+			}
 		}
-		iPosition += KMdaifBlockBytes;
-		if (iPosition == KMdaifBufferSize)
+		iPosition += blockBytes;
+		if (iPosition == size)
 			iPosition = 0;
 	} while (iPosition != position);
 	NKern::FMSignal(&iLock);
@@ -239,16 +312,21 @@ TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 }
 
 TInt TMdaifPlayback::Pump() {
+	TInt blockWords = iReceiver ? KDspReceiverWords : KDspPcmWords;
+	TInt queueWords = iReceiver ? KDspReceiverWords : KMdaifQueueWords;
 	TInt remaining = iWords - iOffset;
-	if (remaining >= KDspPcmWords || !iPending) {
+	if (remaining >= blockWords || !iPending) {
 		if (!Pmb8876Dsp::PlaybackReady()) {
 			if (NKern::TickCount() - iSubmitted >= TUint32(NKern::TimerTicks(KMdaifTimeoutMs)))
 				return KErrTimedOut;
 			return iTimer.OneShot(1, iDfc);
 		}
 
-		TInt words = Min(remaining, KDspPcmWords);
-		TInt r = Pmb8876Dsp::WritePlayback(iSamples + iOffset, words);
+		TInt words = Min(remaining, blockWords);
+		TUint16* buffer = iSamples + iOffset;
+		if (iReceiverMuted)
+			memclr(buffer, words * sizeof(TUint16));
+		TInt r = Pmb8876Dsp::WritePlayback(buffer, words);
 		if (r != KErrNone)
 			return r;
 		if (!words) {
@@ -259,7 +337,7 @@ TInt TMdaifPlayback::Pump() {
 		iSubmitted = NKern::TickCount();
 		iOffset += words;
 		remaining -= words;
-		if (remaining >= KMdaifQueueWords || (!iPending && remaining >= KDspPcmWords))
+		if (remaining >= queueWords || (!iPending && remaining >= blockWords))
 			return iTimer.OneShot(1, iDfc);
 	}
 
@@ -267,7 +345,7 @@ TInt TMdaifPlayback::Pump() {
 		memmove(iSamples, iSamples + iOffset, remaining * sizeof(TUint16));
 	iWords = remaining;
 	iOffset = 0;
-	TInt r = iTimer.OneShot(remaining >= KDspPcmWords ? 1 : NKern::TimerTicks(KMdaifRefillMs), iDfc);
+	TInt r = iTimer.OneShot(remaining >= blockWords ? 1 : NKern::TimerTicks(KMdaifRefillMs), iDfc);
 	if (r == KErrNone && iPending) {
 		iPending = EFalse;
 		TPtrC8 response(iRequest.iData + EIsiData, 6);
@@ -278,7 +356,7 @@ TInt TMdaifPlayback::Pump() {
 
 void TMdaifPlayback::Poll(TAny* aSelf) {
 	TMdaifPlayback& stream = *static_cast<TMdaifPlayback*>(aSelf);
-	if (!stream.HasOwner()) {
+	if (stream.iSlot >= 0 && !stream.HasOwner()) {
 		stream.Stop(stream.iSlot);
 		return;
 	}
@@ -296,7 +374,7 @@ static void ReplyBuffers(const TIsiFrame& aRequest) {
 	data.FillZ(data.MaxLength());
 	for (TInt i = 0; i < KMdaifBufferCount; ++i) {
 		PutUint32(&data[2 + 4 * i], i * KMdaifBufferSize);
-		PutUint32(&data[2 + 4 * (KMdaifBufferCount + i)], KMdaifBufferSize);
+		PutUint32(&data[2 + 4 * (KMdaifBufferCount + i)], Mdaif::BufferSize(i));
 	}
 	IsiRouter::Reply(aRequest, EMdaifBuffersResp, data);
 }
@@ -355,16 +433,18 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 			reply[1] = data[1];
 			IsiRouter::Reply(aRequest, EMdaifCloseResp, reply);
 			return;
-		case EMdaifRoutesReq: {
-			TInt offset = 0;
-			while (offset + 2 <= length && GetUint16(data + offset) != 0xFF)
-				offset += 6;
-			if (offset + 2 > length)
+		case EMdaifRoutesReq:
+			if (!iPlayback.SetRoutes(data, length))
 				break;
 			reply.FillZ(2);
 			IsiRouter::Reply(aRequest, EMdaifRoutesResp, reply);
 			return;
-		}
+		case EMdaifGainReq:
+			if (!iPlayback.SetReceiverGain(data, length))
+				break;
+			reply.FillZ(2);
+			IsiRouter::Reply(aRequest, EMdaifGainResp, reply);
+			return;
 		case EMdaifEffectsReq:
 			if (length < 6 || GetUint16(data + 4) > (length - 6) / 4)
 				break;
