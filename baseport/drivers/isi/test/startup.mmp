@@ -3,6 +3,6 @@ targettype exe
 sourcepath .
 source startup.cpp
 library euser.lib
-capability MultimediaDD ReadDeviceData
+capability ReadDeviceData
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform

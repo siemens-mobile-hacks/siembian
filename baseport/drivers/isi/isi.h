@@ -53,6 +53,7 @@ public:
 	static void Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData);
 	static void NotIdentified(const TIsiFrame& aRequest);
 	static void Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData);
+	static TBool IsAttached(const TIsiFrame& aRequest);
 	static void Free(TIsiFrame* aFrame);
 	static TDfcQue* DfcQ();
 };

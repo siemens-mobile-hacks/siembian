@@ -35,6 +35,20 @@ static TInt CheckSim(RIscTest& aChannel) {
 	return aChannel.Exchange(KUnknown, KRejected);
 }
 
+static TInt CheckAudioAccess(RIscTest& aChannel) {
+	_LIT8(KVibra, "\x00\x00\x6c\x1c\x0a\x00\x00\x18\x03\x67\x40\x00\x04\xff\xff\xff");
+	_LIT8(KSet, "\x00\x00\x6c\x0b\x16\x00\x00\x18\x00\x14\x01\x04\x00\x00\x00\x01"
+		"\x03\x08\x02\x00\x00\x05\x00\x00\x00\x00\x00\x00");
+	_LIT8(KReset, "\x00\x00\x6c\x0b\x0a\x00\x00\x18\x00\x19\x01\x04\x02\x00\x00\x00");
+	_LIT8(KStop, "\x00\x00\x6c\x77\x06\x00\x00\x18\x01\x07\x00\x00");
+	const TDesC8* requests[] = { &KVibra, &KSet, &KReset, &KStop };
+	for (TInt i = 0; i < 4; ++i) {
+		if (aChannel.DoControl(17, &requests[i]) != KErrPermissionDenied)
+			return 22 + i;
+	}
+	return KErrNone;
+}
+
 static TInt CheckSelfTest(RIscTest& aChannel) {
 	_LIT8(KFirst, "\x00\x00\x6c\x35\x06\x00\x00\x18\x00\x02\x01\x00");
 	_LIT8(KStatus, "\x00\x6c\x00\x35\x06\x00\x18\x00\x00\x03\x00\x00");
@@ -132,6 +146,8 @@ GLDEF_C TInt E32Main() {
 	TInt r = CheckSim(channel);
 	if (r == KErrNone)
 		r = CheckSelfTest(channel);
+	if (r == KErrNone)
+		r = CheckAudioAccess(channel);
 	channel.Close();
 	if (r == KErrNone) {
 		r = CheckProductProfile(channel);

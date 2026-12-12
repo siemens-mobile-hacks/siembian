@@ -35,11 +35,15 @@ public:
 		TInt r = DoControl(17, &frame);
 		if (r != KErrNone)
 			return r;
+		return Receive(aExpected);
+	}
+
+	TInt Receive(const TDesC8& aExpected) {
 		TBuf8<64> reply;
 		TPckgBuf<TUint16> needed;
 		TRequestStatus status = KRequestPending;
 		TAny* args[] = {&status, &reply, &needed};
-		r = DoControl(4, args);
+		TInt r = DoControl(4, args);
 		if (r != KErrNone)
 			return r;
 		User::WaitForRequest(status);

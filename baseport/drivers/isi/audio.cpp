@@ -1,16 +1,6 @@
 #include <pmb8876_dsp.h>
 #include "isi.h"
 
-const TUint8 KResourceTone = 0x77;
-const TUint8 KToneUnavailable = 1;
-
-enum TToneMessage {
-	ETonePlayReq = 1,
-	ETonePlayResp = 2,
-	EToneStopReq = 7,
-	EToneStopResp = 8
-};
-
 const TUint8 KResourceAudio = 0x0B;
 const TUint8 KClientTypes[] = { 0x01, 0x0A, 0x03 };
 const TInt KClientCount = sizeof(KClientTypes) / sizeof(KClientTypes[0]);
@@ -122,31 +112,7 @@ TBool DAudioServer::ApplyParameters(const TUint16* aValues) {
 	return ETrue;
 }
 
-static void HandleToneRequest(const TIsiFrame& aRequest) {
-	TBuf8<2> data;
-	data.FillZ(2);
-	TInt length = aRequest.iLength - KIsiHeaderSize;
-	switch (aRequest.iData[EIsiMessage]) {
-		case ETonePlayReq:
-			if (length != 42)
-				break;
-			data[0] = KToneUnavailable;
-			IsiRouter::Reply(aRequest, ETonePlayResp, data);
-			return;
-		case EToneStopReq:
-			if (length != 2)
-				break;
-			IsiRouter::Reply(aRequest, EToneStopResp, data);
-			return;
-	}
-	IsiRouter::NotIdentified(aRequest);
-}
-
 void DAudioServer::HandleRequest(const TIsiFrame& aRequest) {
-	if (aRequest.iData[EIsiResource] == KResourceTone) {
-		HandleToneRequest(aRequest);
-		return;
-	}
 	TAudioSession& session = iSessions[aRequest.iData[EIsiSenderObject]];
 	if (session.iSession != aRequest.iSenderSession) {
 		session.iSession = aRequest.iSenderSession;
@@ -277,6 +243,5 @@ TInt AudioStart() {
 	if (server == NULL)
 		return KErrNoMemory;
 	IsiRouter::Register(KResourceAudio, server);
-	IsiRouter::Register(KResourceTone, server);
 	return KErrNone;
 }

@@ -35,6 +35,7 @@ public:
 	TInt Create();
 	TInt Attach(MIsiEndpoint* aEndpoint, TInt aObject, const TDesC8* aServedResources);
 	void Detach(MIsiEndpoint* aEndpoint);
+	TBool IsAttached(const TIsiFrame& aRequest);
 	TInt Subscribe(MIsiEndpoint* aEndpoint, const TDesC8& aIndications);
 	TInt Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame);
 	void Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData);
@@ -131,6 +132,13 @@ TInt DIsiRouter::Attach(MIsiEndpoint* aEndpoint, TInt aObject, const TDesC8* aSe
 	}
 	Unlock();
 	return KErrNone;
+}
+
+TBool DIsiRouter::IsAttached(const TIsiFrame& aRequest) {
+	Lock();
+	TBool attached = iEndpoints[aRequest.iData[EIsiSenderObject]].iSession == aRequest.iSenderSession;
+	Unlock();
+	return attached;
 }
 
 void DIsiRouter::Detach(MIsiEndpoint* aEndpoint) {
@@ -357,6 +365,10 @@ void IsiRouter::Register(TUint8 aResource, MIsiServer* aServer) {
 
 void IsiRouter::Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData) {
 	TheIsiRouter->Reply(aRequest, aMessage, aData);
+}
+
+TBool IsiRouter::IsAttached(const TIsiFrame& aRequest) {
+	return TheIsiRouter->IsAttached(aRequest);
 }
 
 void IsiRouter::NotIdentified(const TIsiFrame& aRequest) {
