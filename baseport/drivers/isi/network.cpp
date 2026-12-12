@@ -24,6 +24,7 @@ enum TNetSubBlock {
 };
 
 enum TNetRegStatus {
+	ENetNoServiceNotSearching = 0x05,
 	ENetNoServiceNoSim = 0x06,
 	ENetPowerOff = 0x08
 };
@@ -63,7 +64,8 @@ void DNetworkServer::HandleRequest(const TIsiFrame& aRequest) {
 		data[1] = 2;
 		data[2] = ENetRegInfoCommon;
 		data[3] = KRegInfoSize;
-		data[4] = MtcIsRfActive() ? ENetNoServiceNoSim : ENetPowerOff;
+		TNetRegStatus status = SimIsPresent() ? ENetNoServiceNotSearching : ENetNoServiceNoSim;
+		data[4] = MtcIsRfActive() ? status : ENetPowerOff;
 		data[5] = KNetSelectAutomatic;
 		data[2 + KRegInfoSize] = ENetGsmRegInfo;
 		data[3 + KRegInfoSize] = KGsmRegInfoSize;

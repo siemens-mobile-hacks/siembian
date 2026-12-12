@@ -53,7 +53,8 @@ fi
 OURS_SIZE=$(printf "0x%X" $((ROM_SIZE - CORE_SIZE)))
 OURS_BASE=$(printf "0x%X" $((0xF8000000 + CORE_SIZE)))
 sed -e "s/^romsize=.*/romsize=$OURS_SIZE/" -e "s/^romlinearbase=.*/romlinearbase=$OURS_BASE/" \
-	-e "s|^romname=.*|romname=$OUT/ours.img|" "$ROM/hybrid.oby" | cat - "$OUT/files.oby" > "$OUT/ours.oby"
+	-e "s|^romname=.*|romname=$OUT/ours.img|" \
+	-e "/^romchecksum=/r $OUT/files.oby" "$ROM/hybrid.oby" > "$OUT/ours.oby"
 build/hosttools/rombuild -logfile="$OUT/rombuild.log" "$OUT/ours.oby"
 python3 tools/romlink.py "$DONOR/core.rom" "$OUT/ours.img" "$OUT/hybrid.img" --keep-both drtaeabi.dll \
 	--keep-both scppnwdl.dll "$@" --share drtaeabi.dll "$COMPSUPP/drtaeabiu.def" "$COMPSUPP/drtaeabi_gcceu.def"

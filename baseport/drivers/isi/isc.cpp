@@ -267,6 +267,7 @@ TInt DIscChannel::Send(TAny* aArgs) {
 		return KErrNoMemory;
 	Kern::KUDesGet(*frame, *static_cast<const TDesC8*>(message));
 	TInt r = IsiRouter::Send(this, *frame);
+	frame->FillZ();
 	NKern::ThreadEnterCS();
 	delete frame;
 	NKern::ThreadLeaveCS();

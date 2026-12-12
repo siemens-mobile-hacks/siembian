@@ -69,6 +69,8 @@ TInt AccessoryStart();
 TInt AudioStart();
 TInt MdaifStart();
 TInt SimStart();
+TBool SimIsPresent();
+TBool SimAccessAllowed(TUint8 aResource, TUint8 aMessage);
 TInt SelfTestStart();
 TInt NetworkStart();
 

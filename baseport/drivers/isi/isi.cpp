@@ -74,6 +74,7 @@ static TIsiFrame* NewFrame() {
 
 static void FreeFrame(TIsiFrame* aFrame) {
 	NKern::ThreadEnterCS();
+	memclr(aFrame->iData, aFrame->iLength);
 	Kern::Free(aFrame);
 	NKern::ThreadLeaveCS();
 }
@@ -172,6 +173,8 @@ TInt DIsiRouter::Subscribe(MIsiEndpoint* aEndpoint, const TDesC8& aIndications) 
 TInt DIsiRouter::Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame) {
 	if (aFrame.Length() < KIsiHeaderSize || aFrame.Length() > KIsiMaxFrame)
 		return KErrArgument;
+	if (!SimAccessAllowed(aFrame[EIsiResource], aFrame[EIsiMessage]))
+		return KErrPermissionDenied;
 	TIsiFrame* frame = NewFrame();
 	if (frame == NULL)
 		return KErrNoMemory;
