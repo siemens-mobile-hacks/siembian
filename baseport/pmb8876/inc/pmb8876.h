@@ -10,8 +10,7 @@ const TPhysAddr KHwPhysMciFifo = (TPhysAddr)&MCI_FIFO(0);
 const TPhysAddr KHwPhysSimTx = (TPhysAddr)&SIM_TXB;
 const TPhysAddr KHwPhysSimRx = (TPhysAddr)&SIM_RXB;
 
-// The bootstrap maps the modules from KPrimaryIOBase in the order of GetHwBanks in pmb8876.s, one 4 KB page
-// each but DIF and I2C
+// The bootstrap maps the modules from KPrimaryIOBase in the order of GetHwBanks in pmb8876.s
 const TUint KHwLinSeparation = 0x1000;
 const TLinAddr KHwBaseUsart0 = KPrimaryIOBase + 0 * KHwLinSeparation;
 const TLinAddr KHwBaseVic = KPrimaryIOBase + 1 * KHwLinSeparation;
@@ -30,7 +29,7 @@ const TLinAddr KHwBaseGptu1 = KPrimaryIOBase + 33 * KHwLinSeparation;
 const TLinAddr KHwBaseMmci = KPrimaryIOBase + 34 * KHwLinSeparation;		// 2 pages: the wrapper and the PL180 at 0x1000
 const TLinAddr KHwBaseAdc = KPrimaryIOBase + 36 * KHwLinSeparation;
 const TLinAddr KHwBaseDsp = KPrimaryIOBase + 37 * KHwLinSeparation;
-const TLinAddr KHwBaseSim = KPrimaryIOBase + 39 * KHwLinSeparation;
+const TLinAddr KHwBaseSim = KPrimaryIOBase + 40 * KHwLinSeparation;
 
 #undef SIM_BASE
 #define SIM_BASE	KHwBaseSim
