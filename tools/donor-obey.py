@@ -7,25 +7,16 @@ The window server configuration is the donor's for our display, written to --wsi
 """
 import argparse
 import os
-import re
 
 from romlink import Rom, ROM_BASE
+from rofs import portrait_wsini
 
 SKIP_EXTENSIONS = {
 	"aac", "wav", "m4a", "mp3", "amr", "mid", "rng", "3gp", "mp4", "mxmf", "awb", "sis",
 	"r02", "r03", "r04", "r37", "h01", "h02", "h03", "h04", "h37",
 }
 
-
 WSINI_PATH = "system/data/wsini.ini"
-
-
-def write_wsini(source: str, target: str) -> None:
-	"""The donor's window server configuration for a display of one portrait screen mode in 16-bit colour."""
-	text = open(source, "rb").read().decode("utf-16")
-	text = re.sub(r"(?m)^WINDOWMODE [^\r\n]*", "WINDOWMODE COLOR64K", text)
-	text = re.sub(r"(?m)^(SCR_\w+2|S60_SCR_\w+2|S60_HWSTATE_\w+) .*\r?\n", "", text)
-	open(target, "wb").write(text.encode("utf-16"))
 
 
 def main() -> None:
@@ -54,7 +45,7 @@ def main() -> None:
 					continue
 				files[target.lower()] = (source, target)
 	wsini_source, wsini_target = files.pop(WSINI_PATH)
-	write_wsini(wsini_source, args.wsini)
+	open(args.wsini, "wb").write(portrait_wsini(open(wsini_source, "rb").read()))
 	files[WSINI_PATH] = (args.wsini, wsini_target)
 	for key in sorted(files):
 		source, target = files[key]

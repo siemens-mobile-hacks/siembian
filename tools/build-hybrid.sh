@@ -1,8 +1,5 @@
 #!/bin/sh
-# Build the hybrid ROM of the board variant (BOARD, tools/board.sh): the core ROM of a donor firmware (SIMBA_DONOR,
-# the directory of its FPSX files, N73 RM-133 v4.0839.42) with our kernel side and base services, and the donor's
-# ROFS and ROFX files; written into the phone's fullflash SIMBA_BASE_FULLFLASH as build/simba-hybrid-*.bin.
-# Run tools/build-kernel.sh, tools/build-user.sh and tools/build-bootstrap.sh first.
+# Build the N73 or E50 hybrid with rombuild, the Siemens base port and the donor's S60 user side.
 set -eu
 cd "$(dirname "$0")/.."
 . tools/board.sh
@@ -18,22 +15,48 @@ if [ ! -d "${SIMBA_DONOR:-}" ]; then
 	echo "SIMBA_DONOR must name the directory of the donor firmware's FPSX files" >&2
 	exit 1
 fi
-DONOR="$PWD/build/donor"
-OUT="$PWD/build/hybrid"
 COMPSUPP=symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/compsupp/eabi
-mkdir -p "$OUT"
-[ -f "$DONOR/core.rom" ] || python3 tools/donor-extract.py "$SIMBA_DONOR" "$DONOR"
-python3 tools/donor-obey.py "$DONOR" --skip "[A000028F].rsc" --skip usbuinotif.dll --wsini "$OUT/Wsini.ini" \
-	> "$OUT/donor.oby"
-# Our part follows the donor's core ROM of 0x1500000 bytes at 0xF8000000 (romlinearbase in hybrid.oby)
-OURS_SIZE=$(printf "0x%X" $((ROM_SIZE - 0x1500000)))
-sed "s/^romsize=.*/romsize=$OURS_SIZE/" "$VARIANT_DIR/rom/hybrid.oby" | cat - "$VARIANT_DIR/rom/system.oby" \
-	"$OUT/donor.oby" > "$OUT/ours.oby"
+ROM="$VARIANT_DIR/rom"
+if [ "$#" -eq 1 ] && { [ "$1" = --rm170 ] || [ "$1" = --rm170-test ]; }; then
+	NAME="hybrid-${1#--}"
+	OUT="$PWD/build/$NAME"
+	DONOR="$OUT/donor"
+	python3 tools/donor-extract.py --rm170 "$SIMBA_DONOR" "$DONOR"
+	if [ "$MEMORY" = 16m ]; then
+		ROM_SIZE=0x3680000
+	fi
+	CORE_SIZE=0x1B00000
+	cp "$ROM/estart.txt" "$OUT/estart.txt"
+	echo "Z: 2  EROFS Rofs 0 FS_COMPOSITE" >> "$OUT/estart.txt"
+	sed "s|$ROM/estart.txt|$OUT/estart.txt|" "$ROM/system.oby" > "$OUT/files.oby"
+	cat "$ROM/rm170.oby" >> "$OUT/files.oby"
+	if [ "$1" = --rm170-test ]; then
+		python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/rofs/test/rofs.mmp
+		printf '%s\n' 'file= build/epoc32/release/armv5/urel/rofstest.exe \sys\bin\sysstart.exe' >> "$OUT/files.oby"
+	fi
+	set -- --rofs "$DONOR/rofs.img"
+elif [ "$#" -eq 0 ]; then
+	NAME=hybrid
+	DONOR="$PWD/build/donor"
+	OUT="$PWD/build/$NAME"
+	mkdir -p "$OUT"
+	[ -f "$DONOR/core.rom" ] || python3 tools/donor-extract.py "$SIMBA_DONOR" "$DONOR"
+	python3 tools/donor-obey.py "$DONOR" --skip "[A000028F].rsc" --skip usbuinotif.dll --wsini "$OUT/Wsini.ini" \
+		> "$OUT/donor.oby"
+	CORE_SIZE=0x1500000
+	cat "$ROM/system.oby" "$OUT/donor.oby" > "$OUT/files.oby"
+	set -- --drop usbuinotif.dll --drop drmbb5keystorage.dll
+else
+	echo "usage: tools/build-hybrid.sh [--rm170 | --rm170-test]" >&2
+	exit 1
+fi
+OURS_SIZE=$(printf "0x%X" $((ROM_SIZE - CORE_SIZE)))
+OURS_BASE=$(printf "0x%X" $((0xF8000000 + CORE_SIZE)))
+sed -e "s/^romsize=.*/romsize=$OURS_SIZE/" -e "s/^romlinearbase=.*/romlinearbase=$OURS_BASE/" \
+	-e "s|^romname=.*|romname=$OUT/ours.img|" "$ROM/hybrid.oby" | cat - "$OUT/files.oby" > "$OUT/ours.oby"
 build/hosttools/rombuild -logfile="$OUT/rombuild.log" "$OUT/ours.oby"
 python3 tools/romlink.py "$DONOR/core.rom" "$OUT/ours.img" "$OUT/hybrid.img" --keep-both drtaeabi.dll \
-	--keep-both scppnwdl.dll --drop usbuinotif.dll --drop drmbb5keystorage.dll \
-	--share drtaeabi.dll "$COMPSUPP/drtaeabiu.def" \
-	"$COMPSUPP/drtaeabi_gcceu.def"
-python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/hybrid.img" "build/simba-hybrid-$IMAGE_NAME.bin" \
+	--keep-both scppnwdl.dll "$@" --share drtaeabi.dll "$COMPSUPP/drtaeabiu.def" "$COMPSUPP/drtaeabi_gcceu.def"
+python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/hybrid.img" "build/simba-$NAME-$IMAGE_NAME.bin" \
 	--flash-size "$FLASH_SIZE" --rom-size "$ROM_SIZE"
-echo "built build/simba-hybrid-$IMAGE_NAME.bin"
+echo "built build/simba-$NAME-$IMAGE_NAME.bin"

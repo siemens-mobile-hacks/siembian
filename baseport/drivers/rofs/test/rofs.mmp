@@ -1,0 +1,8 @@
+target rofstest.exe
+targettype exe
+sourcepath .
+source rofs.cpp
+library euser.lib efsrv.lib
+capability AllFiles TCB
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

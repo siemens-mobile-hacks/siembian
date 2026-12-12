@@ -7,4 +7,7 @@
 #define NOR_NUMMEDIA 1
 #define NOR_DRIVENAME "Nor"
 
+#define MEDIA_DEVICE_ROFS EFixedMedia4
+#define ROFS_DRIVELIST 2
+
 #endif

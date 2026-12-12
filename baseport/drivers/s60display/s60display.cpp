@@ -10,6 +10,7 @@
 _LIT(KDisplayDriverName, "DisplayDriver");
 const TInt KDisplayVersionMajor = 1;
 const TInt KDisplayVersionMinor = 1;
+const TInt KDisplayBuildRm170 = 1063;
 const TInt KDisplayVersionBuild = 1071;
 
 enum TDisplayControl {
@@ -17,6 +18,7 @@ enum TDisplayControl {
 	EDisplayUpdateRect = 9,
 	EDisplaySetScreen = 10,
 	EDisplayGetInfo = 11,
+	EDisplayGetRotationRm170 = 25,
 	EDisplayGetRotation = 26,
 	EDisplayGetScanLineBytes = 31,
 	EDisplayCancelEvents = 36,
@@ -38,15 +40,15 @@ enum TDisplayColourMode {
 	EColourMode16MU = 1
 };
 
-// The words of EDisplayGetInfo, 0x5C bytes as r_display.dll of the N73 keeps them. Words 20 and 21 are set on the
-// N73 and their meaning is not known.
 enum TDisplayInfoWord {
 	EInfoPresent = 0,
 	EInfoHeight = 6,
 	EInfoWidth = 7,
+	EInfoColour64KRm170 = 12,
 	EInfoColour64K = 13,
 	EInfoConstant20 = 20,
 	EInfoConstant21 = 21,
+	EInfoWordsRm170 = 0x58 / 4,
 	EInfoWords = 0x5C / 4
 };
 
@@ -61,6 +63,7 @@ public:
 class DDisplayChannel : public DLogicalChannelBase {
 public:
 	virtual ~DDisplayChannel();
+	virtual TInt DoCreate(TInt aUnit, const TDesC8* aInfo, const TVersion& aVer);
 	virtual TInt Request(TInt aReqNo, TAny* a1, TAny* a2);
 private:
 	TInt Control(TInt aFunction, TAny* a1);
@@ -72,6 +75,7 @@ private:
 	TRequestStatus* iEventStatus;
 	TBool iFrozen;
 	TInt iFrozenUpdates;
+	TBool iRm170;
 };
 
 DDisplayDevice::DDisplayDevice() {
@@ -92,6 +96,15 @@ TInt DDisplayDevice::Create(DLogicalChannelBase*& aChannel) {
 
 DDisplayChannel::~DDisplayChannel() {
 	CompleteEvent(KErrCancel);
+}
+
+TInt DDisplayChannel::DoCreate(TInt, const TDesC8*, const TVersion& aVer) {
+	if (aVer.iMajor != KDisplayVersionMajor || aVer.iMinor != KDisplayVersionMinor)
+		return KErrNotSupported;
+	if (aVer.iBuild != KDisplayVersionBuild && aVer.iBuild != KDisplayBuildRm170)
+		return KErrNotSupported;
+	iRm170 = aVer.iBuild == KDisplayBuildRm170;
+	return KErrNone;
 }
 
 TInt DDisplayChannel::Request(TInt aReqNo, TAny* a1, TAny* a2) {
@@ -120,7 +133,10 @@ TInt DDisplayChannel::Control(TInt aFunction, TAny* a1) {
 			return reinterpret_cast<TInt>(a1) == 0 ? KErrNone : KErrNotSupported;
 		case EDisplayGetInfo:
 			return GetInfo(a1);
+		case EDisplayGetRotationRm170:
 		case EDisplayGetRotation: {
+			if (aFunction != (iRm170 ? EDisplayGetRotationRm170 : EDisplayGetRotation))
+				return KErrNotSupported;
 			TInt rotation = 0;
 			kumemput32(a1, &rotation, sizeof(rotation));
 			return KErrNone;
@@ -177,10 +193,11 @@ TInt DDisplayChannel::GetInfo(TAny* aInfo) {
 	info[EInfoPresent] = 1;
 	info[EInfoHeight] = frame.iSizeInPixels.iHeight;
 	info[EInfoWidth] = frame.iSizeInPixels.iWidth;
-	info[EInfoColour64K] = 1;
+	info[iRm170 ? EInfoColour64KRm170 : EInfoColour64K] = 1;
 	info[EInfoConstant20] = 1;
 	info[EInfoConstant21] = 1;
-	kumemput32(aInfo, info, sizeof(info));
+	TInt words = iRm170 ? EInfoWordsRm170 : EInfoWords;
+	kumemput32(aInfo, info, words * sizeof(TUint32));
 	return KErrNone;
 }
 

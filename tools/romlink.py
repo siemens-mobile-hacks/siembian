@@ -14,6 +14,8 @@ import re
 import struct
 import sys
 
+import rofs
+
 ROM_BASE = 0xF8000000
 KENTRY_ATT_DIR = 0x10
 HDR = {
@@ -144,6 +146,7 @@ def main() -> None:
 	parser.add_argument("donor", help="donor XIP core ROM linked at 0xF8000000")
 	parser.add_argument("ours", help="our rombuild ROM")
 	parser.add_argument("output")
+	parser.add_argument("--rofs", help="ROFS volume to compress and append to the ROM")
 	parser.add_argument("--keep-both", action="append", default=[],
 		help="a file name present in both ROMs that each side keeps for itself; ours gets the --rename prefix")
 	parser.add_argument("--rename-prefix", default="simba_")
@@ -341,11 +344,18 @@ def main() -> None:
 		+ struct.pack("<I", limit or 0xFFFFFFFF))
 
 	boot = ours.data[:ours.header("iRomRootDirectoryList") - ours.base]
-	if len(boot) > donor.header("iRomRootDirectoryList") - ROM_BASE:
-		raise SystemExit(f"our bootstrap ({len(boot):#x} bytes) does not fit before the donor directory")
+	if len(boot) > min(addr for _, _, size, addr, _ in donor_files if size) - ROM_BASE:
+		raise SystemExit(f"our bootstrap ({len(boot):#x} bytes) overlaps the first donor file")
 	out[0:len(boot)] = boot
-	total = (len(out) + 0xFFF) & ~0xFFF
-	out += b"\xff" * (total - len(out))
+	packed = b""
+	if args.rofs:
+		with open(args.rofs, "rb") as source:
+			volume = source.read()
+		packed = rofs.pack(volume)
+		print(f"ROFS: {len(volume)} bytes, {len(packed)} bytes with LZ4 and index")
+	out += b"\xff" * (-(len(out) + len(packed)) & 0xFFF)
+	out += packed
+	total = len(out)
 	put32(ROM_BASE + HDR["iRomBase"], ROM_BASE)
 	put32(ROM_BASE + HDR["iRomSize"], total)
 	put32(ROM_BASE + HDR["iRomRootDirectoryList"], root_list)

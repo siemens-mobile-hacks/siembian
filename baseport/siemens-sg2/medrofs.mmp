@@ -1,0 +1,17 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(medrofs,pdd)
+targettype			pdd
+romtarget			medrofs.pdd
+
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+USERINCLUDE			inc
+USERINCLUDE			../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/include/drivers
+sourcepath			../drivers/rofs
+source				medrofs.cpp
+library				elocd.lib
+epocallowdlldata
+uid					0 0x100000d8
+capability			all
+vendorid			0x70000001

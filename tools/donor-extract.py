@@ -1,19 +1,29 @@
 #!/usr/bin/env python3
 """Unpack a Nokia BB5 S60 firmware package (FPSX files) into what the hybrid ROM build takes.
 
-OUT gets core.rom (the XIP ROM of the core image), rofs/ (the files of the ROFS image) and rofx/ (the files the
-ROFX image adds; it lists the ROFS files too). Tested with the N73 RM-133 v4.0839.42 package.
+The N73 RM-133 v4.0839.42 build takes core.rom and the files from the ROFS and ROFx images.
+The E50 RM-170 v07.36 build takes core.rom and one combined ROFS volume.
 """
 import argparse
 import glob
 import os
 import struct
 import zlib
+from collections.abc import Iterator
+from pathlib import Path
+
+from rofs import portrait_wsini
 
 BLOCK_CODE = 0x17
 BLOCK_CERT = 0x27
 BLOCK_CORE_CERT = 0x28
 BLOCK_USER_AREA = 0x2E
+BLOCK_LENGTH_OFFSET = {
+	BLOCK_CODE: 6,
+	BLOCK_CERT: 37,
+	BLOCK_CORE_CERT: 37,
+	BLOCK_USER_AREA: 17,
+}
 # The core image is a header of 0x3D0 bytes, then raw deflate; the XIP ROM starts 0x30 bytes into the output
 CORE_HEADER = 0x3D0
 CORE_ROM_START = 0x30
@@ -27,30 +37,42 @@ class Group:
 		self.code: list[tuple[int, bytes]] = []
 
 
-def read_groups(path: str, groups: dict[str, Group]) -> None:
-	"""Adds the blocks of an FPSX file to their groups, the code as (flash offset, data) in file order."""
-	data = open(path, "rb").read()
-	if data[0] != 0xB2:
+def read_blocks(path: str) -> Iterator[tuple[int, bytes, int, bytes]]:
+	data = Path(path).read_bytes()
+	if len(data) < 5 or data[0] != 0xB2:
 		raise SystemExit(f"{path}: not an FPSX file")
 	pos = 5 + struct.unpack(">I", data[1:5])[0]
-	group = Group()
+	if pos > len(data):
+		raise SystemExit(f"{path}: truncated FPSX header")
 	while pos < len(data):
+		if len(data) - pos < 5:
+			raise SystemExit(f"{path}: truncated FPSX block header")
 		block_type, header_size = data[pos + 2], data[pos + 3]
+		if pos + 5 + header_size > len(data):
+			raise SystemExit(f"{path}: truncated FPSX block header")
 		header = data[pos + 4:pos + 4 + header_size]
-		pos += 4 + header_size + 1
-		if block_type == BLOCK_CODE:
-			length, offset = struct.unpack(">II", header[6:14])
-		elif block_type in (BLOCK_CERT, BLOCK_CORE_CERT):
-			length, offset = struct.unpack(">II", header[37:45])
-			group = groups.setdefault(header[20:32].rstrip(b"\0 ").decode("ascii"), Group())
-			group.certificate = data[pos:pos + length]
-		elif block_type == BLOCK_USER_AREA:
-			length, offset = struct.unpack(">II", header[17:25])
-		else:
+		pos += 5 + header_size
+		fields = BLOCK_LENGTH_OFFSET.get(block_type)
+		if fields is None:
 			length, offset = 0, 0
-		if block_type == BLOCK_CODE:
-			group.code.append((offset, data[pos:pos + length]))
+		else:
+			if header_size < fields + 8:
+				raise SystemExit(f"{path}: short FPSX block header for type {block_type:#x}")
+			length, offset = struct.unpack_from(">II", header, fields)
+		if pos + length > len(data):
+			raise SystemExit(f"{path}: truncated FPSX block")
+		yield block_type, header, offset, data[pos:pos + length]
 		pos += length
+
+
+def read_groups(path: str, groups: dict[str, Group]) -> None:
+	group = Group()
+	for kind, header, offset, data in read_blocks(path):
+		if kind in (BLOCK_CERT, BLOCK_CORE_CERT):
+			group = groups.setdefault(header[20:32].rstrip(b"\0 ").decode("ascii"), Group())
+			group.certificate = data
+		elif kind == BLOCK_CODE:
+			group.code.append((offset, data))
 
 
 def assemble(blocks: list[tuple[int, bytes]]) -> bytes:
@@ -69,61 +91,125 @@ def unpack_core(group: Group) -> bytes:
 	return zlib.decompressobj(-15).decompress(stream[CORE_HEADER:])[CORE_ROM_START:]
 
 
-def rofs_entry(image: bytes, pos: int) -> tuple[int, int, int, str]:
+def rofs_entry(image: bytes, pos: int, end: int) -> tuple[int, int, int, str]:
 	"""A ROFS directory entry (fileserver/inc/rofs.h): its size, the file's size and address, and its name."""
+	if pos + 30 > end:
+		raise SystemExit("truncated ROFS entry")
 	size, = struct.unpack_from("<H", image, pos)
 	name_offset, _att, file_size, file_address, _att_extra, name_length = struct.unpack_from("<BBIIBB", image, pos + 18)
-	name = image[pos + name_offset:pos + name_offset + 2 * name_length].decode("utf-16le")
+	name_end = name_offset + 2 * name_length
+	if name_offset < 30 or name_end > size or pos + name_end > end:
+		raise SystemExit("invalid ROFS name extent")
+	if pos + size > ((end + 3) & ~3):
+		raise SystemExit("invalid ROFS entry extent")
+	name = image[pos + name_offset:pos + name_end].decode("utf-16le")
+	if not name or name in (".", "..") or "/" in name or "\\" in name:
+		raise SystemExit(f"invalid ROFS entry name {name!r}")
 	return size, file_size, file_address, name
 
 
-def write_rofs(image: bytes, out: str) -> int:
-	"""Writes the files of a ROFS image (TRofsHeader). Its addresses start at its base, where its header is: an
-	extension image (ROFX) also lists the files of the image it extends, below its base."""
-	header_size = image[4]
-	tree_address, = struct.unpack_from("<I", image, 8)
-	base = tree_address - header_size
-	count = 0
+def rofs_files(image: bytes, base: int) -> Iterator[tuple[str, int, int, int]]:
+	seen = set()
 
-	def walk(dir_address: int, path: str) -> None:
-		nonlocal count
-		dir_pos = dir_address - base
-		dir_size, _pad, first, files_address, files_size = struct.unpack_from("<HBBII", image, dir_pos)
-		pos = dir_pos + first
-		while pos < dir_pos + dir_size:
-			size, _file_size, address, name = rofs_entry(image, pos)
-			if size == 0:
-				break
-			walk(address, f"{path}/{name}")
+	def walk(directory: int, path: str) -> Iterator[tuple[str, int, int, int]]:
+		if directory in seen or directory < image[4] or directory + 12 > len(image):
+			raise SystemExit("invalid ROFS directory address")
+		seen.add(directory)
+		dir_size, _pad, first, files, length = struct.unpack_from("<HBBII", image, directory)
+		if first < 12 or first > dir_size or directory + dir_size > len(image):
+			raise SystemExit("invalid ROFS directory extent")
+		pos = directory + first
+		while pos < directory + dir_size:
+			size, _, address, name = rofs_entry(image, pos, directory + dir_size)
+			yield from walk(address - base, f"{path}/{name}")
 			pos += size
-		pos = files_address - base
-		while pos < files_address - base + files_size:
-			size, file_size, address, name = rofs_entry(image, pos)
-			if size == 0:
-				break
+		pos = files - base
+		end = pos + length
+		if length and (pos < 0 or end > len(image)):
+			raise SystemExit("invalid ROFS file list")
+		while pos < end:
+			size, file_size, address, name = rofs_entry(image, pos, end)
 			if address >= base:
-				target = f"{out}{path}/{name}"
-				os.makedirs(os.path.dirname(target), exist_ok=True)
-				open(target, "wb").write(image[address - base:address - base + file_size])
-				count += 1
+				if address - base + file_size > len(image):
+					raise SystemExit(f"invalid ROFS file extent for {name!r}")
+				yield f"{path}/{name}", pos, address - base, file_size
 			pos += size
 
-	walk(tree_address, "")
+	yield from walk(image[4], "")
+
+
+def write_rofs(image: bytes, out: str) -> int:
+	tree_address, = struct.unpack_from("<I", image, 8)
+	count = 0
+	for path, _, offset, size in rofs_files(image, tree_address - image[4]):
+		target = Path(out + path)
+		target.parent.mkdir(parents=True, exist_ok=True)
+		target.write_bytes(image[offset:offset + size])
+		count += 1
 	return count
+
+
+def extract_rm170(package: Path, out: Path) -> None:
+	"""RM-170 v07.36 has uncompressed XIP at NOR offset 0x381000 and ROFS/ROFx on the second flash."""
+	nor = bytearray()
+	volume = bytearray()
+	for filename in ("RM170p_0736.C01", "RM170p_0736.L14"):
+		for kind, header, offset, block in read_blocks(str(package / filename)):
+			if kind != BLOCK_CODE:
+				continue
+			if header[1] == 0 and offset >= 0x380400:
+				if offset != 0x380400 + len(nor):
+					raise SystemExit("non-contiguous RM-170 core")
+				nor.extend(block)
+			elif header[1] == 3:
+				if offset < len(volume) or offset + len(block) > 0x3600000:
+					raise SystemExit("invalid RM-170 ROFS block")
+				volume.extend(b"\xff" * (offset - len(volume)))
+				volume.extend(block)
+	core = nor[0xC00:]
+	if len(core) != 0x1A27000 or struct.unpack_from("<II", core, 0x8C) != (0xF8000000, 0x1B00000):
+		raise SystemExit("invalid RM-170 XIP ROM")
+	if len(volume) < 48 or volume[:4] != b"ROFS":
+		raise SystemExit("invalid RM-170 ROFS volume")
+	extension, = struct.unpack_from("<I", volume, 44)
+	if extension + 48 > len(volume) or volume[extension:extension + 4] != b"ROFx":
+		raise SystemExit("missing RM-170 ROFx extension")
+	image_size, = struct.unpack_from("<I", volume, extension + 36)
+	if image_size < 48 or extension + image_size > len(volume):
+		raise SystemExit("truncated RM-170 ROFx extension")
+	rofx = volume[extension:extension + image_size]
+	for path, entry, offset, size in rofs_files(rofx, extension):
+		if path.lower() == "/system/data/wsini.ini":
+			wsini = portrait_wsini(rofx[offset:offset + size])
+			if len(wsini) > size:
+				raise SystemExit("window server configuration exceeds its ROFS slot")
+			struct.pack_into("<I", volume, extension + entry + 20, len(wsini))
+			volume[extension + offset:extension + offset + len(wsini)] = wsini
+			break
+	else:
+		raise SystemExit("RM-170 Wsini.ini missing")
+	(out / "core.rom").write_bytes(core)
+	(out / "rofs.img").write_bytes(volume)
 
 
 def main() -> None:
 	parser = argparse.ArgumentParser()
-	parser.add_argument("package", help="directory with the firmware's .fpsx (or .C00) and ROFX (.V08) files")
+	parser.add_argument("package", help="directory containing the donor firmware package")
 	parser.add_argument("out")
+	parser.add_argument("--rm170", action="store_true", help="extract RM-170 v07.36 as core.rom and rofs.img")
 	args = parser.parse_args()
+	os.makedirs(args.out, exist_ok=True)
+	if args.rm170:
+		extract_rm170(Path(args.package), Path(args.out))
+		return
 
 	groups: dict[str, Group] = {}
 	for path in sorted(glob.glob(os.path.join(args.package, "*"))):
 		if os.path.splitext(path)[1].lower() in (".fpsx", ".c00", ".v08"):
 			read_groups(path, groups)
-	os.makedirs(args.out, exist_ok=True)
 
+	if not {"SOS*CORE", "SOS+ROFS", "SOS+ROFX"}.issubset(groups):
+		raise SystemExit("missing N73 firmware images, use --rm170 for the E50 package")
 	core = unpack_core(groups["SOS*CORE"])
 	open(os.path.join(args.out, "core.rom"), "wb").write(core)
 	print(f"core.rom: {len(core)} bytes")
