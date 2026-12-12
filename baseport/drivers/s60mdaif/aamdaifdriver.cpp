@@ -24,6 +24,8 @@ __ASSERT_COMPILE(sizeof(TMdaifMap) == 16);
 class DMdaifChannel : public DLogicalChannelBase {
 public:
 	~DMdaifChannel() {
+		if (iBuffers)
+			Mdaif::Unmap(iBuffers->iAddress);
 		delete iDirectory;
 		delete iBuffers;
 	}
@@ -54,16 +56,14 @@ public:
 
 TInt DMdaifChannel::DoCreate(TInt, const TDesC8*, const TVersion& aVersion) {
 	DProcess* process = &Kern::CurrentProcess();
-	TSecurityPolicy vendor(TVendorId(0x101fb657), ECapabilityMultimediaDD, ECapabilityCommDD);
-	TSecurityPolicy server(TSecureId(0x101f457f));
-	if (!vendor.CheckPolicy(process) || !server.CheckPolicy(process))
+	if (!Mdaif::CheckAccess(process))
 		return KErrPermissionDenied;
 	if (!iDevice->QueryVersionSupported(aVersion))
 		return KErrNotSupported;
 	TInt r = Pmb8876Dsp::CheckRuntime();
 	if (r != KErrNone)
 		return r;
-	r = DSharedIoBuffer::New(iBuffers, KMdaifBufferSize * KMdaifBufferCount, EMapAttrUserRw);
+	r = DSharedIoBuffer::New(iBuffers, Kern::RoundToPageSize(KMdaifBufferSize * KMdaifBufferCount), EMapAttrUserRw);
 	if (r != KErrNone)
 		return r;
 	memclr(reinterpret_cast<TAny*>(iBuffers->iAddress), iBuffers->iSize);
@@ -100,12 +100,15 @@ TInt DMdaifChannel::Request(TInt aFunction, TAny* a1, TAny*) {
 		return Kern::ThreadRawWrite(client, map.iResult, &iDirectory->iUserAddress, sizeof(TLinAddr));
 	}
 	TUint32 offset = map.iAddress - KMdaifBufferBase;
-	if (offset >= iBuffers->iSize || map.iWritable != 1)
+	if (offset >= KMdaifBufferSize * KMdaifBufferCount || map.iWritable != 1)
 		return KErrNotSupported;
 	if (offset % KMdaifBufferSize || map.iSize != KMdaifBufferSize)
 		return KErrArgument;
 	TLinAddr address = iBuffers->iUserAddress + offset;
-	return Kern::ThreadRawWrite(client, map.iResult, &address, sizeof(address));
+	r = Kern::ThreadRawWrite(client, map.iResult, &address, sizeof(address));
+	if (r != KErrNone)
+		return r;
+	return Mdaif::Map(offset / KMdaifBufferSize, iBuffers->iAddress);
 }
 
 DECLARE_STANDARD_LDD() {

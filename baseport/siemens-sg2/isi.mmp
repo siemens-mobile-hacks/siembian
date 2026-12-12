@@ -22,8 +22,8 @@ library				VariantTarget(dsp,lib)
 library				VariantTarget(kapmb8876,lib)
 library				dma2.lib
 macro				DMA_APIV2
-noexportlibrary
-deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/empty.def
+deffile				./~/isi.def
+nostrictdef
 epocallowdlldata
 uid					0x1000008d 0x100039e8
 capability			all

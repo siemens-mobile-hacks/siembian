@@ -68,6 +68,7 @@ TInt LightsStart();
 TInt AccessoryStart();
 TInt AudioStart();
 TInt MdaifStart();
+TBool MdaifAccessAllowed(TUint8 aResource, TUint8 aMessage);
 TInt SimStart();
 TBool SimIsPresent();
 TBool SimAccessAllowed(TUint8 aResource, TUint8 aMessage);

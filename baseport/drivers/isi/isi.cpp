@@ -173,7 +173,9 @@ TInt DIsiRouter::Subscribe(MIsiEndpoint* aEndpoint, const TDesC8& aIndications) 
 TInt DIsiRouter::Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame) {
 	if (aFrame.Length() < KIsiHeaderSize || aFrame.Length() > KIsiMaxFrame)
 		return KErrArgument;
-	if (!SimAccessAllowed(aFrame[EIsiResource], aFrame[EIsiMessage]))
+	TUint8 resource = aFrame[EIsiResource];
+	TUint8 message = aFrame[EIsiMessage];
+	if (!SimAccessAllowed(resource, message) || !MdaifAccessAllowed(resource, message))
 		return KErrPermissionDenied;
 	TIsiFrame* frame = NewFrame();
 	if (frame == NULL)

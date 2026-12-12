@@ -21,7 +21,29 @@ struct TMap {
 	TUint32 iWritable;
 };
 
-static TInt CheckPlayback(RIscTest& aIsc) {
+static TInt CheckRate(RIscTest& aIsc, const TDesC8& aWrite, const TDesC8& aDone, TInt aDurationMs, TInt aPeriod) {
+	TBuf8<24> wrap(aWrite);
+	TBuf8<16> done(aDone);
+	TUint32 sent = 0;
+	for (TInt i = 0; i < 24 + 360 / aDurationMs; ++i) {
+		if (i == 24)
+			sent = User::NTickCount();
+		TInt position = ((i + 1) * aDurationMs * 384) % 7680;
+		wrap[14] = position >> 8;
+		done[14] = wrap[14];
+		wrap[15] = position & 0xff;
+		done[15] = wrap[15];
+		if (aIsc.Exchange(wrap, done) != KErrNone)
+			return 17;
+	}
+	TUint32 elapsed = (User::NTickCount() - sent) * aPeriod;
+	RDebug::Print(_L("Mdaif %d ms blocks in %d us"), aDurationMs, elapsed);
+	if (elapsed < 340000 || elapsed > 390000)
+		return 18;
+	return KErrNone;
+}
+
+static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing) {
 	_LIT8(KStart, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x01\x32\x00\x00\x00\x02\x00\x01\x00\x03\x02\x00\x00\x02\x00\x00");
 	_LIT8(KStarted, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x01\x33\x00\x00\x00\x00\x02\x00");
 	_LIT8(KStop, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x02\x32\x00\x00\x00\x01\x00\x01\x00\x03\x02\x00\x00\x02\x00\x00");
@@ -36,28 +58,40 @@ static TInt CheckPlayback(RIscTest& aIsc) {
 	TInt r = UserSvr::HalFunction(EHalGroupKernel, EKernelHalNTickPeriod, &period, NULL);
 	if (r != KErrNone)
 		return r;
-	TUint32 sent = User::NTickCount();
-	if (aIsc.Exchange(KWrite, KDone) != KErrNone)
-		return 17;
-	if ((User::NTickCount() - sent) * period < 20000)
-		return 18;
+	static const TInt16 KTone[] = {
+		0, 535, 1060, 1567, 2048, 2493, 2896, 3250, 3547, 3784, 3956, 4061,
+		4096, 4061, 3956, 3784, 3547, 3250, 2896, 2493, 2048, 1567, 1060, 535
+	};
+	for (TInt i = 0; i < 1920; ++i)
+		aRing[i] = KTone[i % 24] * ((i / 24) & 1 ? -256 : 256);
+
+	for (TInt duration = 5; duration <= 10; duration += 5) {
+		r = CheckRate(aIsc, KWrite, KDone, duration, period);
+		if (r != KErrNone)
+			return r;
+	}
 	TBuf8<24> wrap(KWrite);
-	wrap[14] = 0x0E;
-	TBuf8<16> done(KDone);
-	done[14] = 0x0E;
-	if (aIsc.Exchange(wrap, done) != KErrNone)
+	wrap[14] = 0x1e;
+	wrap[15] = 0;
+	if (aIsc.Exchange(wrap, KRejected) != KErrNone)
 		return 19;
-	wrap[14] = 0x10;
+	wrap[14] = 0x0e;
 	if (aIsc.Exchange(wrap, KRejected) != KErrNone)
 		return 20;
 
-	wrap[14] = 0x0D;
+	wrap[14] = 0;
 	const TDesC8* frame = &wrap;
 	if (aIsc.DoControl(17, &frame) != KErrNone || aIsc.Exchange(KStop, KStopped) != KErrNone)
 		return 21;
 	User::After(40000);
 	if (aIsc.Exchange(KWrite, KRejected) != KErrNone)
 		return 22;
+	if (aIsc.Exchange(KStart, KStarted) != KErrNone || aIsc.Exchange(KWrite, KDone) != KErrNone)
+		return 23;
+	aDriver.Close();
+	User::After(40000);
+	if (aIsc.Exchange(KWrite, KRejected) != KErrNone)
+		return 24;
 	return KErrNone;
 }
 
@@ -77,8 +111,8 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 
 	_LIT8(KRequest, "\x00\x00\x6c\xf3\x0a\x00\x00\x25\x09\x30\x00\x00\x00\x00\x00\x00");
 	_LIT8(KReply, "\x00\x6c\x00\xf3\x26\x00\x25\x00\x09\x31\x00\x00"
-		"\x00\x00\x00\x00\x00\x00\x10\x00\x00\x00\x20\x00\x00\x00\x30\x00"
-		"\x00\x00\x10\x00\x00\x00\x10\x00\x00\x00\x10\x00\x00\x00\x10\x00");
+		"\x00\x00\x00\x00\x00\x00\x1e\x00\x00\x00\x3c\x00\x00\x00\x5a\x00"
+		"\x00\x00\x1e\x00\x00\x00\x1e\x00\x00\x00\x1e\x00\x00\x00\x1e\x00");
 	_LIT8(KRejected, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x09\xf0\x01\x30\x00\x00\x00\x00");
 	if (aIsc.Exchange(KRequest().Left(10), KRejected) != KErrNone)
 		return 2;
@@ -87,25 +121,25 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 
 	TUint8* buffers[4];
 	for (TInt i = 0; i < 4; ++i) {
-		TMap map = { 0x10000000u + i * 4096u, 4096, &buffers[i], 1 };
+		TMap map = { 0x10000000u + i * 7680u, 7680, &buffers[i], 1 };
 		if (aDriver.DoControl(2, &map) != KErrNone)
 			return 4;
 		buffers[i][0] = i + 1;
-		buffers[i][4095] = i + 5;
+		buffers[i][7679] = i + 5;
 	}
 	for (TInt i = 0; i < 4; ++i) {
-		if (buffers[i][0] != i + 1 || buffers[i][4095] != i + 5)
+		if (buffers[i][0] != i + 1 || buffers[i][7679] != i + 5)
 			return 5;
 	}
 	TUint8* address = NULL;
-	TMap map = { 0x10004000, 4096, &address, 1 };
+	TMap map = { 0x10007800, 7680, &address, 1 };
 	if (aDriver.DoControl(2, &map) != KErrNotSupported || address)
 		return 6;
 	map.iAddress = 0x10000000;
-	map.iSize = 4097;
+	map.iSize = 7681;
 	if (aDriver.DoControl(2, &map) != KErrArgument || address)
 		return 7;
-	map.iSize = 4096;
+	map.iSize = 7680;
 	map.iResult = NULL;
 	if (aDriver.DoControl(2, &map) != KErrBadDescriptor)
 		return 8;
@@ -122,7 +156,7 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 	r = aDriver.Open();
 	if (r != KErrNone)
 		return r;
-	if (aDriver.DoControl(2, &map) != KErrNone || address[0] || address[4095])
+	if (aDriver.DoControl(2, &map) != KErrNone || address[0] || address[7679])
 		return 11;
 
 	TUint8* directory = NULL;
@@ -136,7 +170,7 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 	lookup.iSize = 81;
 	if (aDriver.DoControl(2, &lookup) != KErrArgument)
 		return 15;
-	r = CheckPlayback(aIsc);
+	r = CheckPlayback(aDriver, aIsc, reinterpret_cast<TInt32*>(address));
 	if (r != KErrNone)
 		return r;
 
@@ -147,7 +181,6 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 	r = aIsc.DoControl(4, args);
 	if (r != KErrNone)
 		return r;
-	aDriver.Close();
 	aIsc.Close();
 	User::WaitForRequest(receive);
 	return receive == KErrCancel ? KErrNone : 12;
