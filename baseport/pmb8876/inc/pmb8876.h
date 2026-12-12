@@ -27,6 +27,10 @@ const TLinAddr KHwBaseEbu = KPrimaryIOBase + 32 * KHwLinSeparation;
 const TLinAddr KHwBaseGptu1 = KPrimaryIOBase + 33 * KHwLinSeparation;
 const TLinAddr KHwBaseMmci = KPrimaryIOBase + 34 * KHwLinSeparation;		// 2 pages: the wrapper and the PL180 at 0x1000
 const TLinAddr KHwBaseAdc = KPrimaryIOBase + 36 * KHwLinSeparation;
+const TLinAddr KHwBaseDsp = KPrimaryIOBase + 37 * KHwLinSeparation;
+
+#undef DSP_BASE
+#define DSP_BASE	KHwBaseDsp
 
 #undef USART0
 #define USART0		KHwBaseUsart0

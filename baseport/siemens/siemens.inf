@@ -6,4 +6,6 @@ inc/siemens_board.h		SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(siemens/)
 inc/siemens_eeprom.h	SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(siemens/)
 
 PRJ_MMPFILES
+gnumakefile dsp/firmware.mke
 siemens
+dsp

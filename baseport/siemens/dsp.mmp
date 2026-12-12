@@ -1,0 +1,23 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(dsp,dll)
+targettype			kext
+linkas			dsp.dll
+
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+sourcepath			dsp
+source				el71.cpp
+sourcepath			../pmb8876/specific
+source				dsp.cpp
+
+library				VariantTarget(kapmb8876,lib)
+library				VariantTarget(ecust,lib)
+deffile				./~/dsp.def
+nostrictdef
+epocallowdlldata
+uid					0x1000008d 0x100039e8
+capability			all
+vendorid			0x70000001

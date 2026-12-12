@@ -1,0 +1,4 @@
+EXPORTS
+	_ZN10Pmb8876Dsp8ReadDataEtPti @ 1 NONAME
+	_ZN10Pmb8876Dsp10GetVersionER18TPmb8876DspVersion @ 2 NONAME
+	_ZN10Pmb8876Dsp12CheckRuntimeEv @ 3 NONAME

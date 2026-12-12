@@ -1,0 +1,16 @@
+include_dir := $(subst \,/,$(EPOCROOT))epoc32/include
+headers := $(include_dir)/el71-dsp-0800.inc $(include_dir)/el71-dsp-0801.inc
+
+MAKMAKE: $(headers)
+
+$(include_dir)/el71-dsp-%.inc: el71-%.bin
+	xxd -i < $< > $@.tmp
+	mv $@.tmp $@
+
+CLEAN:
+	$(RM) $(headers)
+
+RELEASABLES:
+	@echo $(headers)
+
+BLD FREEZE LIB CLEANLIB RESOURCE FINAL:

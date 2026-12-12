@@ -8,7 +8,7 @@ e32postlink.mk. Only the urel variant of ARMV5 is built.
 	mmpbuild.py prepare                      the product configuration (tools_utils_cedar) and the compiler
 	                                         runtime the GCCE build links with (compsupp/rt_3_1.zip)
 	mmpbuild.py export BLD.INF...            PRJ_EXPORTS
-	mmpbuild.py extension BLD.INF...         PRJ_EXTENSIONS (the base/genexec template)
+	mmpbuild.py extension BLD.INF...         PRJ_EXTENSIONS and gnumakefile MAKMAKE
 	mmpbuild.py build [-I DIR]... MMP...     compile, link and post-link
 """
 import argparse
@@ -240,9 +240,14 @@ def cmd_extension(args):
 			if words[0].upper().startswith("PRJ_"):
 				section = words[0].upper()
 				continue
+			keyword = words[0].lower()
+			if section == "PRJ_MMPFILES" and keyword == "gnumakefile":
+				# gnumakefile.flm runs MAKMAKE in the makefile directory after EXPORT.
+				path = os.path.join(os.path.dirname(source_file), words[1].replace("\\", "/"))
+				run(["make", "-C", os.path.dirname(path), "-f", os.path.basename(path), "EPOCROOT=" + BUILD + "/", "MAKMAKE"])
+				continue
 			if section != "PRJ_EXTENSIONS":
 				continue
-			keyword = words[0].lower()
 			if keyword == "start":
 				template = words[2]
 				options = {}

@@ -1,0 +1,179 @@
+#include <kernel/kernel.h>
+#include <pmb8876.h>
+#include <pmb8876_dsp.h>
+
+enum TDspBootCommand { EPload, EDload, EBranch };
+const TInt KSharedWords = 0x600;
+const TUint16 KReadData = 33;
+const TInt KResult = 0x200;
+const TInt KPipe = 5;
+const TUint16 KDspSharedBase = 0xd000;
+const TUint16 KPipeResultAddress = KDspSharedBase + KPipe + 2;
+const TUint KWaitUs = 2000;
+static volatile TUint16* const TheDspShared = reinterpret_cast<volatile TUint16*>(DSP_RAM_BASE);
+static DMutex* TheDspLock;
+static TBool TheDspReady;
+static TPmb8876DspVersion TheDspVersion;
+
+static TInt Submit() {
+	DSP_COM_SET = 1;
+	SCU_DSP_INT = 1;
+	SCU_DSP_INT = 0;
+	for (TUint i = 0; i < KWaitUs; ++i) {
+		if (!(DSP_COM_STATUS & 1))
+			return KErrNone;
+		Kern::NanoWait(1000);
+	}
+	return KErrTimedOut;
+}
+
+static TInt Transfer(const TPtrC8& aRom, TBool aSubmit) {
+	TInt pos = 0;
+	while (aRom.Length() - pos >= 4) {
+		const TUint8* record = aRom.Ptr() + pos;
+		TUint command = record[0] | (record[1] << 8);
+		TUint address = record[2] | (record[3] << 8);
+		pos += 4;
+		TUint words = 0;
+		if (command == EBranch) {
+			if (pos != aRom.Length())
+				return KErrCorrupt;
+		} else {
+			if (command > EDload || aRom.Length() - pos < 2)
+				return KErrCorrupt;
+			words = record[4] | (record[5] << 8);
+			pos += 2;
+			if (words > KSharedWords - 5 || words > TUint(aRom.Length() - pos) / 2 || address + words > 0x10000)
+				return KErrCorrupt;
+			pos += words * 2;
+		}
+		if (aSubmit) {
+			TheDspShared[2] = command;
+			TheDspShared[3] = address;
+			if (command != EBranch) {
+				TheDspShared[4] = words;
+				for (TUint i = 0; i < words; ++i)
+					TheDspShared[5 + i] = record[6 + i * 2] | (record[7 + i * 2] << 8);
+			}
+			TInt r = Submit();
+			if (r != KErrNone) {
+				Kern::Printf("DSP boot command %u at %04x: %d", command, address, r);
+				return r;
+			}
+		}
+		if (command == EBranch)
+			return KErrNone;
+	}
+	return KErrCorrupt;
+}
+
+static TInt ReadWords(TUint16 aAddress, TUint16* aResult, TInt aWords) {
+	if (aAddress == KPipeResultAddress)
+		TheDspShared[KResult] = 0;
+	TheDspShared[KPipe] = KReadData;
+	TheDspShared[KPipe + 1] = aAddress;
+	TheDspShared[KPipe + 2] = KResult;
+	TheDspShared[KPipe + 3] = aWords;
+	TInt r = Submit();
+	if (r != KErrNone)
+		return r;
+	if (TheDspShared[KPipe] != TUint16(-KReadData))
+		return KErrGeneral;
+	for (TInt i = 0; i < aWords; ++i)
+		aResult[i] = TheDspShared[KResult + i];
+	return KErrNone;
+}
+
+EXPORT_C TInt Pmb8876Dsp::GetVersion(TPmb8876DspVersion& aVersion) {
+	if (!TheDspVersion.iMaskRom)
+		return KErrNotReady;
+	aVersion = TheDspVersion;
+	return KErrNone;
+}
+
+EXPORT_C TInt Pmb8876Dsp::ReadData(TUint16 aAddress, TUint16* aResult, TInt aWords) {
+	if (!aResult || aWords <= 0)
+		return KErrArgument;
+	if (aWords > KSharedWords - KResult || aAddress + aWords > 0x10000)
+		return KErrArgument;
+	if (!TheDspLock)
+		return KErrNotReady;
+	NKern::ThreadEnterCS();
+	Kern::MutexWait(*TheDspLock);
+	TInt r = TheDspReady ? ReadWords(aAddress, aResult, aWords) : KErrNotReady;
+	if (r == KErrTimedOut)
+		TheDspReady = EFalse;
+	Kern::MutexSignal(*TheDspLock);
+	NKern::ThreadLeaveCS();
+	return r;
+}
+
+EXPORT_C TInt Pmb8876Dsp::CheckRuntime() {
+	TUint16 word;
+	TInt r = ReadData(KPipeResultAddress, &word, 1);
+	if (r != KErrNone)
+		return r;
+	return word == KResult ? KErrNone : KErrCorrupt;
+}
+
+DECLARE_STANDARD_EXTENSION() {
+	if (!DspBoardSupported())
+		return KErrNone;
+	TInt irq = NKern::DisableAllInterrupts();
+	CGU_OSC |= CGU_OSC_PHASE1_POWER_UP | CGU_OSC_PHASE1_BYPASS_N;
+	Kern::NanoWait(1000);
+	CGU_CON2 = (CGU_CON2 & ~(CGU_CON2_DSP_CLKSEL | CGU_CON2_MS_CLKSEL)) | CGU_CON2_DSP_CLKSEL_PHASE1 | CGU_CON2_MS_CLKSEL_PLL;
+	NKern::RestoreInterrupts(irq);
+	DSP_CLC = 1 << MOD_CLC_RMC_SHIFT;
+	DSP_COM_CLEAR = 0xffff;
+	SCU_DSP_INT = 0;
+	TheDspShared[0] = 0;
+	TheDspShared[1] = 0;
+	SCU_RST_REQ = SCU_RST_REQ_DSP;
+	SCU_RST_REQ = 0;
+	for (TUint i = 0; i < KWaitUs && (!TheDspShared[0] || (DSP_COM_STATUS & 1)); ++i)
+		Kern::NanoWait(1000);
+	TUint16 mask = TheDspShared[0];
+	if (!mask || (DSP_COM_STATUS & 1))
+		return KErrTimedOut;
+	TUint16 subsystem = TheDspShared[1];
+	TPtrC8 rom = DspBoardFirmware(mask);
+	if (!rom.Length())
+		return KErrNotSupported;
+	TInt r = Transfer(rom, EFalse);
+	if (r != KErrNone)
+		return r;
+	for (TInt i = 0; i < KSharedWords; ++i)
+		TheDspShared[i] = 0;
+	DSP_COM_CLEAR = 0xffff;
+	r = Transfer(rom, ETrue);
+	if (r != KErrNone)
+		return r;
+
+	for (TUint i = 0; i < KWaitUs && (CGU_STAT & CGU_STAT_DSP_CLK); ++i)
+		Kern::NanoWait(1000);
+	if (CGU_STAT & CGU_STAT_DSP_CLK)
+		return KErrTimedOut;
+	TUint16 probe[5];
+	r = ReadWords(0xe000, probe, 5);
+	if (r != KErrNone)
+		return r;
+
+	_LIT(KLockName, "PMB8876 DSP");
+	r = Kern::MutexCreate(TheDspLock, KLockName, KMutexOrdGeneral0);
+	if (r != KErrNone)
+		return r;
+	TheDspReady = ETrue;
+	r = Pmb8876Dsp::CheckRuntime();
+	Kern::Printf("DSP mask %04x, User ROM %d bytes, READ_DSP %d", mask, rom.Length(), r);
+	if (r != KErrNone) {
+		TheDspReady = EFalse;
+		TheDspLock->Close(NULL);
+		TheDspLock = NULL;
+		return r;
+	}
+	TheDspVersion.iSubsystem = subsystem;
+	TheDspVersion.iMaskRom = mask;
+	Kern::Printf("DSP version: mask ROM %04x, subsystem %04x", mask, subsystem);
+	return KErrNone;
+}
