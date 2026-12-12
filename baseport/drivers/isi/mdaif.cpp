@@ -2,6 +2,7 @@
 #include <pmb8876_dsp.h>
 #include "isi.h"
 #include "tone.h"
+#include "equalizer.h"
 #include "../s60mdaif/mdaif.h"
 
 const TUint8 KResourceMdaif = 0xF3;
@@ -40,6 +41,7 @@ const TInt KMdaifQueueWords = 12 * KDspPcmWords;
 class TMdaifPlayback {
 public:
 	TMdaifPlayback();
+	TMdaifEqualizer iEqualizer;
 	TInt Stop(TInt aSlot);
 	void HandleTone(const TIsiFrame& aRequest);
 	TBool SetReceiverGain(const TUint8* aData, TInt aLength);
@@ -93,7 +95,7 @@ TBool MdaifAccessAllowed(TUint8 aResource, TUint8 aMessage) {
 	if (aResource == KResourceTone)
 		return Kern::CurrentThreadHasCapability(ECapabilityMultimediaDD, __PLATSEC_DIAGNOSTIC_STRING("Play tone"));
 	if (aResource == KResourceMdaif && (aMessage == EMdaifStreamReq || aMessage == EMdaifWriteReq ||
-			aMessage == EMdaifRoutesReq || aMessage == EMdaifGainReq))
+			aMessage == EMdaifRoutesReq || aMessage == EMdaifGainReq || aMessage == EMdaifEffectsReq))
 		return Mdaif::CheckAccess(&Kern::CurrentProcess());
 	return ETrue;
 }
@@ -177,6 +179,7 @@ TInt TMdaifPlayback::Stop(TInt aSlot) {
 	iPosition = 0;
 	iWords = 0;
 	iOffset = 0;
+	iEqualizer.Reset();
 	iReceiver = EFalse;
 	iReceiverMuted = EFalse;
 	NKern::FMWait(&iLock);
@@ -379,8 +382,11 @@ TInt TMdaifPlayback::Pump() {
 
 		TInt words = Min(remaining, blockWords);
 		TUint16* buffer = iSamples + iOffset;
-		if (iReceiverMuted)
+		if (iReceiverMuted) {
 			memclr(buffer, words * sizeof(TUint16));
+		} else if (!iReceiver) {
+			iEqualizer.Process(buffer, words);
+		}
 		TInt output = words;
 		if (iTone.IsActive()) {
 			output = KDspPcmWords;
@@ -518,7 +524,7 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 			IsiRouter::Reply(aRequest, EMdaifGainResp, reply);
 			return;
 		case EMdaifEffectsReq:
-			if (length < 6 || GetUint16(data + 4) > (length - 6) / 4)
+			if (!iPlayback.iEqualizer.Configure(data, length))
 				break;
 			reply.FillZ(2);
 			IsiRouter::Reply(aRequest, EMdaifEffectsResp, reply);

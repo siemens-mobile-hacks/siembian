@@ -14,7 +14,7 @@ source				pmb8876_sim.cpp
 sourcepath			specific
 source				board_sim.cpp
 sourcepath			../drivers/isi
-source				isi.cpp isc.cpp mtc.cpp nameservice.cpp phoneinfo.cpp energy.cpp lights.cpp accessory.cpp audio.cpp tone.cpp mdaif.cpp simcard.cpp sim.cpp selftest.cpp network.cpp
+source				isi.cpp isc.cpp mtc.cpp nameservice.cpp phoneinfo.cpp energy.cpp lights.cpp accessory.cpp audio.cpp tone.cpp equalizer.cpp mdaif.cpp simcard.cpp sim.cpp selftest.cpp network.cpp
 
 library				VariantTarget(ecust,lib)
 library				VariantTarget(pmic,lib)

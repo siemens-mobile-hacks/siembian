@@ -126,6 +126,28 @@ static TInt CheckReceiver(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
 	return KErrNone;
 }
 
+static TInt CheckEffects(RIscTest& aIsc) {
+	_LIT8(KHeader, "\x00\x00\x6c\xf3\xba\x01\x00\x25\x04\x51\x00\x00\x00\x03\x00\x02\x00\x32\x01\x94");
+	_LIT8(KApplied, "\x00\x6c\x00\xf3\x06\x00\x25\x00\x04\x52\x00\x00");
+	_LIT8(KRejected, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x04\xf0\x01\x51\x00\x00\x00\x00");
+	TBuf8<448> effects(KHeader);
+	effects.AppendFill(0, effects.MaxLength() - effects.Length());
+	for (TInt band = 0; band < 5; ++band) {
+		effects[310 + 24 * band] = 0x3f;
+		effects[311 + 24 * band] = 0x80;
+	}
+	effects[358] = 0x40;
+	effects[359] = 0;
+	effects[420] = 0;
+	effects[421] = 0x33;
+	effects[423] = 0x44;
+	if (aIsc.Exchange(effects, KApplied) != KErrNone)
+		return 26;
+	effects[358] = 0x7f;
+	effects[359] = 0x80;
+	return aIsc.Exchange(effects, KRejected);
+}
+
 static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TInt aPeriod) {
 	_LIT8(KStart, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x01\x32\x00\x00\x00\x02\x00\x01\x00\x03\x02\x00\x00\x02\x00\x00");
 	_LIT8(KStarted, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x01\x33\x00\x00\x00\x00\x02\x00");
@@ -147,6 +169,8 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 		aRing[i] = KTone[i % 24] * ((i / 24) & 1 ? -256 : 256);
 
 	for (TInt duration = 5; duration <= 10; duration += 5) {
+		if (duration == 10 && CheckEffects(aIsc) != KErrNone)
+			return 28;
 		TInt r = CheckRate(aIsc, KWrite, KDone, duration, aPeriod);
 		if (r != KErrNone)
 			return r;
