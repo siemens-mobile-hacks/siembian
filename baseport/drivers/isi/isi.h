@@ -67,6 +67,7 @@ TInt EnergyStart();
 TInt LightsStart();
 TInt AccessoryStart();
 TInt AudioStart();
+TInt MdaifStart();
 TInt SimStart();
 TInt SelfTestStart();
 TInt NetworkStart();

@@ -21,10 +21,10 @@ The XIP files stay at their ROM addresses in NOR. The complete ROFS and ROFx vol
 The last bytes of the ROM contain independent 16 KiB LZ4 blocks, a little-endian 32-bit offset table including the end offset, `RFL4` and the uncompressed byte count. Blocks that do not shrink are stored verbatim.
 `medrofs.pdd` exposes local drive 2 with one decompressed block in RAM. The standard ROFS and Composite file systems combine it with the XIP tree on `Z:`. No SD card is required.
 
-- The 38 MiB volume takes 25.65 MiB including the index. The linked ROM takes 54.38 MiB of the 54.5 MiB allowance starting at flash offset `0x80000`.
+- The 38 MiB volume takes 25.65 MiB including the index. The linked ROM takes 54.38 MiB (120 KiB free) of the 54.5 MiB allowance starting at flash offset `0x80000`.
 - `C:` occupies `0x3700000` through `0x3f3ffff` on 64 MiB flash. The test boot reported 7,820,456 free bytes after formatting. Changing from the TextShell layout moves the start of `C:` and can destroy existing data. Build from a backup and use the emulator.
 - The E50 display client 1.1.1063 uses 88 bytes for control 11 and word 12 for 64K colour. The N73 client 1.1.1071 uses 92 bytes and word 13. The sizes and indices come from the donor `r_display.dll` and `ScDv.dll`.
-- The E50 audio server completes initialization on the EL71 emulator. The Nokia logo gave way to a clock screen showing Offline. The interactive standby screen and Menu navigation still need verification. PCM playback is not implemented. Hardware boot is untested.
+- The EL71 emulator reaches interactive Offline standby and Menu without a SIM. Audio is silent. Hardware boot is untested.
 - The linker reports unresolved references in 14 donor modules.
 
 For the storage regression, keep the same build environment and run the test image in place of S60 startup.
@@ -44,7 +44,40 @@ Expect `ROFS PASS` on the serial port. The test verifies `Z:` is composite, the 
 2. The port advertises four 4096-byte slots. This is a local allocation choice. `AAMdaif.dll` calls the mapping API at `0xf83b0d84` once per slot. Synchronous control 2 takes four 32-bit words in order, `0x10000000 + offset`, size in bytes, address of the result word and writable flag 1. Only complete slots can be mapped. The result is a user address in the channel's buffer. Closing the channel releases the mapping.
 3. `MmfAudioServer.exe` calls `RProcess::Rendezvous(0)` **before** the first open. Check the subsequent semaphore signal at `0xf83b329e`, scheduler entry at `0xf83b32a2` and return from the startup wait at `0xf83b3356` in `AudioServer.dll`. The EL71 trace then shows Starter changing `0x101f8766/0x41` from 201 to 202.
 
-The pending receive belongs to ISC. The LDD has no asynchronous startup operation. Unsupported asynchronous requests complete with `KErrNotSupported`. Controls 0, 1 and 3, the read-only directory at `0x08000000`, streaming messages and PCM transfer to the DSP remain unsupported. The map selector never grants access to arbitrary physical memory.
+The pending receive belongs to ISC. Unsupported asynchronous LDD requests complete with `KErrNotSupported`. Controls 0, 1 and 3 remain unsupported.
+During playback `EapDsp.dll` looks up entry 2 at `0xf83be52a`. Control 2 maps an empty 80-byte directory at selector `0x08000000` with writable flag 0 on a separate read-only page. The client copies the directory even if the mapping fails (`0xf83b280c`). The selectors never grant access to arbitrary physical memory.
+
+### E50 Offline startup
+
+The EL71 emulator with DSP mask 0801, no SIM, no SD card and GSM off reached `0x101f8766/0x41` states 201, 202, 211, 213, 212 and 203.
+
+- The SIM status and IMSI requests reported a disconnected card (6). Security `08/11` returned `05 13`. The IMEI read `1b/00` for sub-block `41` succeeded. Self-tests for groups 1, 2 and 4 and `59/42` preceded state 211.
+- Telephone published 213. SecurityObserver set `0x101f8767/0x301` to 1. The modem accepted state `0x0a` and reported RF inactive. Light control `3a/05` received `3a/06`. The unsupported display controls 3 and 5 came from the screensaver.
+- Startup event 10 calls Play at `0xf9888e7c`. AudioServer waits at `0xf83b5308` for the first `f3/3c` callback. A generic unknown-message reply leaves the wait pending.
+- The silent Mdaif backend acknowledges channel setup and release (`3b/3c` and `3d/3e`), routes (`3f/40`) and effects (`51/52`). It applies no effects and sends no PCM to the DSP.
+- Stream control `32/33` on ISC 37 selects a slot, operation 2 to start or 1 to stop and rate code `0200`. The startup path uses stereo PCM16 at 48 kHz. ISC 40 sends `34` with the ring position. The stub returns `35` after the corresponding interval, rounded up to kernel ticks. The first 3840 bytes take 20 ms. Stop cancels a pending completion. Replace the timer in `TMdaifPlayback` with DSP buffer completion when the hardware path is ready.
+- Key tones use resource `77` on ISC 38. The `01` request needs a `02` response. Status 1 reports the tone unavailable to the client at `0xf8182d72`. The stop request `07` receives `08`.
+- Startup reached event 15 and Standby mode published `0x102071c0/1 = 1`. The trace also recorded panic reason 3 in Faxmodem and siprsvsrv, UsbWatcher exits with -1 and CalendarServerThread exits with -11. Some SIM and network requests still get the generic unknown-message reply.
+
+To test persistence, use a disposable writable copy and run the second command twice.
+
+```sh
+cp build/simba-hybrid-rm170-sg2-16m.bin build/e50-user.bin
+tools/run.sh build/e50-user.bin build/e50-user.log --rw
+```
+
+Select a city, accept the time and date, decline the tutorial with F2 and wait for the information note to close.
+F5 opens Menu. Right moved the selection from Messaging to Tools. F2 returned to standby.
+Both the traced and normal boots passed. In Menu, Options → Change view → List survived a cold restart. The city and tutorial prompts did not recur. Time and date returned to defaults and required confirmation again.
+
+| EL71 16/64, no debugger | Minimum free RAM sampled during startup | Free RAM at standby | Free on `C:` |
+| --- | ---: | ---: | ---: |
+| First boot | 3472 KiB | 4440 KiB | 6,852,488 bytes |
+| Cold restart | 3984 KiB | 4640 KiB | 6,852,116 bytes |
+
+The monitor sampled the kernel free-page counter about every 100 ms. Shorter dips may be missed. The read-only volume check found a 131,072-byte `private/101f6efa/reserve.bin`. Both writable images retained the original bytes outside `C:`.
+
+### Audio regression tests
 
 For the guest regression, build a separate TextShell image after the kernel and user builds.
 
@@ -52,7 +85,7 @@ For the guest regression, build a separate TextShell image after the kernel and 
 python3 tools/mmpbuild.py build -I baseport/siemens-sg2 baseport/drivers/s60mdaif/test/startup.mmp
 ```
 
-In a temporary copy of `textshell.oby`, use `mdaifstartup.exe` as the source for `\sys\bin\eshell.exe`. Include the `_sg2_isi.dll` line from `hybrid.oby` and the `aamdaifdriver.ldd` line from `rm170.oby`. Build with `tools/build-rom.sh` and run `tools/run.sh build/simba-sg2-16m.bin`. The test uses the audio server's identity only in this test image. Expect `Mdaif startup regression result 0` for the ISI reply, slot isolation, invalid mappings, close and reopen, and cancellation of an outstanding ISC receive.
+In a temporary copy of `textshell.oby`, use `mdaifstartup.exe` as the source for `\sys\bin\eshell.exe`. Include the `_sg2_isi.dll` line from `hybrid.oby` and the `aamdaifdriver.ldd` line from `rm170.oby`. Build with `tools/build-rom.sh` and run `tools/run.sh build/simba-sg2-16m.bin`. The test uses the audio server's identity only in this test image. Expect `Mdaif startup regression result 0` for the ISI reply, slot isolation, invalid mappings, close and reopen, the read-only directory, paced playback, ring wrap, stop and cancellation of an outstanding ISC receive. Repeat with `baseport/drivers/isi/test/audio.mmp` and `isiaudiotest.exe` for audio parameters and key tone replies. Expect `ISI audio regression result 0`.
 
 ## N73 build
 

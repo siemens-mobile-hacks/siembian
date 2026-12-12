@@ -1,4 +1,6 @@
 #include <e32debug.h>
+#include <e32svr.h>
+#include <u32hal.h>
 #include "../../isi/test/isc.h"
 
 class RMdaifTest : public RBusLogicalChannel {
@@ -18,6 +20,46 @@ struct TMap {
 	TUint8** iResult;
 	TUint32 iWritable;
 };
+
+static TInt CheckPlayback(RIscTest& aIsc) {
+	_LIT8(KStart, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x01\x32\x00\x00\x00\x02\x00\x01\x00\x03\x02\x00\x00\x02\x00\x00");
+	_LIT8(KStarted, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x01\x33\x00\x00\x00\x00\x02\x00");
+	_LIT8(KStop, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x02\x32\x00\x00\x00\x01\x00\x01\x00\x03\x02\x00\x00\x02\x00\x00");
+	_LIT8(KStopped, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x02\x33\x00\x00\x00\x00\x02\x00");
+	_LIT8(KWrite, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x03\x34\x00\x00\x00\x00\x0f\x00\x00\x01\x00\x01\x02\x00\x00\x00");
+	_LIT8(KDone, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\x35\x00\x00\x00\x00\x0f\x00");
+	_LIT8(KRejected, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\xf0\x01\x34\x00\x00\x00\x00");
+
+	if (aIsc.Exchange(KStart, KStarted) != KErrNone)
+		return 16;
+	TInt period;
+	TInt r = UserSvr::HalFunction(EHalGroupKernel, EKernelHalNTickPeriod, &period, NULL);
+	if (r != KErrNone)
+		return r;
+	TUint32 sent = User::NTickCount();
+	if (aIsc.Exchange(KWrite, KDone) != KErrNone)
+		return 17;
+	if ((User::NTickCount() - sent) * period < 20000)
+		return 18;
+	TBuf8<24> wrap(KWrite);
+	wrap[14] = 0x0E;
+	TBuf8<16> done(KDone);
+	done[14] = 0x0E;
+	if (aIsc.Exchange(wrap, done) != KErrNone)
+		return 19;
+	wrap[14] = 0x10;
+	if (aIsc.Exchange(wrap, KRejected) != KErrNone)
+		return 20;
+
+	wrap[14] = 0x0D;
+	const TDesC8* frame = &wrap;
+	if (aIsc.DoControl(17, &frame) != KErrNone || aIsc.Exchange(KStop, KStopped) != KErrNone)
+		return 21;
+	User::After(40000);
+	if (aIsc.Exchange(KWrite, KRejected) != KErrNone)
+		return 22;
+	return KErrNone;
+}
 
 static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 	_LIT(KFile, "AAMdaifDriver.ldd");
@@ -82,6 +124,21 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 		return r;
 	if (aDriver.DoControl(2, &map) != KErrNone || address[0] || address[4095])
 		return 11;
+
+	TUint8* directory = NULL;
+	TMap lookup = { 0x08000000, 80, &directory, 0 };
+	if (aDriver.DoControl(2, &lookup) != KErrNone || !directory || directory[4] || directory[5])
+		return 13;
+	lookup.iWritable = 1;
+	if (aDriver.DoControl(2, &lookup) != KErrNotSupported)
+		return 14;
+	lookup.iWritable = 0;
+	lookup.iSize = 81;
+	if (aDriver.DoControl(2, &lookup) != KErrArgument)
+		return 15;
+	r = CheckPlayback(aIsc);
+	if (r != KErrNone)
+		return r;
 
 	TRequestStatus receive = KRequestPending;
 	TBuf8<64> reply;

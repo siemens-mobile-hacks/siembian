@@ -390,6 +390,8 @@ DECLARE_STANDARD_EXTENSION() {
 	if (r == KErrNone)
 		r = AudioStart();
 	if (r == KErrNone)
+		r = MdaifStart();
+	if (r == KErrNone)
 		r = SimStart();
 	if (r == KErrNone)
 		r = SelfTestStart();
