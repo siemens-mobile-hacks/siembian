@@ -66,6 +66,7 @@ TInt PhoneInfoStart();
 TInt EnergyStart();
 TInt LightsStart();
 TInt AccessoryStart();
+TBool AccessoryAccessAllowed(TUint8 aResource, TUint8 aMessage);
 TInt AudioStart();
 TInt MdaifStart();
 TBool MdaifAccessAllowed(TUint8 aResource, TUint8 aMessage);

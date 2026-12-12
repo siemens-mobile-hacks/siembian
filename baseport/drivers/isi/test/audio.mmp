@@ -3,6 +3,6 @@ targettype exe
 sourcepath .
 source audio.cpp
 library euser.lib
-capability MultimediaDD
+capability MultimediaDD WriteDeviceData
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform

@@ -544,7 +544,11 @@ EXPORT_C TInt Pmic::SetVibra(TInt aPercent) {
 	if (aPercent < 0 || aPercent > 100)
 		return KErrArgument;
 	TPasicLock lock;
-	return ::SetVibra(aPercent);
+	TInt level = ::SetVibra(aPercent);
+	if (level != KErrNone && aPercent)
+		return level;
+	TInt supply = ::SetVoltage(EPasicVibra, aPercent != 0);
+	return level != KErrNone ? level : supply;
 }
 
 EXPORT_C void Pmic::PowerOff() {
