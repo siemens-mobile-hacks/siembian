@@ -1,0 +1,11 @@
+EXPORTS
+	NewHciFactoryL @ 1 NONAME
+	RestartController @ 2 NONAME
+	GetPower @ 3 NONAME
+	SetPower @ 4 NONAME
+	NotifyPower @ 5 NONAME
+	CancelPower @ 6 NONAME
+	ConnectPower @ 7 NONAME
+	InitPower @ 8 NONAME
+	InitPowerAlias @ 9 NONAME
+	PowerVersion @ 10 NONAME

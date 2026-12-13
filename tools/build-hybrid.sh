@@ -17,7 +17,10 @@ if [ ! -d "${SIMBA_DONOR:-}" ]; then
 fi
 COMPSUPP=symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/compsupp/eabi
 ROM="$VARIANT_DIR/rom"
-if [ "$#" -eq 1 ] && { [ "$1" = --rm170 ] || [ "$1" = --rm170-test ]; }; then
+python3 tools/brf6150.py "$SIMBA_BASE_FULLFLASH" build/epoc32/include/brf6150.inc
+python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/btpower.mmp"
+python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/bt/hci.mmp
+if [ "$#" -eq 1 ] && { [ "$1" = --rm170 ] || [ "$1" = --rm170-test ] || [ "$1" = --rm170-bt ]; }; then
 	NAME="hybrid-${1#--}"
 	OUT="$PWD/build/$NAME"
 	DONOR="$OUT/donor"
@@ -28,8 +31,16 @@ if [ "$#" -eq 1 ] && { [ "$1" = --rm170 ] || [ "$1" = --rm170-test ]; }; then
 	CORE_SIZE=0x1A30000
 	cp "$ROM/estart.txt" "$OUT/estart.txt"
 	echo "Z: 2  EROFS Rofs 0 FS_COMPOSITE" >> "$OUT/estart.txt"
-	sed "s|$ROM/estart.txt|$OUT/estart.txt|" "$ROM/system.oby" > "$OUT/files.oby"
+	startup=e32strt
+	if [ "$1" = --rm170-bt ]; then startup=s60start; fi
+	sed -e "s|/e32strt.exe|/$startup.exe|" -e "s|$ROM/estart.txt|$OUT/estart.txt|" "$ROM/system.oby" > "$OUT/files.oby"
 	cat "$ROM/rm170.oby" >> "$OUT/files.oby"
+	if [ "$1" = --rm170-bt ]; then
+		fs=symbian/oss.FCL.sf.os.kernelhwsrv/userlibandfileserver/fileserver
+		python3 tools/mmpbuild.py build -I "$VARIANT_DIR" -I "$fs/group" baseport/drivers/s60start/s60start.mmp
+		python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/bt/test/bttest.mmp
+		printf '%s\n' 'file= build/epoc32/release/armv5/urel/bttest.exe \sys\bin\bttest.exe' >> "$OUT/files.oby"
+	fi
 	if [ "$1" = --rm170-test ]; then
 		python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/rofs/test/rofs.mmp
 		printf '%s\n' 'file= build/epoc32/release/armv5/urel/rofstest.exe \sys\bin\sysstart.exe' >> "$OUT/files.oby"
@@ -49,9 +60,11 @@ elif [ "$#" -eq 0 ]; then
 	cat "$ROM/system.oby" "$OUT/donor.oby" > "$OUT/files.oby"
 	set -- --drop usbuinotif.dll --drop drmbb5keystorage.dll
 else
-	echo "usage: tools/build-hybrid.sh [--rm170 | --rm170-test]" >&2
+	echo "usage: tools/build-hybrid.sh [--rm170 | --rm170-test | --rm170-bt]" >&2
 	exit 1
 fi
+printf '%s\n' 'device[0x09880001]= build/epoc32/release/armv5/urel/btpower.ldd \sys\bin\btpower.ldd' >> "$OUT/files.oby"
+printf '%s\n' 'file= build/epoc32/release/armv5/urel/hci.dll \sys\bin\hci.dll' >> "$OUT/files.oby"
 OURS_SIZE=$(printf "0x%X" $((ROM_SIZE - CORE_SIZE)))
 OURS_BASE=$(printf "0x%X" $((0xF8000000 + CORE_SIZE)))
 sed -e "s/^romsize=.*/romsize=$OURS_SIZE/" -e "s/^romlinearbase=.*/romlinearbase=$OURS_BASE/" \

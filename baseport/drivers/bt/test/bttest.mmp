@@ -1,0 +1,12 @@
+target bttest.exe
+targettype exe
+sourcepath .
+source bttest.cpp
+sourcepath ..
+source events.cpp decoder.cpp h4.cpp
+library euser.lib
+userinclude ..
+capability CommDD
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+systeminclude /epoc32/include/platform/drivers

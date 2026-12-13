@@ -42,3 +42,66 @@ export SIMBA_DONOR=/path/to/RM-133
 tools/build-bootstrap.sh
 tools/build-hybrid.sh
 ```
+
+### Bluetooth on EL71
+
+The E50 and N73 hybrids use Simba's `hci.dll` with the S60 `bt.prt` protocol module and
+`btpm.dll` power manager. The factory at ordinal 1, the power client ordinals in
+`baseport/drivers/bt/hciu.def` and the virtual method order in `frames.h` and
+`events.h` are part of the S60 binary interface. The DLL sends plain H4 over
+USART1 through ECOMM and EUART. USART0 and USART1 share a single EUART driver.
+The board specifies pin routing and the available handshake lines. EUART reports
+CTS changes through ECOMM and honors the requested handshake mode.
+
+HCI opens a separate btpower.ldd channel to discover the port and control the
+supply, clock and reset. It claims the serial port before applying power.
+Closing the power channel releases the supply, restores the clock pin and
+disables CLK32K only if this channel enabled it. The UART can stay open.
+
+For PMB8876 USART1, CTS uses VIC IRQ 32 and USART_MIS bit 6. The BSP
+bt-power test reads VIC_IRQ_CURRENT and USART_MIS on reset release. Its
+hardware run on E71 (PMB8876 rev 10) passed both checks. The register
+headers come from third_party/pmb887x-dev/lib/data/modules/USART.cfg.
+
+The 16 MiB SG2 image includes the same drivers for E71 and EL71. Only EL71
+enables Bluetooth at runtime. The build extracts the TI BRF6150 v007 service
+pack from `SIMBA_BASE_FULLFLASH` (EL71 or E71 v45). The transport leaves HCILL disabled and uses the controller's address.
+The driver checks the controller revision before loading the patch and reads back
+the patch version afterwards.
+
+To test a normal E50 hybrid, start the emulator and the test peer in separate terminals.
+
+```sh
+BOARD=siemens-el71 tools/run.sh build/simba-hybrid-rm170-sg2-16m.bin stdio --bt-usb-ip 127.0.0.1:33415 --qemu-monitor unix:/tmp/simba-bt.sock,server,nowait
+```
+
+```sh
+python3 tools/test-bt-peer.py 33415 --echo --stay
+```
+
+For N73 use `BOARD=siemens-el71_32m` and `build/simba-hybrid-sg2-32m.bin`.
+Use the QEMU monitor for `sendkey` and `screendump` in headless mode.
+In Bluetooth settings turn Bluetooth on, open Paired devices, choose New paired
+device, select Simba Test PC and enter PIN `1234`. The peer checks the ACL
+connection, an L2CAP Echo Request and Response, and authentication. Confirm
+that the peer remains in the paired devices list after disconnection.
+
+The H4 writer accepts up to 32 packets including the active write. It returns
+`KErrOverflow` on saturation. A write stalled for five seconds stops the
+transport and reports a hardware error to the stack.
+
+The E50 diagnostic loads the Hci.dll factory at ordinal 1 without starting S60.
+It checks queue saturation and timeout with CTS low, fragmented events and ACL packets, command encoding, error callbacks
+and truncated responses. It checks that opening USART1 leaves CTS inactive,
+then observes CTS rise and fall as the power channel starts and stops the
+controller with USART1 still open. It verifies transmission after disabling
+CTS gating, a reset reply after changing baud with manual RTS, and a busy UART.
+It cancels startup, immediately starts again, calls RestartController at
+ordinal 2 and forces a receiver error by leaving the version callback.
+A cold start verifies recovery. Use the same build environment as above.
+
+```sh
+export BOARD=siemens-el71
+tools/build-hybrid.sh --rm170-bt
+python3 tools/test-rm170.py build/simba-hybrid-rm170-bt-sg2-16m.bin bt
+```

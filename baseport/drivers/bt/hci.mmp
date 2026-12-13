@@ -1,0 +1,11 @@
+target hci.dll
+targettype dll
+sourcepath .
+source hci.cpp commands.cpp events.cpp decoder.cpp h4.cpp startup.cpp brf6150.cpp power.cpp
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+systeminclude /epoc32/include/platform/drivers
+library euser.lib
+deffile ./hci.def
+uid 0x10003d38 0x10008b99
+capability all

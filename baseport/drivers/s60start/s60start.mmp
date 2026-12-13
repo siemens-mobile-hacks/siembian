@@ -1,0 +1,15 @@
+#define F32 ../../../symbian/oss.FCL.sf.os.kernelhwsrv/userlibandfileserver/fileserver
+target s60start.exe
+targettype exe
+capability TCB WriteDeviceData DiskAdmin ProtServ AllFiles PowerMgmt
+sourcepath F32/estart
+source estart.cpp
+sourcepath .
+source s60start.cpp
+userinclude F32/estart F32/inc
+OS_LAYER_SYSTEMINCLUDE_SYMBIAN
+library efsrv.lib euser.lib hal.lib domaincli.lib
+uid 0 0x10272C04
+vendorid 0x70000001
+#include "../../../symbian/oss.FCL.sf.os.kernelhwsrv/userlibandfileserver/fileserver/group/f32.mmh"
+SMPSAFE
