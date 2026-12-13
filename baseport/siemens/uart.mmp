@@ -6,7 +6,10 @@ targettype			pdd
 romtarget			euart.pdd
 
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 sourcepath			specific
+source				board_uart.cpp
+sourcepath			../pmb8876/specific
 source				uart.cpp
 
 library				VariantTarget(kapmb8876,lib)

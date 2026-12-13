@@ -5,11 +5,10 @@
 #include <pmb8876_assp.h>
 #include <pmb8876_cpuvote.h>
 #include <pmb8876_clock.h>
+#include <pmb8876_uart.h>
 
 _LIT(KPddName, "Comm.Pmb8876");
 _LIT(KUartDfcThreadName, "UartDfc");
-_LIT8(KUart0CpuVoteName, "USART0");
-_LIT8(KUart1CpuVoteName, "USART1");
 
 const TInt KMinimumLddMajorVersion = 1;
 const TInt KMinimumLddMinorVersion = 1;
@@ -27,13 +26,15 @@ struct TUsartPort {
 	TLinAddr iBase;
 	TInt iRxIrq;
 	TInt iTxIrq;
-	TInt iRxdPin;
-	TInt iTxdPin;
+	TInt iCtsIrq;
+	TLitC8<sizeof("USART0")> iName;
+	TBool iDebug;
+	TUint32 iControl;
 };
 
 static const TUsartPort KUsartPorts[] = {
-	{KHwBaseUsart0, VIC_USART0_RX_IRQ, VIC_USART0_TX_IRQ, GPIO_USART0_RXD, GPIO_USART0_TXD},
-	{KHwBaseUsart1, VIC_USART1_RX_IRQ, VIC_USART1_TX_IRQ, GPIO_USART1_RXD, GPIO_USART1_TXD},
+	{KHwBaseUsart0, VIC_USART0_RX_IRQ, VIC_USART0_TX_IRQ, VIC_USART0_CTS_IRQ, { 6, "USART0" }, ETrue, USART_CON_FEN},
+	{KHwBaseUsart1, VIC_USART1_RX_IRQ, VIC_USART1_TX_IRQ, VIC_USART1_CTS_IRQ, { 6, "USART1" }, EFalse, 0},
 };
 
 const TInt KUsartPortCount = sizeof(KUsartPorts) / sizeof(KUsartPorts[0]);
@@ -95,6 +96,7 @@ private:
 	const TUsartPort* iPort;
 	TInt iUnit;
 	TBool iBound;
+	TUsartWiring iWiring;
 	TBool iDebugUartClaimed;
 	TBool iCpuVoteRegistered;
 	TInt iInInterrupt;
@@ -102,7 +104,7 @@ private:
 	TCpuClockVote iCpuVote;
 };
 
-static void GetCommCaps(TDes8& aCaps) {
+static void GetCommCaps(TDes8& aCaps, TUsartWiring aWiring) {
 	TCommCaps2 caps;
 	caps.FillZ();
 	for (TInt i = 0; i < KBaudRateCount; ++i)
@@ -111,6 +113,11 @@ static void GetCommCaps(TDes8& aCaps) {
 	caps().iStopBits = KCapsStop1 | KCapsStop2;
 	caps().iParity = KCapsParityNone | KCapsParityEven | KCapsParityOdd;
 	caps().iFifo = KCapsHasFifo;
+	if (aWiring == EUsartRtsCts) {
+		caps().iSignals = KCapsSignalCTSSupported | KCapsSignalRTSSupported;
+		caps().iHandshake = KCapsObeyCTSSupported | KCapsFreeRTSSupported;
+		caps().iNotificationCaps = KNotifySignalsChangeSupported;
+	}
 	aCaps.FillZ(aCaps.MaxLength());
 	aCaps = caps.Left(Min(caps.Length(), aCaps.MaxLength()));
 }
@@ -132,7 +139,7 @@ TInt DDriverComm::Install() {
 }
 
 void DDriverComm::GetCaps(TDes8& aDes) const {
-	GetCommCaps(aDes);
+	GetCommCaps(aDes, EUsartTwoWire);
 }
 
 TInt DDriverComm::Create(DBase*& aChannel, TInt aUnit, const TDesC8* /*aInfo*/, const TVersion& /*aVer*/) {
@@ -156,6 +163,10 @@ TInt DDriverComm::Validate(TInt aUnit, const TDesC8* /*aInfo*/, const TVersion& 
 
 DCommPmb8876::~DCommPmb8876() {
 	if (iBound) {
+		if (iWiring == EUsartRtsCts) {
+			Interrupt::Unbind(iPort->iCtsIrq);
+			USART_FCCON(iPort->iBase) = 0;
+		}
 		Interrupt::Unbind(iPort->iRxIrq);
 		Interrupt::Unbind(iPort->iTxIrq);
 	}
@@ -173,22 +184,15 @@ TInt DCommPmb8876::DoCreate(TInt aUnit) {
 	TInt r = Kern::DynamicDfcQCreate(iDfcQ, KUartDfcThreadPriority, KUartDfcThreadName);
 	if (r != KErrNone)
 		return r;
-	r = iCpuVote.Create(iUnit == 0 ? KUart0CpuVoteName() : KUart1CpuVoteName());
+	r = iCpuVote.Create(iPort->iName);
 	if (r != KErrNone)
 		return r;
 	iCpuVoteRegistered = ETrue;
-	if (iUnit == 0) {
+	if (iPort->iDebug) {
 		r = Pmb8876Assp::ClaimDebugUart();
 		if (r != KErrNone)
 			return r;
 		iDebugUartClaimed = ETrue;
-	}
-
-	USART_CLC(iPort->iBase) = KUsartClcRmc << MOD_CLC_RMC_SHIFT;
-	AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&USART_IMSC(iPort->iBase)), USART_IMSC_RX | USART_IMSC_TX, 0);
-	if (iUnit != 0) {
-		GPIO_PIN(iPort->iRxdPin) = GPIO_IS_ALT0 | GPIO_OS_NONE | GPIO_PS_ALT | GPIO_DIR_IN;
-		GPIO_PIN(iPort->iTxdPin) = GPIO_IS_NONE | GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
 	}
 
 	r = Interrupt::Bind(iPort->iRxIrq, Isr, this);
@@ -199,7 +203,18 @@ TInt DCommPmb8876::DoCreate(TInt aUnit) {
 		Interrupt::Unbind(iPort->iRxIrq);
 		return r;
 	}
+	iWiring = ConfigureUsartPins(aUnit);
+	if (iWiring == EUsartRtsCts) {
+		r = Interrupt::Bind(iPort->iCtsIrq, Isr, this);
+		if (r != KErrNone) {
+			Interrupt::Unbind(iPort->iTxIrq);
+			Interrupt::Unbind(iPort->iRxIrq);
+			return r;
+		}
+	}
 	iBound = ETrue;
+	USART_CLC(iPort->iBase) = KUsartClcRmc << MOD_CLC_RMC_SHIFT;
+	AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&USART_IMSC(iPort->iBase)), USART_IMSC_RX | USART_IMSC_TX | USART_IMSC_CTS, 0);
 	return KErrNone;
 }
 
@@ -210,9 +225,14 @@ TDfcQue* DCommPmb8876::DfcQ(TInt aUnit) {
 TInt DCommPmb8876::Start() {
 	iCpuVote.Request(ECpu104MHz);
 	iTransmitting = EFalse;
+	USART_ICR(iPort->iBase) = USART_ICR_RX | USART_ICR_TX | USART_ICR_CTS;
+	TUint32 mask = USART_IMSC_RX | USART_IMSC_TX;
+	if (iWiring == EUsartRtsCts)
+		mask |= USART_IMSC_CTS;
+	AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&USART_IMSC(iPort->iBase)), 0, mask);
 	iLdd->UpdateSignals(Signals());
-	USART_ICR(iPort->iBase) = USART_ICR_RX | USART_ICR_TX;
-	AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&USART_IMSC(iPort->iBase)), 0, USART_IMSC_RX | USART_IMSC_TX);
+	if (iWiring == EUsartRtsCts)
+		Interrupt::Enable(iPort->iCtsIrq);
 	Interrupt::Enable(iPort->iRxIrq);
 	Interrupt::Enable(iPort->iTxIrq);
 	return KErrNone;
@@ -224,7 +244,9 @@ TBool DCommPmb8876::IsTxIdle(TAny* aPtr) {
 }
 
 void DCommPmb8876::Stop(TStopMode aMode) {
-	AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&USART_IMSC(iPort->iBase)), USART_IMSC_RX | USART_IMSC_TX, 0);
+	AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&USART_IMSC(iPort->iBase)), USART_IMSC_RX | USART_IMSC_TX | USART_IMSC_CTS, 0);
+	if (iWiring == EUsartRtsCts)
+		Interrupt::Disable(iPort->iCtsIrq);
 	Interrupt::Disable(iPort->iRxIrq);
 	Interrupt::Disable(iPort->iTxIrq);
 	iTransmitting = EFalse;
@@ -269,14 +291,35 @@ void DCommPmb8876::EnableTransmit() {
 }
 
 TUint DCommPmb8876::Signals() const {
-	return KSignalCTS | KSignalDSR | KSignalDCD;
+	TUint signals = KSignalDSR | KSignalDCD;
+	if (iWiring == EUsartTwoWire || (USART_FCSTAT(iPort->iBase) & USART_FCSTAT_CTS))
+		signals |= KSignalCTS;
+	return signals;
 }
 
-void DCommPmb8876::SetSignals(TUint /*aSetMask*/, TUint /*aClearMask*/) {
+void DCommPmb8876::SetSignals(TUint aSetMask, TUint aClearMask) {
+	if (iWiring != EUsartRtsCts)
+		return;
+
+	TUint handshake = iLdd->iConfig.iHandshake;
+	TUint32 clear = USART_FCCON_CTSEN;
+	TUint32 set = 0;
+	if (handshake & KConfigObeyCTS)
+		set |= USART_FCCON_CTSEN;
+	if (((aSetMask | aClearMask) & KSignalRTS) || (handshake & KConfigFreeRTS))
+		clear |= USART_FCCON_RTSEN;
+	if (aSetMask & KSignalRTS) {
+		set |= USART_FCCON_RTS;
+		if (!(handshake & KConfigFreeRTS))
+			set |= USART_FCCON_RTSEN;
+	} else if (aClearMask & KSignalRTS) {
+		clear |= USART_FCCON_RTS;
+	}
+	AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&USART_FCCON(iPort->iBase)), clear, set);
 }
 
 TInt DCommPmb8876::ValidateConfig(const TCommConfigV01& aConfig) const {
-	if (FindBaudRate(aConfig.iRate) == NULL)
+	if (!FindBaudRate(aConfig.iRate))
 		return KErrNotSupported;
 	if (aConfig.iDataBits != EData8 && aConfig.iDataBits != EData7)
 		return KErrNotSupported;
@@ -310,9 +353,7 @@ void DCommPmb8876::Configure(TCommConfigV01& aConfig) {
 	TUint32 fraction = static_cast<TUint32>((static_cast<TUint64>(baudRate) * divider * KUsartFdvScale +
 		maxBaudRate / 2) / maxBaudRate);
 
-	TUint32 con = USART_CON_REN | USART_CON_FDE;
-	if (iUnit == 0)
-		con |= USART_CON_FEN;
+	TUint32 con = USART_CON_REN | USART_CON_FDE | iPort->iControl;
 	if (aConfig.iDataBits == EData7)
 		con |= USART_CON_M_ASYNC_PARITY_7BIT;
 	else if (aConfig.iParity != EParityNone)
@@ -327,6 +368,12 @@ void DCommPmb8876::Configure(TCommConfigV01& aConfig) {
 		con |= USART_CON_STP_TWO;
 
 	TLinAddr base = iPort->iBase;
+	if (iWiring == EUsartRtsCts) {
+		TUint32 flow = (KUsartFifoSize - 1) << USART_FCCON_RTS_TRIGGER_SHIFT;
+		if ((aConfig.iHandshake & KConfigFreeRTS) && (iLdd->iSignals & KSignalRTS))
+			flow |= USART_FCCON_RTS;
+		USART_FCCON(base) = flow;
+	}
 	USART_CON(base) = con;
 	USART_FDV(base) = fraction == KUsartFdvScale ? 0 : fraction;
 	USART_BG(base) = divider - 1;
@@ -339,7 +386,7 @@ void DCommPmb8876::Configure(TCommConfigV01& aConfig) {
 }
 
 void DCommPmb8876::Caps(TDes8& aCaps) const {
-	GetCommCaps(aCaps);
+	GetCommCaps(aCaps, iWiring);
 }
 
 TInt DCommPmb8876::DisableIrqs() {
@@ -380,6 +427,10 @@ void DCommPmb8876::Isr(TAny* aPtr) {
 	TLinAddr base = me.iPort->iBase;
 	me.iInInterrupt = 1;
 	TUint32 pending = USART_MIS(base);
+	if (pending & USART_MIS_CTS) {
+		USART_ICR(base) = USART_ICR_CTS;
+		me.StateIsr(me.Signals());
+	}
 	if ((pending & USART_MIS_RX) != 0) {
 		USART_ICR(base) = USART_ICR_RX;
 		me.DrainRxFifo();

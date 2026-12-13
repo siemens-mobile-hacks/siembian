@@ -22,6 +22,7 @@ gnumakefile dsp/firmware.mke
 ecust
 power
 phywas
+uart
 dsp
 lcd
 ekeyb
