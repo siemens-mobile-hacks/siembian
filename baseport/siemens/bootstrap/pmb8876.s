@@ -26,12 +26,13 @@ InitialiseHardware	ROUT
 		mov		r12, r4
 
 		ldr		r10, =KHwRamBaseAddr + KHwRamSize - 0x2000	; the generic code moves the super page later
+		add		r1, r10, #CpuPageOffset
+		str		r0, [r1]
+		str		r1, [r10, #SSuperPageBase_iMachineData]
 		ldr		r0, =CFG_HWVD
 		str		r0, [r10, #SSuperPageBase_iActiveVariant]
 		mov		r0, #0
 		str		r0, [r10, #SSuperPageBase_iHwStartupReason]
-		add		r0, r10, #CpuPageOffset
-		str		r0, [r10, #SSuperPageBase_iMachineData]
 		adr		r0, BootTable
 		str		r0, [r10, #SSuperPageBase_iBootTable]
 		str		r12, [r10, #SSuperPageBase_iCodeBase]
@@ -140,6 +141,7 @@ GetHwBanks	ROUT
 		HW_MAPPING	KHwBaseAdc,		1,	HW_MULT_4K
 		HW_MAPPING	KHwBaseDsp,		3,	HW_MULT_4K
 		HW_MAPPING	KHwBaseSim,		1,	HW_MULT_4K
+		HW_MAPPING	KHwBaseStm,		1,	HW_MULT_4K
 		DCD		0
 
 ;*******************************************************************************

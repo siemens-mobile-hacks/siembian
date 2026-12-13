@@ -1,4 +1,5 @@
 #include <kernel/kernel.h>
+#include <kernel/kernboot.h>
 #include <pmb8876.h>
 #include <siemens_board.h>
 #include <siemens_eeprom.h>
@@ -19,6 +20,7 @@ const TInt KBandLow = 2;
 // edges keep coming while the kernel is still starting. Before a reset it gives one more edge as soon as the
 // minimum interval allows, and when its power-off command fails it toggles too fast on purpose.
 const TInt KPmWadogPinGpio = GPIO_DSPOUT1;
+const TInt KPmWadogFirstIntervalUs = 550000;
 const TInt KPmWadogPeriodUs = 2200000;
 const TInt KPmWadogMinIntervalUs = 450000;
 const TInt KPmWadogTerminalPeriodUs = 112500;
@@ -36,8 +38,8 @@ EXPORT_C Asic* VariantInitialise() {
 
 SiemensBoard::SiemensBoard()
 	: iModel(NULL),
-	iWatchdogPeriodUs(KPmWadogPeriodUs),
-	iWatchdogElapsedUs(KPmWadogPeriodUs) {
+	iWatchdogPeriodUs(KPmWadogFirstIntervalUs),
+	iWatchdogElapsedUs(0) {
 }
 
 static TBool PinIsHigh(TInt aPin) {
@@ -59,6 +61,7 @@ void SiemensBoard::ReadHardwareId() {
 }
 
 void SiemensBoard::Init1() {
+	iWatchdogTime = *reinterpret_cast<const TUint32*>(Kern::SuperPage().iMachineData);
 	Pmb8876Assp::Init1();
 	ReadHardwareId();
 	for (TUint i = 0; i < sizeof(KModels) / sizeof(KModels[0]); ++i) {
@@ -70,7 +73,27 @@ void SiemensBoard::Init1() {
 	Kern::Fault("SiemensHwid", iHwid);
 }
 
+void SiemensBoard::WaitForRtcOscillator(TUint32 aDelayUs) {
+	TUint32 started = STM_TIM0;
+	TUint32 elapsed = 0;
+	while (elapsed < aDelayUs) {
+		TUint32 wait = aDelayUs - elapsed;
+		if (iWatchdogPeriodUs == KPmWadogFirstIntervalUs) {
+			TUint32 sinceEdge = STM_TIM0 - iWatchdogTime;
+			if (sinceEdge >= KPmWadogFirstIntervalUs) {
+				ToggleWatchdog();
+				iWatchdogTime = STM_TIM0;
+			} else {
+				wait = Min(wait, KPmWadogFirstIntervalUs - sinceEdge);
+			}
+		}
+		Kern::NanoWait(wait * 1000);
+		elapsed = STM_TIM0 - started;
+	}
+}
+
 void SiemensBoard::Init3() {
+	iWatchdogElapsedUs = STM_TIM0 - iWatchdogTime;
 	Pmb8876Assp::Init3();
 	SiemensEeprom::Init();
 	SiemensBatteryInit(iHwid);
@@ -107,6 +130,8 @@ void SiemensBoard::StartTerminalWatchdog() {
 void SiemensBoard::ToggleWatchdog() {
 	GPIO_PIN(KPmWadogPinGpio) ^= GPIO_DATA;
 	iWatchdogElapsedUs = 0;
+	if (iWatchdogPeriodUs == KPmWadogFirstIntervalUs)
+		iWatchdogPeriodUs = KPmWadogPeriodUs;
 }
 
 // Idle may skip ticks only up to the next PM_WADOG edge, which a real tick gives

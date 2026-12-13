@@ -9,7 +9,7 @@ const TUint32 KRtcAlarmTimeSet = 0xFFFFAD00;
 const TUint32 KRtcT14ReloadOneSecond = 0xF000;
 const TUint32 KRtcIfEnable = 0xAA;
 const TUint32 KRtcAccessSettleNs = 62000;
-const TUint32 KRtcOscillatorStartNs = 700000000;
+const TUint32 KRtcOscillatorStartUs = 700000;
 
 static NFastMutex RtcLock;
 
@@ -19,7 +19,7 @@ static void RtcStartOscillator() {
 	if ((control & RTC_CTRL_RTCBAD) == 0 && (control & RTC_CTRL_PU32K) && (control & RTC_CTRL_CLK32KEN))
 		return;
 	RTC_CTRL = RTC_CTRL_PU32K;
-	Kern::NanoWait(KRtcOscillatorStartNs);
+	static_cast<Pmb8876Assp*>(Arch::TheAsic())->WaitForRtcOscillator(KRtcOscillatorStartUs);
 	RTC_CTRL |= RTC_CTRL_CLK32KEN;
 }
 

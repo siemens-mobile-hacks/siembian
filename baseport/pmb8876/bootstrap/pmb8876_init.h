@@ -14,7 +14,7 @@ void Pmb8876StartSdram(TUint32 aBase, TUint32 aSize, TUint32 aBusCon, TUint32 aR
 void Pmb8876StartPll();
 void Pmb8876StartDebugUart(TUint32 aBaudRate);
 void Pmb8876WriteDebugChar(TUint32 aUsart, TUint32 aChar);
-void BoardInitialiseHardware();
+TUint32 BoardInitialiseHardware();
 
 }
 

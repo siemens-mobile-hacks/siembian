@@ -24,6 +24,7 @@ public:
 	IMPORT_C virtual TInt SetSystemTimeInSecondsFrom2000(TInt aTime);
 	IMPORT_C virtual TUint32 NanoWaitCalibration();
 public:
+	virtual void WaitForRtcOscillator(TUint32 aDelayUs) = 0;
 	IMPORT_C TInt SetPowerOnAlarm(TInt aSecondsFrom2000);
 	IMPORT_C static void SetCpuLevel(TPmb8876CpuLevel aLevel);
 	IMPORT_C static TUint CpuClockInKHz();

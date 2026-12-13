@@ -30,6 +30,7 @@ public:
 	virtual TPtr8 MachineConfiguration();
 	virtual void Init1();
 	virtual void Init3();
+	virtual void WaitForRtcOscillator(TUint32 aDelayUs);
 	virtual void RequestRestart();
 	virtual void StartTerminalWatchdog();
 public:
@@ -45,6 +46,7 @@ private:
 	void ReadHardwareId();
 	void ToggleWatchdog();
 private:
+	TUint32 iWatchdogTime;
 	TInt iWatchdogPeriodUs;
 	TInt iWatchdogElapsedUs;
 	TBool iRestartRequested;

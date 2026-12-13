@@ -30,7 +30,10 @@ const TLinAddr KHwBaseMmci = KPrimaryIOBase + 34 * KHwLinSeparation;		// 2 pages
 const TLinAddr KHwBaseAdc = KPrimaryIOBase + 36 * KHwLinSeparation;
 const TLinAddr KHwBaseDsp = KPrimaryIOBase + 37 * KHwLinSeparation;
 const TLinAddr KHwBaseSim = KPrimaryIOBase + 40 * KHwLinSeparation;
+const TLinAddr KHwBaseStm = KPrimaryIOBase + 41 * KHwLinSeparation;
 
+#undef STM_BASE
+#define STM_BASE	KHwBaseStm
 #undef SIM_BASE
 #define SIM_BASE	KHwBaseSim
 #undef DSP_BASE
