@@ -12,6 +12,7 @@ public:
 	inline TInt Create(const TDesC8& aClientName);
 	inline void Request(TPmb8876CpuLevel aLevel);
 	inline void Release();
+	inline void Close();
 private:
 	TUint iClientId;
 	TUint iResourceId;
@@ -22,7 +23,10 @@ inline TInt TCpuClockVote::Create(const TDesC8& aClientName) {
 	if (r != KErrNone)
 		return r;
 	TBuf8<sizeof("CpuClock")> resourceName(KCpuClockResourceName);
-	return PowerResourceManager::GetResourceId(iClientId, resourceName, iResourceId);
+	r = PowerResourceManager::GetResourceId(iClientId, resourceName, iResourceId);
+	if (r != KErrNone)
+		Close();
+	return r;
 }
 
 inline void TCpuClockVote::Request(TPmb8876CpuLevel aLevel) {
@@ -31,6 +35,10 @@ inline void TCpuClockVote::Request(TPmb8876CpuLevel aLevel) {
 
 inline void TCpuClockVote::Release() {
 	PowerResourceManager::DeRegisterClientLevelFromResource(iClientId, iResourceId);
+}
+
+inline void TCpuClockVote::Close() {
+	PowerResourceManager::DeRegisterClient(iClientId);
 }
 
 #endif

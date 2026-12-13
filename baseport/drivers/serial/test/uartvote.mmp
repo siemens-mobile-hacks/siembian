@@ -1,0 +1,8 @@
+target uartvote.exe
+targettype exe
+sourcepath .
+source uartvote.cpp
+library euser.lib
+capability CommDD PowerMgmt ReadDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

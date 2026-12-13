@@ -7,7 +7,8 @@
 
 _LIT(KPddName, "Comm.Pmb8876");
 _LIT(KUartDfcThreadName, "UartDfc");
-_LIT8(KUartCpuVoteName, "USART");
+_LIT8(KUart0CpuVoteName, "USART0");
+_LIT8(KUart1CpuVoteName, "USART1");
 
 const TInt KMinimumLddMajorVersion = 1;
 const TInt KMinimumLddMinorVersion = 1;
@@ -93,6 +94,7 @@ private:
 	const TUsartPort* iPort;
 	TInt iUnit;
 	TBool iBound;
+	TBool iCpuVoteRegistered;
 	TInt iInInterrupt;
 	TDynamicDfcQue* iDfcQ;
 	TCpuClockVote iCpuVote;
@@ -155,6 +157,8 @@ DCommPmb8876::~DCommPmb8876() {
 		Interrupt::Unbind(iPort->iRxIrq);
 		Interrupt::Unbind(iPort->iTxIrq);
 	}
+	if (iCpuVoteRegistered)
+		iCpuVote.Close();
 	if (iDfcQ != NULL)
 		iDfcQ->Destroy();
 }
@@ -165,9 +169,10 @@ TInt DCommPmb8876::DoCreate(TInt aUnit) {
 	TInt r = Kern::DynamicDfcQCreate(iDfcQ, KUartDfcThreadPriority, KUartDfcThreadName);
 	if (r != KErrNone)
 		return r;
-	r = iCpuVote.Create(KUartCpuVoteName);
+	r = iCpuVote.Create(iUnit == 0 ? KUart0CpuVoteName() : KUart1CpuVoteName());
 	if (r != KErrNone)
 		return r;
+	iCpuVoteRegistered = ETrue;
 
 	USART_CLC(iPort->iBase) = KUsartClcRmc << MOD_CLC_RMC_SHIFT;
 	USART_IMSC(iPort->iBase) = 0;
