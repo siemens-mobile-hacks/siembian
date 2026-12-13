@@ -15,6 +15,8 @@ const TInt KHwidBase = 0x20;
 const TInt KBandHigh = 1;
 const TInt KBandLow = 2;
 
+const TInt KMinimumStartupMv = 3200;
+
 // The PMIC switches the phone off unless its watchdog input sees an edge at least every few seconds, and no
 // sooner than 450 ms after the previous one; the firmware toggles it from the frame interrupt every 2.2 s, so the
 // edges keep coming while the kernel is still starting. Before a reset it gives one more edge as soon as the
@@ -60,9 +62,17 @@ void SiemensBoard::ReadHardwareId() {
 	iBand = PinIsHigh(KHwDetBandSelect) ? KBandHigh : KBandLow;
 }
 
+static TBool PowerKeyPressed() {
+	GPIO_PIN(GPIO_KP_IN0) = GPIO_PS_MANUAL | GPIO_DIR_IN | GPIO_PDPU_PULLUP | GPIO_ENAQ_ON;
+	TBool pressed = !PinIsHigh(GPIO_KP_IN0);
+	GPIO_PIN(GPIO_KP_IN0) = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN | GPIO_PDPU_PULLUP | GPIO_ENAQ_ON;
+	return pressed;
+}
+
 void SiemensBoard::Init1() {
 	iWatchdogTime = *reinterpret_cast<const TUint32*>(Kern::SuperPage().iMachineData);
 	Pmb8876Assp::Init1();
+	iStartRequested = PowerKeyPressed() || (SCU_RST_SR & (SCU_RST_SR_HDRST | SCU_RST_SR_SFTRST));
 	ReadHardwareId();
 	for (TUint i = 0; i < sizeof(KModels) / sizeof(KModels[0]); ++i) {
 		if (KModels[i].iHwid == iHwid) {
@@ -96,7 +106,16 @@ void SiemensBoard::Init3() {
 	iWatchdogElapsedUs = STM_TIM0 - iWatchdogTime;
 	Pmb8876Assp::Init3();
 	SiemensEeprom::Init();
-	SiemensBatteryInit(iHwid);
+	TInt voltage = SiemensBatteryInit(iHwid);
+	if (voltage < 0) {
+		Kern::Printf("Siemens: battery measurement failed (%d)", voltage);
+		iStartRequested = EFalse;
+	} else if (iAlarmStartup) {
+		iStartRequested = ETrue;
+	} else if (voltage <= KMinimumStartupMv) {
+		Kern::Printf("Siemens: startup voltage too low (%d mV)", voltage);
+		iStartRequested = EFalse;
+	}
 	Kern::Printf("Siemens %s, HWID %02X, bluetooth %d, band %d", iModel->iName, iHwid, iBluetooth, iBand);
 }
 

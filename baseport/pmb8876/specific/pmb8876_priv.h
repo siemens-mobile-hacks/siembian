@@ -51,6 +51,7 @@ void Pmb8876AdcInit();
 extern "C" TUint16 NorFlashRun(TNorCommand* aCommand);
 extern "C" const TUint8 NorFlashRunEnd[];
 void Pmb8876ClockInit();
+TBool Pmb8876RtcAlarmStartup();
 TInt Pmb8876RtcInitialTime();
 
 #endif

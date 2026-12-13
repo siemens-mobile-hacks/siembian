@@ -17,6 +17,7 @@ EXPORT_C void Pmb8876Assp::Init1() {
 }
 
 EXPORT_C void Pmb8876Assp::Init3() {
+	iAlarmStartup = Pmb8876RtcAlarmStartup();
 	iTimerQ = NTimerQ::TimerAddress();
 	TInt r = Interrupt::Bind(VIC_TPU_INT0_IRQ, MsTimerTick, this);
 	if (r != KErrNone)

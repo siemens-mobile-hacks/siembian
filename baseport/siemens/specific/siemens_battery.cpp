@@ -68,7 +68,6 @@ const TInt KNtcPoints = sizeof(KNtcTable) / sizeof(KNtcTable[0]);
 const TInt KGaugePeriodMs = 5000;
 const TInt KVoltageMin = 2900;
 const TInt KVoltageMax = 5500;
-const TInt KVoltageNoValue = 4200;
 const TInt KFilterBase = 3000;
 const TInt KFilterMax = 4500;
 const TInt KFilterSlots = 10;
@@ -391,9 +390,13 @@ static void FilterPush(TVoltageFilter aIndex, TInt aMilliVolts, TBool aCharging)
 
 static TInt ReadVoltage(TInt& aDeciKelvin) {
 	TInt milliVolts;
-	if (MeasureBattery(milliVolts, aDeciKelvin) == KErrNone && milliVolts >= KVoltageMin && milliVolts <= KVoltageMax)
-		Gauge.iVoltage = milliVolts;
-	return Gauge.iVoltage;
+	TInt r = MeasureBattery(milliVolts, aDeciKelvin);
+	if (r != KErrNone)
+		return r;
+	if (milliVolts < KVoltageMin || milliVolts > KVoltageMax)
+		return KErrCorrupt;
+	Gauge.iVoltage = milliVolts;
+	return KErrNone;
 }
 
 // Publish a new state; returns whether an observer must hear of it
@@ -413,7 +416,8 @@ static TBool PublishState(TInt aMilliVolts, TInt aDeciKelvin) {
 
 static void GaugeUpdate(TAny*) {
 	TInt deciKelvin = Gauge.iState.iDeciKelvin;
-	TInt milliVolts = ReadVoltage(deciKelvin);
+	ReadVoltage(deciKelvin);
+	TInt milliVolts = Gauge.iVoltage;
 	FilterPush(EVoltageFilterIdle, milliVolts, EFalse);
 	TInt gaugeVoltage = Gauge.iCapacity >= KFilterFromCapacity ?
 		Gauge.iFilters[EVoltageFilterIdle].iAverage + KFilterBase : milliVolts;
@@ -425,11 +429,10 @@ static void GaugeUpdate(TAny*) {
 	Gauge.iTimer.OneShot(NKern::TimerTicks(KGaugePeriodMs), *Gauge.iDfc);
 }
 
-void SiemensBatteryInit(TInt aHwid) {
+TInt SiemensBatteryInit(TInt aHwid) {
 	LoadCalibration();
 	Gauge.iProfile = SelectProfile(aHwid);
 	Gauge.iIdleVref = LoadIdleVref(*Gauge.iProfile);
-	Gauge.iVoltage = KVoltageNoValue;
 
 	TSamples temperature;
 	TInt offset = 0;
@@ -439,7 +442,11 @@ void SiemensBatteryInit(TInt aHwid) {
 	Gauge.iBattery = DetectBattery(r == KErrNone ? offset : 0);
 
 	TInt deciKelvin = 0;
-	TInt milliVolts = ReadVoltage(deciKelvin) + Gauge.iProfile->iVoltageBootAdd;
+	r = ReadVoltage(deciKelvin);
+	if (r != KErrNone)
+		return r;
+	TInt voltage = Gauge.iVoltage;
+	TInt milliVolts = voltage + Gauge.iProfile->iVoltageBootAdd;
 	Gauge.iCapacity = VoltageToCapacity(milliVolts);
 	FilterInit(milliVolts);
 	PublishState(milliVolts, deciKelvin);
@@ -450,6 +457,7 @@ void SiemensBatteryInit(TInt aHwid) {
 	if (Gauge.iDfc == NULL)
 		Kern::Fault("BatteryInit", KErrNoMemory);
 	Gauge.iTimer.OneShot(NKern::TimerTicks(KGaugePeriodMs), *Gauge.iDfc);
+	return voltage;
 }
 
 EXPORT_C void Battery::GetState(TBatteryInfo& aState) {

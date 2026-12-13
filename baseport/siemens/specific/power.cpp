@@ -77,6 +77,11 @@ static void SetPowerOnAlarm(SiemensBoard* aBoard, TTimeK aWakeupTime) {
 		aBoard->SetPowerOnAlarm(now + (TInt) delaySeconds);
 }
 
+static void SwitchOff(SiemensBoard* aBoard) {
+	Pmic::PowerOff();
+	aBoard->StartTerminalWatchdog();
+}
+
 // Standby is not implemented yet: it returns as if a wake-up event came at once
 void DSiemensPowerController::PowerDown(TTimeK aWakeupTime) {
 	SiemensBoard* board = static_cast<SiemensBoard*>(Arch::TheAsic());
@@ -84,8 +89,7 @@ void DSiemensPowerController::PowerDown(TTimeK aWakeupTime) {
 		case EPwOff:
 			if (aWakeupTime != 0)
 				SetPowerOnAlarm(board, aWakeupTime);
-			Pmic::PowerOff();
-			board->StartTerminalWatchdog();
+			SwitchOff(board);
 			break;
 		case EPwRestart:
 			board->RequestRestart();
@@ -98,6 +102,13 @@ void DSiemensPowerController::PowerDown(TTimeK aWakeupTime) {
 }
 
 DECLARE_STANDARD_EXTENSION() {
+	SiemensBoard* board = static_cast<SiemensBoard*>(Arch::TheAsic());
+	if (!board->iStartRequested) {
+		Kern::Printf("Siemens: switching off before startup");
+		SwitchOff(board);
+		for (;;)
+			NKern::Sleep(KMaxTInt);
+	}
 	if (new DSiemensPowerHal == NULL)
 		return KErrNoMemory;
 	return new DSiemensPowerController ? KErrNone : KErrNoMemory;

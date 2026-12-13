@@ -36,6 +36,24 @@ static void RtcClose() {
 	SCU_RTCIF = 0;
 }
 
+TBool Pmb8876RtcAlarmStartup() {
+	SCU_RTCIF = KRtcIfEnable;
+	TUint32 control = RTC_CTRL;
+	TUint32 alarm = RTC_CTRL_RTCOUTEN | RTC_CTRL_RTCINT;
+	if ((control & (alarm | RTC_CTRL_RTCBAD)) != alarm) {
+		SCU_RTCIF = 0;
+		return EFalse;
+	}
+	TBool pending = RtcOpen() && (RTC_ISNC & RTC_ISNC_ALARMIR);
+	if (pending) {
+		RTC_ISNC = 0;
+		RTC_ISNRC = RTC_ISNRC_ALARM;
+		RTC_CTRL |= RTC_CTRL_CLR_RTCINT;
+	}
+	RtcClose();
+	return pending;
+}
+
 static TBool RtcIsCounting() {
 	if (RTC_CTRL & RTC_CTRL_RTCBAD)
 		return EFalse;

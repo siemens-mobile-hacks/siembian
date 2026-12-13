@@ -32,6 +32,7 @@ public:
 	IMPORT_C static TUint32 NorFlashSize();
 	IMPORT_C static TInt MeasureAdc(TUint32 aControl, TInt aSettleNs);
 protected:
+	TBool iAlarmStartup;
 	IMPORT_C virtual void MsTick();
 	IMPORT_C virtual TInt MsTickIdleLimit();
 	IMPORT_C virtual void MsTicksSkipped(TInt aTicks);

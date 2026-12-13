@@ -12,7 +12,7 @@ enum TVboostTopology {
 const TInt KHwidEl71 = 0x28;
 const TInt KHwidE71 = 0x2D;
 
-void SiemensBatteryInit(TInt aHwid);
+TInt SiemensBatteryInit(TInt aHwid);
 
 // What the phone firmware decides by HWID
 struct TSiemensModel {
@@ -38,6 +38,7 @@ public:
 	TBool iBluetooth;
 	TInt iBand;
 	const TSiemensModel* iModel;
+	TBool iStartRequested;
 protected:
 	virtual void MsTick();
 	virtual TInt MsTickIdleLimit();
