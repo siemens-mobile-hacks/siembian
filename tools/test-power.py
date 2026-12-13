@@ -67,7 +67,7 @@ def boot(flash, card, cold):
 	serial = flash.with_suffix(".serial")
 	trace = flash.with_suffix(".log")
 	serial.write_text("")
-	cmd = [Path(__file__).with_name("run.sh"), flash, serial, "--rw", "--qemu-icount", "shift=3,sleep=off", "--trace-io", "scu,pmic,ebu,gpio"]
+	cmd = [Path(__file__).with_name("run.sh"), flash, serial, "--rw", "--trace-io", "scu,pmic,ebu,gpio"]
 	cmd.extend(["--trace-log", "scu", "--qemu-monitor", f"unix:{monitor},server,nowait"])
 	if card:
 		cmd.extend(["--sdcard", card])

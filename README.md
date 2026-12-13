@@ -50,7 +50,7 @@ python3 tools/test-power.py "$image" --sd
 The runner uses a temporary writable flash copy and an optional FAT16 card.
 It checks PM_WADOG, the flash bus reset sequence, the SCU reset cause, the
 seven-byte EL71 reset record in SRAM and file contents on C: and the optional
-E: after restart. The runner uses QEMU icount. In realtime mode the emulated
+E: after restart. The runner uses the default pmb887x-emu clock. The emulated
 SCU watchdog can expire between the reset request and the actual reset.
 The test rejects a watchdog reset in place of HDRST.
 
