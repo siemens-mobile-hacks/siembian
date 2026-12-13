@@ -28,7 +28,7 @@ const TInt KConfigLcdMaxDisplayBrightness = 255;
 const TInt KRefreshIntervalMs = 40;
 const TInt KFrameTimeoutMs = 100;
 const TInt KFrameCoalesceMs = 15;
-const TUint KVideoMapping = EMapAttrUserRw | EMapAttrBufferedC;
+const TUint KVideoMapping = EMapAttrUserRw | EMapAttrCachedWBRA;
 
 enum TLcdMessage {
 	ELcdOff,
