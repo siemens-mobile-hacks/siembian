@@ -833,6 +833,8 @@ void CSieFfsDirCB::ReadL(TEntry& aEntry) {
 		aEntry.iAtt = attributes;
 		aEntry.iSize = entry.size;
 		TFileName fullName(iDirectory);
+		if (aEntry.iName.Length() > fullName.MaxLength() - fullName.Length())
+			User::Leave(KErrBadName);
 		fullName.Append(aEntry.iName);
 		TSieffsPath path;
 		ToSieffsPath(fullName, path);

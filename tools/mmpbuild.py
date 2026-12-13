@@ -167,12 +167,13 @@ def epoc_path(path):
 def cmd_prepare(_args):
 	"""Install the product configuration (tools_utils_cedar.mrp) and the compiler runtime (compsupp/bld.inf)."""
 	os.makedirs(os.path.join(INCLUDE, "variant"), exist_ok=True)
-	limit = os.environ.get("F32_MAX_SYSTEM_NAME", "126")
-	if not re.fullmatch("[0-9]{1,3}", limit) or not 1 <= int(limit) <= 253:
+	limit = os.environ.get("F32_MAX_SYSTEM_NAME")
+	if limit is not None and (not re.fullmatch("[0-9]{1,3}", limit) or not 1 <= int(limit) <= 253):
 		raise SystemExit("F32_MAX_SYSTEM_NAME must be between 1 and 253")
 	shutil.copy(os.path.join(CEDARUTILS, "inc", "Symbian_OS_tb101sf.hrh"), VARIANT_HRH)
-	with open(VARIANT_HRH, "a") as product:
-		product.write(f"\n#define F32_MAX_SYSTEM_NAME {int(limit)}\n")
+	if limit is not None:
+		with open(VARIANT_HRH, "a") as product:
+			product.write(f"\n#define F32_MAX_SYSTEM_NAME {int(limit)}\n")
 	shutil.copy(os.path.join(CEDARUTILS, "platform_paths.hrh"), os.path.join(INCLUDE, "variant", "platform_paths.hrh"))
 	with zipfile.ZipFile(os.path.join(KERNELHWSRV, "kernel", "eka", "compsupp", "rt_3_1.zip")) as runtime:
 		runtime.extractall(os.path.join(EPOC32, "release"))

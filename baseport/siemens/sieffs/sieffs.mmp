@@ -2,6 +2,7 @@ target				sieffs.fsy
 targettype			fsy
 
 OS_LAYER_SYSTEMINCLUDE_SYMBIAN
+macro				SIEFFS_NAME_MAX=256 SIEFFS_PATH_MAX=1024
 USERINCLUDE			../../../third_party/sieffs/include
 USERINCLUDE			../../../third_party/sieffs/src
 sourcepath			.
