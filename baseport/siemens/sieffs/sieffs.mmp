@@ -7,7 +7,7 @@ USERINCLUDE			../../../third_party/sieffs/src
 sourcepath			.
 source				sieffs_fsy.cpp
 sourcepath			../../../third_party/sieffs/src
-source				sieffs_store.c sieffs_object.c sieffs_name.c sieffs_api.c name_tables.c
+source				sieffs_store.c sieffs_object.c sieffs_name.c sieffs_api.c sieffs_sgold.c name_tables.c
 
 library				efile.lib efsrv.lib euser.lib
 uid					0x100039df 0x10285E40

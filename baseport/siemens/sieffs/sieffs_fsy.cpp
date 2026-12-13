@@ -24,13 +24,19 @@ const TInt KCachePages = 32;
 const TUint KAttModified = 0x20000000;
 const TUint KChangeableAttributes = KEntryAttReadOnly | KEntryAttHidden | KEntryAttSystem | KEntryAttArchive;
 
-// sieffs is plain C; the user library has no strlen or memcmp
+// sieffs is plain C; the user library has no strlen, memcmp or memchr
 extern "C" unsigned int strlen(const char* aString) {
 	return User::StringLength(reinterpret_cast<const TUint8*>(aString));
 }
 
 extern "C" int memcmp(const void* aLeft, const void* aRight, unsigned int aLength) {
 	return Mem::Compare(static_cast<const TUint8*>(aLeft), aLength, static_cast<const TUint8*>(aRight), aLength);
+}
+
+extern "C" void* memchr(const void* aBuffer, int aByte, unsigned int aLength) {
+	const TUint8* bytes = static_cast<const TUint8*>(aBuffer);
+	TInt pos = TPtrC8(bytes, aLength).Locate(static_cast<TUint8>(aByte));
+	return pos == KErrNotFound ? NULL : const_cast<TUint8*>(bytes + pos);
 }
 
 static TInt SymbianError(TInt aSieffsError) {
