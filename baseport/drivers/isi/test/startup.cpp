@@ -49,6 +49,16 @@ static TInt CheckAudioAccess(RIscTest& aChannel) {
 	return KErrNone;
 }
 
+static TInt CheckTime(RIscTest& aChannel) {
+	_LIT8(KRead, "\x00\x00\x6c\x19\x06\x00\x00\x18\x24\x0a\x00\x00");
+	_LIT8(KTimeSet, "\x00\x6c\x00\x19\x0a\x00\x18\x00\x24\x0b\x01\x01\x04\x04\x01\x00");
+	if (aChannel.Exchange(KRead, KTimeSet) != KErrNone)
+		return 26;
+	_LIT8(KShortRead, "\x00\x00\x6c\x19\x04\x00\x00\x18\x25\x0a");
+	_LIT8(KRejected, "\x00\x6c\x00\x19\x0a\x00\x18\x00\x25\xf0\x01\x0a\x00\x00\x00\x00");
+	return aChannel.Exchange(KShortRead, KRejected);
+}
+
 static TInt CheckSelfTest(RIscTest& aChannel) {
 	_LIT8(KFirst, "\x00\x00\x6c\x35\x06\x00\x00\x18\x00\x02\x01\x00");
 	_LIT8(KStatus, "\x00\x6c\x00\x35\x06\x00\x18\x00\x00\x03\x00\x00");
@@ -144,6 +154,8 @@ static TInt CheckProductProfile(RIscTest& aChannel) {
 GLDEF_C TInt E32Main() {
 	RIscTest channel;
 	TInt r = CheckSim(channel);
+	if (r == KErrNone)
+		r = CheckTime(channel);
 	if (r == KErrNone)
 		r = CheckSelfTest(channel);
 	if (r == KErrNone)

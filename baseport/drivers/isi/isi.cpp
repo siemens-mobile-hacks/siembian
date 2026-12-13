@@ -401,6 +401,8 @@ DECLARE_STANDARD_EXTENSION() {
 	if (r == KErrNone)
 		r = PhoneInfoStart();
 	if (r == KErrNone)
+		r = TimeStart();
+	if (r == KErrNone)
 		r = EnergyStart();
 	if (r == KErrNone)
 		r = LightsStart();

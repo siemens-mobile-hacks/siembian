@@ -64,6 +64,7 @@ TInt MtcStart();
 TBool MtcIsRfActive();
 TInt NameServiceStart();
 TInt PhoneInfoStart();
+TInt TimeStart();
 TInt EnergyStart();
 TInt LightsStart();
 TInt AccessoryStart();

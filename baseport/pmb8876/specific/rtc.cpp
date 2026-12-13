@@ -1,3 +1,4 @@
+#include <realtimeclock.h>
 #include "pmb8876_priv.h"
 
 // The RTC counts Unix seconds like the phone firmware, so the time survives switching between the two systems; the
@@ -13,22 +14,30 @@ const TUint32 KRtcOscillatorStartUs = 700000;
 
 static NFastMutex RtcLock;
 
+static TBool RtcOscillatorReady() {
+	const TUint32 enabled = RTC_CTRL_PU32K | RTC_CTRL_CLK32KEN;
+	return (RTC_CTRL & (enabled | RTC_CTRL_RTCBAD)) == enabled;
+}
+
 // After a supply loss the 32 kHz oscillator needs 700 ms before its clock may be enabled
 static void RtcStartOscillator() {
-	TUint32 control = RTC_CTRL;
-	if ((control & RTC_CTRL_RTCBAD) == 0 && (control & RTC_CTRL_PU32K) && (control & RTC_CTRL_CLK32KEN))
+	if (RtcOscillatorReady())
 		return;
 	RTC_CTRL = RTC_CTRL_PU32K;
 	static_cast<Pmb8876Assp*>(Arch::TheAsic())->WaitForRtcOscillator(KRtcOscillatorStartUs);
 	RTC_CTRL |= RTC_CTRL_CLK32KEN;
 }
 
-static TBool RtcOpen() {
-	SCU_RTCIF = KRtcIfEnable;
-	RtcStartOscillator();
+static TBool RtcSelectClock() {
 	RTC_CTRL |= RTC_CTRL_CLK_SEL;
 	Kern::NanoWait(KRtcAccessSettleNs);
 	return (RTC_CON & RTC_CON_ACCPOS) != 0;
+}
+
+static TBool RtcOpen() {
+	SCU_RTCIF = KRtcIfEnable;
+	RtcStartOscillator();
+	return RtcSelectClock();
 }
 
 static void RtcClose() {
@@ -60,6 +69,20 @@ static TBool RtcIsCounting() {
 	if ((RTC_CON & RTC_CON_RUN) == 0)
 		return EFalse;
 	return (RTC_T14 & RTC_T14_REL) == KRtcT14ReloadOneSecond;
+}
+
+EXPORT_C TBool RealTimeClock::IsTimeSet() {
+	NKern::FMWait(&RtcLock);
+	SCU_RTCIF = KRtcIfEnable;
+	TBool valid = EFalse;
+	if ((RTC_CLC & MOD_CLC_DISS) == 0 && RtcOscillatorReady()) {
+		valid = RtcSelectClock() && RtcIsCounting() && RTC_ALARM != KRtcAlarmTimeNeverSet;
+		RtcClose();
+	} else {
+		SCU_RTCIF = 0;
+	}
+	NKern::FMSignal(&RtcLock);
+	return valid;
 }
 
 static void RtcInitialiseCounter(TUint32 aUnixTime) {

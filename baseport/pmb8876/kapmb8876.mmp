@@ -6,6 +6,7 @@ targettype			kext
 linkas				kapmb8876.dll
 
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 
 sourcepath			specific
 source				adc.cpp assp.cpp clock.cpp idle.cpp interrupts.cpp register.cpp rtc.cpp usart.cpp
