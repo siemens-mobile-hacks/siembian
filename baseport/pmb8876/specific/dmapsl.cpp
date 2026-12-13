@@ -8,7 +8,7 @@
 const TUint KWordSize = 4;
 const TUint KMaxDifTransferLength = 0xFF0 * KWordSize;
 const TUint KMaxTransferLength = DMAC_CH_CONTROL_TRANSFER_SIZE * KWordSize;
-const TInt KDesCount = 64;
+const TInt KDesCount = KMaxDifDmaRows + 32;
 
 // Memory is on AHB master 1. A peripheral that ends the transfer itself (flow controller) gets one descriptor for the
 // whole transfer, since the DMAC ignores the transfer size then.
@@ -226,10 +226,10 @@ TBool TPmb8876Dmac::IsIdle(const TDmaChannel& aChannel) {
 }
 
 TUint TPmb8876Dmac::MaxTransferLength(TDmaChannel& aChannel, TUint aSrcFlags, TUint aDstFlags,
-	TUint32 /*aPslInfo*/) {
+	TUint32 aPslInfo) {
 	const TDmaClient& client = *iChannels[aChannel.PslId()].iClient;
 	if (aChannel.PslId() == EDmaChannelDifTx)
-		return KMaxDifTransferLength;
+		return aPslInfo ? Min(aPslInfo, KMaxDifTransferLength) : KMaxDifTransferLength;
 	if (client.iRxFlowControl && !(aSrcFlags & KDmaMemAddr))
 		return KMaxFlowControlledLength;
 	if (client.iTxFlowControl && !(aDstFlags & KDmaMemAddr))
@@ -286,6 +286,16 @@ TInt TPmb8876Dmac::InitHwDes(const SDmaDesHdr& aHdr, const TDmaTransferArgs& aTr
 	TDmaDesc* pD = HdrToHwDes(aHdr);
 	pD->iSrcAddr = (src.iFlags & KDmaPhysAddr) ? src.iAddr : Epoc::LinearToPhysical(src.iAddr);
 	__DMA_ASSERTD(pD->iSrcAddr != KPhysAddrInvalid);
+	if (aTransferArgs.iChannelCookie == EDmaChannelDifTx && aTransferArgs.iPslRequestInfo) {
+		TUint rowBytes = aTransferArgs.iPslRequestInfo;
+		TPhysAddr first = src.iPslTargetInfo;
+		TUint stride = dst.iPslTargetInfo;
+		if (rowBytes != aTransferArgs.iTransferCount || rowBytes > KMaxDifTransferLength ||
+			rowBytes > stride || stride % KWordSize || pD->iSrcAddr < first)
+			return KErrArgument;
+		TUint row = (pD->iSrcAddr - first) / rowBytes;
+		pD->iSrcAddr = first + row * stride;
+	}
 	pD->iDstAddr = (dst.iFlags & KDmaPhysAddr) ? dst.iAddr : Epoc::LinearToPhysical(dst.iAddr);
 	__DMA_ASSERTD(pD->iDstAddr != KPhysAddrInvalid);
 	pD->iLli = 0;

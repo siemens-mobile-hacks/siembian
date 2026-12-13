@@ -39,7 +39,7 @@ public:
 	virtual void Initialise(MDisplayBus& aBus) = 0;
 	virtual void SwitchOn(MDisplayBus& aBus) = 0;
 	virtual void SwitchOff(MDisplayBus& aBus) = 0;
-	virtual void StartFrame(MDisplayBus& aBus, TInt aFirstRow, TInt aEndRow) = 0;
+	virtual void StartFrame(MDisplayBus& aBus, TInt aLeft, TInt aFirstRow, TInt aRight, TInt aEndRow) = 0;
 };
 
 #endif

@@ -5,7 +5,15 @@
 
 enum TDisplayAcceleratorHal {
 	EDisplayHalFillRows = 0x100,
-	EDisplayHalDirtyRows
+	EDisplayHalDirtyRows,
+	EDisplayHalDirtyRect
+};
+
+struct TDisplayDamage {
+	TInt iLeft;
+	TInt iTop;
+	TInt iRight;
+	TInt iBottom;
 };
 
 struct TDisplayFill {
@@ -20,6 +28,7 @@ class DisplayFrame {
 public:
 	IMPORT_C static void GetInfo(TVideoInfoV01& aInfo);
 	IMPORT_C static void Update(TInt aFirstRow, TInt aEndRow);
+	IMPORT_C static void UpdateRect(const TDisplayDamage& aDamage);
 };
 
 #endif

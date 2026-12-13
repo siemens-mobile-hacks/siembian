@@ -1,3 +1,4 @@
 EXPORTS
 	_ZN12DisplayFrame7GetInfoER13TVideoInfoV01 @ 1 NONAME
 	_ZN12DisplayFrame6UpdateEii @ 2 NONAME
+	_ZN12DisplayFrame10UpdateRectERK14TDisplayDamage @ 3 NONAME

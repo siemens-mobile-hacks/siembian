@@ -291,8 +291,12 @@ TInt CHardwareGraphicsAccelerator::Blit(const TBitBlt& aOp, const TBitmapSpec* a
 		iUnlock(aMask, &count);
 	if (source.iLock)
 		iUnlock(&source, &count);
-	if (r == KErrNone)
-		DirtyRows(aOp.iDest.iY, aOp.iDest.iY + aOp.iRect.Height());
+	if (r == KErrNone) {
+		TDisplayDamage damage = {aOp.iDest.iX, aOp.iDest.iY,
+			aOp.iDest.iX + aOp.iRect.Width(), aOp.iDest.iY + aOp.iRect.Height()};
+		if (UserSvr::HalFunction(EHalGroupDisplay, EDisplayHalDirtyRect, &damage, NULL) != KErrNone)
+			DirtyRows(damage.iTop, damage.iBottom);
+	}
 	return r;
 }
 

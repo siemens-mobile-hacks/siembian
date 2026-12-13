@@ -178,10 +178,13 @@ void TJbt6k71::SwitchOff(MDisplayBus& aBus) {
 	aBus.SetReset(ETrue);
 }
 
-void TJbt6k71::StartFrame(MDisplayBus& aBus, TInt aFirstRow, TInt aEndRow) {
+void TJbt6k71::StartFrame(MDisplayBus& aBus, TInt aLeft, TInt aFirstRow, TInt aRight, TInt aEndRow) {
+	TInt startX = KJbtFrameStartX - aLeft;
+	WriteRegister(aBus, EJbtHorizontalRamStart, KJbtFrameStartX + 1 - aRight);
+	WriteRegister(aBus, EJbtHorizontalRamEnd, startX);
 	WriteRegister(aBus, EJbtVerticalRamStart, aFirstRow);
 	WriteRegister(aBus, EJbtVerticalRamEnd, aEndRow - 1);
-	WriteRegister(aBus, EJbtRamAddressLow, KJbtFrameStartX);
+	WriteRegister(aBus, EJbtRamAddressLow, startX);
 	WriteRegister(aBus, EJbtRamAddressHigh, aFirstRow);
 	WriteCommand(aBus, EJbtGramData);
 }

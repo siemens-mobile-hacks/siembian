@@ -59,6 +59,38 @@ static TInt CheckUpdates(RDisplayTest& aDisplay) {
 	if (aDisplay.DoControl(9) != KErrArgument)
 		return 9;
 	Mem::Fill(pixels, 320 * 480, 0xFF);
+	if (UserSvr::HalFunction(EHalGroupDisplay, EDisplayHalDirtyRect, NULL, NULL) != KErrArgument)
+		return 23;
+	TDisplayDamage invalid = {239, 0, 241, 1};
+	if (UserSvr::HalFunction(EHalGroupDisplay, EDisplayHalDirtyRect, &invalid, NULL) != KErrArgument)
+		return 24;
+	TDisplayDamage narrow = {35, 40, 71, 200};
+	for (TInt y = narrow.iTop; y < narrow.iBottom; ++y)
+		Mem::FillZ(pixels + y * 480 + 2 * (40 + y % 60), 2);
+	if (UserSvr::HalFunction(EHalGroupDisplay, EDisplayHalDirtyRect, &narrow, NULL) != KErrNone)
+		return 25;
+	TDisplayDamage adjacent = {71, 40, 109, 200};
+	if (UserSvr::HalFunction(EHalGroupDisplay, EDisplayHalDirtyRect, &adjacent, NULL) != KErrNone)
+		return 26;
+	User::After(100000);
+
+	for (TInt y = 40; y < 120; ++y)
+		Mem::FillZ(pixels + y * 480 + 32 * 2, 80 * 2);
+	TUint32 wide[] = {32 | (160 << 16), 40 | (80 << 16)};
+	if (aDisplay.DoControl(9, wide) != KErrNone)
+		return 27;
+	User::After(100000);
+	TUint32 edge[] = {239 | (10 << 16), 319 | (10 << 16)};
+	if (aDisplay.DoControl(9, edge) != KErrNone)
+		return 28;
+	User::After(100000);
+	RDebug::Printf("Display windows ready");
+	User::After(2000000);
+	Mem::FillZ(pixels, 320 * 480);
+	if (aDisplay.DoControl(8) != KErrNone)
+		return 29;
+	User::After(100000);
+	Mem::Fill(pixels, 320 * 480, 0xFF);
 	if (aDisplay.Rows(0, 0) || aDisplay.Rows(320, 1) || aDisplay.Rows(319, 10))
 		return 10;
 	User::After(100000);
@@ -128,7 +160,7 @@ static TInt Check(RDisplayTest& aDisplay) {
 			return 5;
 		if (aDisplay.DoControl(layouts[1 - i].iRotation, &rotation) != KErrNotSupported)
 			return 6;
-		if (info[layout.iUpdateRows] != 1 || info[layout.iUpdateRows - 1] != 0)
+		if (info[layout.iUpdateRows] != 1 || info[layout.iUpdateRows - 1] != (layout.iBuild == 1063))
 			return 7;
 		aDisplay.Close();
 	}

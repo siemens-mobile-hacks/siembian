@@ -45,6 +45,7 @@ const TUint16 KWholeDimension = 0xFFFF;
 
 enum TDisplayInfoWord {
 	EInfoPresent = 0,
+	EInfoUpdateRectRm170 = 3,
 	EInfoUpdateRowsRm170 = 4,
 	EInfoUpdateRows = 5,
 	EInfoHeight = 6,
@@ -202,20 +203,25 @@ TInt DDisplayChannel::StartRequest(TInt aFunction, TRequestStatus* aStatus, TAny
 void DDisplayChannel::UpdateScreen(const TAny* aRect) {
 	TVideoInfoV01 frame;
 	DisplayFrame::GetInfo(frame);
-	TInt first = 0;
-	TInt end = frame.iSizeInPixels.iHeight;
+	TDisplayDamage damage = {0, 0, frame.iSizeInPixels.iWidth, frame.iSizeInPixels.iHeight};
 	if (aRect) {
 		TDisplayRect rect;
 		kumemget(&rect, aRect, sizeof(rect));
-		if (rect.iX != KWholeDimension && rect.iWidth != KWholeDimension && rect.iX >= frame.iSizeInPixels.iWidth)
-			return;
+		if (rect.iX != KWholeDimension && rect.iWidth != KWholeDimension) {
+			if (rect.iX >= damage.iRight)
+				return;
+			if (iRm170) {
+				damage.iLeft = rect.iX;
+				damage.iRight = Min(damage.iRight, damage.iLeft + Max(1, TInt(rect.iWidth)));
+			}
+		}
 		if (rect.iY != KWholeDimension && rect.iHeight != KWholeDimension) {
-			first = rect.iY;
-			end = Min(end, first + Max(1, TInt(rect.iHeight)));
+			damage.iTop = rect.iY;
+			damage.iBottom = Min(damage.iBottom, damage.iTop + Max(1, TInt(rect.iHeight)));
 		}
 	}
-	if (first < end)
-		DisplayFrame::Update(first, end);
+	if (damage.iTop < damage.iBottom)
+		DisplayFrame::UpdateRect(damage);
 }
 
 TInt DDisplayChannel::GetInfo(TAny* aInfo) {
@@ -224,6 +230,8 @@ TInt DDisplayChannel::GetInfo(TAny* aInfo) {
 	TUint32 info[EInfoWords];
 	memclr(info, sizeof(info));
 	info[EInfoPresent] = 1;
+	if (iRm170)
+		info[EInfoUpdateRectRm170] = 1;
 	info[iRm170 ? EInfoUpdateRowsRm170 : EInfoUpdateRows] = 1;
 	info[EInfoHeight] = frame.iSizeInPixels.iHeight;
 	info[EInfoWidth] = frame.iSizeInPixels.iWidth;
