@@ -8,6 +8,7 @@ extension[0x09880001]=	build/epoc32/release/armv5/urel/iic.dll					\sys\bin\iic.
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_i2c.dll			\sys\bin\i2c.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_pmic.dll			\sys\bin\pmic.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_power.dll			\sys\bin\power.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_phywas.dll			\sys\bin\phywas.dll
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_dsp.dll			\sys\bin\dsp.dll
 device[0x09880001]=		build/epoc32/release/armv5/urel/ecomm.ldd				\sys\bin\ecomm.ldd
 device[0x09880001]=		build/epoc32/release/armv5/urel/_sg2_euart.pdd			\sys\bin\euart.pdd

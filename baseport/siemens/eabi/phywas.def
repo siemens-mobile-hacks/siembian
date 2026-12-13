@@ -1,0 +1,4 @@
+EXPORTS
+	_ZN6PhyWas5StateEv @ 1 NONAME
+	_ZN6PhyWas9SubscribeER4TDfc @ 2 NONAME
+	_ZN6PhyWas11UnsubscribeER4TDfc @ 3 NONAME

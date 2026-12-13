@@ -21,6 +21,7 @@ PRJ_MMPFILES
 gnumakefile dsp/firmware.mke
 ecust
 power
+phywas
 dsp
 lcd
 ekeyb

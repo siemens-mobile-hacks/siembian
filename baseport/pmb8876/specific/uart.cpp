@@ -186,8 +186,10 @@ TInt DCommPmb8876::DoCreate(TInt aUnit) {
 
 	USART_CLC(iPort->iBase) = KUsartClcRmc << MOD_CLC_RMC_SHIFT;
 	AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&USART_IMSC(iPort->iBase)), USART_IMSC_RX | USART_IMSC_TX, 0);
-	GPIO_PIN(iPort->iRxdPin) = GPIO_IS_ALT0 | GPIO_OS_NONE | GPIO_PS_ALT | GPIO_DIR_IN;
-	GPIO_PIN(iPort->iTxdPin) = GPIO_IS_NONE | GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
+	if (iUnit != 0) {
+		GPIO_PIN(iPort->iRxdPin) = GPIO_IS_ALT0 | GPIO_OS_NONE | GPIO_PS_ALT | GPIO_DIR_IN;
+		GPIO_PIN(iPort->iTxdPin) = GPIO_IS_NONE | GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
+	}
 
 	r = Interrupt::Bind(iPort->iRxIrq, Isr, this);
 	if (r != KErrNone)
