@@ -185,7 +185,7 @@ TInt DCommPmb8876::DoCreate(TInt aUnit) {
 	}
 
 	USART_CLC(iPort->iBase) = KUsartClcRmc << MOD_CLC_RMC_SHIFT;
-	USART_IMSC(iPort->iBase) = 0;
+	AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&USART_IMSC(iPort->iBase)), USART_IMSC_RX | USART_IMSC_TX, 0);
 	GPIO_PIN(iPort->iRxdPin) = GPIO_IS_ALT0 | GPIO_OS_NONE | GPIO_PS_ALT | GPIO_DIR_IN;
 	GPIO_PIN(iPort->iTxdPin) = GPIO_IS_NONE | GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN;
 
@@ -210,7 +210,7 @@ TInt DCommPmb8876::Start() {
 	iTransmitting = EFalse;
 	iLdd->UpdateSignals(Signals());
 	USART_ICR(iPort->iBase) = USART_ICR_RX | USART_ICR_TX;
-	USART_IMSC(iPort->iBase) = USART_IMSC_RX | USART_IMSC_TX;
+	AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&USART_IMSC(iPort->iBase)), 0, USART_IMSC_RX | USART_IMSC_TX);
 	Interrupt::Enable(iPort->iRxIrq);
 	Interrupt::Enable(iPort->iTxIrq);
 	return KErrNone;
@@ -222,7 +222,7 @@ TBool DCommPmb8876::IsTxIdle(TAny* aPtr) {
 }
 
 void DCommPmb8876::Stop(TStopMode aMode) {
-	USART_IMSC(iPort->iBase) = 0;
+	AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&USART_IMSC(iPort->iBase)), USART_IMSC_RX | USART_IMSC_TX, 0);
 	Interrupt::Disable(iPort->iRxIrq);
 	Interrupt::Disable(iPort->iTxIrq);
 	iTransmitting = EFalse;
@@ -309,6 +309,8 @@ void DCommPmb8876::Configure(TCommConfigV01& aConfig) {
 		maxBaudRate / 2) / maxBaudRate);
 
 	TUint32 con = USART_CON_REN | USART_CON_FDE;
+	if (iUnit == 0)
+		con |= USART_CON_FEN;
 	if (aConfig.iDataBits == EData7)
 		con |= USART_CON_M_ASYNC_PARITY_7BIT;
 	else if (aConfig.iParity != EParityNone)

@@ -36,3 +36,5 @@ EXPORTS
 	_ZN11Pmb8876Assp10MeasureAdcEmi @ 35 NONAME
 	_ZN11Pmb8876Assp14ClaimDebugUartEv @ 36 NONAME
 	_ZN11Pmb8876Assp16ReleaseDebugUartEv @ 37 NONAME
+	_ZN12Pmb8876Usart9BindBreakER4TDfc @ 38 NONAME
+	_ZN12Pmb8876Usart11EnableBreakEi @ 39 NONAME
