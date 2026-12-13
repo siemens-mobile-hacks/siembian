@@ -31,6 +31,23 @@ mkflash.py erases the stock blocks in the output image so Symbian can format
 FFS_C on first boot. If any block has an FFS_C header or an unrecognized header,
 the builder preserves the entire C: area. Keep the original phone dump as a backup.
 
+### F32 on TextShell
+
+Keep the same BOARD setting used to build the bootstrap and TextShell.
+The runner rebuilds a temporary ROM with the selected Symbian test and
+its data files. TextShell launches it on C: through AUTOEXEC.BAT.
+The tests can format C: inside the temporary image. The supplied
+fullflash stays unchanged.
+
+```sh
+python3 tools/test-f32.py build/simba-sg2-16m.bin t_rename
+```
+
+The runner accepts `t_rename`, `t_dirs`, `t_rdsect` and `t_file`.
+The original `t_file` stops at level 038 because it expects a 253-character
+file name. Siemens FFS permits 126 UTF-16 units per name. The runner reports
+this failure and exits with a nonzero status.
+
 ### Nokia E50 (RM-170)
 
 Requires `liblz4.so.1` and the firmware files `RM170p_0736.C01` and `RM170p_0736.L14`.
