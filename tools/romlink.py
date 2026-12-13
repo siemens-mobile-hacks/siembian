@@ -22,6 +22,7 @@ HDR = {
 	"iRestartVector": 0x7C, "iRomBase": 0x8C, "iRomSize": 0x90, "iRomRootDirectoryList": 0x94,
 	"iKernDataAddress": 0x98, "iKernelLimit": 0x9C, "iPrimaryFile": 0xA0, "iSecondaryFile": 0xA4,
 	"iCheckSum": 0xA8, "iRomExceptionSearchTable": 0xBC, "iVariantFile": 0xCC, "iExtensionFile": 0xD0,
+	"iCompressedSize": 0xF0, "iUncompressedSize": 0xF4,
 }
 IMG_ENTRY_POINT = 0x10
 IMG_CODE_ADDRESS = 0x14
@@ -362,6 +363,8 @@ def main() -> None:
 	total = len(out)
 	put32(ROM_BASE + HDR["iRomBase"], ROM_BASE)
 	put32(ROM_BASE + HDR["iRomSize"], total)
+	put32(ROM_BASE + HDR["iCompressedSize"], total)
+	put32(ROM_BASE + HDR["iUncompressedSize"], total)
 	put32(ROM_BASE + HDR["iRomRootDirectoryList"], root_list)
 	put32(ROM_BASE + HDR["iRomExceptionSearchTable"], exception_table)
 	put32(ROM_BASE + HDR["iKernelLimit"], max(ours.header("iKernelLimit"), donor.header("iKernelLimit")))
