@@ -25,6 +25,12 @@ tools/build-rom.sh
 
 TextShell output is `build/simba-sg2-16m.bin`.
 
+On 64 MiB phones the Symbian ROM overlaps the stock file systems. When the
+remaining C: area contains only recognized FFS_0, FFS_1, FFS_2 blocks or fully erased blocks,
+mkflash.py erases the stock blocks in the output image so Symbian can format
+FFS_C on first boot. If any block has an FFS_C header or an unrecognized header,
+the builder preserves the entire C: area. Keep the original phone dump as a backup.
+
 ### Nokia E50 (RM-170)
 
 Requires `liblz4.so.1` and the firmware files `RM170p_0736.C01` and `RM170p_0736.L14`.

@@ -9,32 +9,41 @@ _LIT8(KOff, "Simba power off");
 static TPowerState CheckStorageL(RFs& aFs, const TDesC& aPath) {
 	RFile file;
 	TInt r = file.Create(aFs, aPath, EFileWrite);
-	if (r == KErrAlreadyExists) {
-		User::LeaveIfError(file.Open(aFs, aPath, EFileWrite));
-	} else {
-		User::LeaveIfError(r);
-	}
-	CleanupClosePushL(file);
-
-	TPowerState state = EPwRestart;
 	if (r == KErrNone) {
+		CleanupClosePushL(file);
 		User::LeaveIfError(file.Write(KRestart));
-	} else {
-		TBuf8<32> data;
-		User::LeaveIfError(file.Read(data));
-		if (data == KOff) {
-			CleanupStack::PopAndDestroy(&file);
-			return EPwActive;
-		}
-		if (data != KRestart)
-			User::Leave(KErrCorrupt);
-		state = EPwOff;
-		User::LeaveIfError(file.SetSize(0));
-		User::LeaveIfError(file.Write(0, KOff));
+		User::LeaveIfError(file.Flush());
+		CleanupStack::PopAndDestroy(&file);
+		return EPwRestart;
 	}
+	if (r != KErrAlreadyExists)
+		User::Leave(r);
+
+	User::LeaveIfError(file.Open(aFs, aPath, EFileRead));
+	CleanupClosePushL(file);
+	TBuf8<32> data;
+	User::LeaveIfError(file.Read(data));
+	CleanupStack::PopAndDestroy(&file);
+	if (data == KOff)
+		return EPwActive;
+	if (data != KRestart)
+		User::Leave(KErrCorrupt);
+
+	TFileName pending(aPath);
+	pending.Append(_L(".new"));
+	User::LeaveIfError(file.Create(aFs, pending, EFileWrite));
+	CleanupClosePushL(file);
+	User::LeaveIfError(file.SetSize(KOff().Length()));
+	User::LeaveIfError(file.Write(0, KOff));
 	User::LeaveIfError(file.Flush());
 	CleanupStack::PopAndDestroy(&file);
-	return state;
+	if (aFs.Rename(pending, aPath) != KErrAlreadyExists)
+		User::Leave(KErrCorrupt);
+	User::LeaveIfError(aFs.Replace(pending, aPath));
+	TEntry entry;
+	if (aFs.Entry(pending, entry) != KErrNotFound)
+		User::Leave(KErrCorrupt);
+	return EPwOff;
 }
 
 static void TestL() {

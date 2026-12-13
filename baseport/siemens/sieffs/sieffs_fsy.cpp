@@ -24,9 +24,13 @@ const TInt KCachePages = 32;
 const TUint KAttModified = 0x20000000;
 const TUint KChangeableAttributes = KEntryAttReadOnly | KEntryAttHidden | KEntryAttSystem | KEntryAttArchive;
 
-// sieffs is plain C; the user library has no strlen
+// sieffs is plain C; the user library has no strlen or memcmp
 extern "C" unsigned int strlen(const char* aString) {
 	return User::StringLength(reinterpret_cast<const TUint8*>(aString));
+}
+
+extern "C" int memcmp(const void* aLeft, const void* aRight, unsigned int aLength) {
+	return Mem::Compare(static_cast<const TUint8*>(aLeft), aLength, static_cast<const TUint8*>(aRight), aLength);
 }
 
 static TInt SymbianError(TInt aSieffsError) {
@@ -42,6 +46,7 @@ static TInt SymbianError(TInt aSieffsError) {
 		case SIEFFS_ERR_ISDIR:
 		case SIEFFS_ERR_ROFS:
 			return KErrAccessDenied;
+		case SIEFFS_ERR_BUSY:
 		case SIEFFS_ERR_NOTEMPTY:
 			return KErrInUse;
 		case SIEFFS_ERR_NOSPC:
@@ -457,18 +462,7 @@ void CSieFfsMountCB::DeleteL(const TDesC& aName) {
 	LeaveIfPathError(iVolume, sieffs_unlink(&iVolume, reinterpret_cast<const char*>(path.Ptr())), path);
 }
 
-// sieffs_rename replaces what has the new name; a rename keeps it, unless it is the same entry under another case
 void CSieFfsMountCB::RenameL(const TDesC& aOldName, const TDesC& aNewName) {
-	TSieffsPath to;
-	ToSieffsPath(aNewName, to);
-	sieffs_stat_t st;
-	TBool sameEntry = aOldName.CompareF(aNewName) == 0;
-	if (!sameEntry && sieffs_stat(&iVolume, reinterpret_cast<const char*>(to.Ptr()), &st) == SIEFFS_OK)
-		User::Leave(KErrAlreadyExists);
-	ReplaceL(aOldName, aNewName);
-}
-
-void CSieFfsMountCB::ReplaceL(const TDesC& aOldName, const TDesC& aNewName) {
 	TSieffsPath from;
 	TSieffsPath to;
 	ToSieffsPath(aOldName, from);
@@ -476,6 +470,47 @@ void CSieFfsMountCB::ReplaceL(const TDesC& aOldName, const TDesC& aNewName) {
 	StampClock();
 	TInt r = sieffs_rename(&iVolume, reinterpret_cast<const char*>(from.Ptr()), reinterpret_cast<const char*>(to.Ptr()));
 	LeaveIfPathError(iVolume, r, to);
+}
+
+void CSieFfsMountCB::ReplaceL(const TDesC& aOldName, const TDesC& aNewName) {
+	TSieffsPath from;
+	TSieffsPath to;
+	ToSieffsPath(aOldName, from);
+	ToSieffsPath(aNewName, to);
+	const char* source = reinterpret_cast<const char*>(from.Ptr());
+	const char* target = reinterpret_cast<const char*>(to.Ptr());
+	StampClock();
+	TInt r = sieffs_rename(&iVolume, source, target);
+	if (r != SIEFFS_ERR_EXIST) {
+		LeaveIfPathError(iVolume, r, to);
+		return;
+	}
+
+	// SieFFS refuses to overwrite. Keep the old contents until the new name is installed.
+	TInt prefix = to.LocateReverse('/') + 1;
+	TSieffsPath backup(to.Left(prefix));
+	sieffs_stat_t st;
+	TUint id = User::TickCount();
+	do {
+		TBuf8<24> name;
+		name.Format(_L8("~replace-%08x.tmp"), id++);
+		if (prefix + name.Length() >= backup.MaxLength())
+			User::Leave(KErrBadName);
+		backup.SetLength(prefix);
+		backup.Append(name);
+		r = sieffs_stat(&iVolume, reinterpret_cast<const char*>(backup.PtrZ()), &st);
+	} while (r == SIEFFS_OK);
+	if (r != SIEFFS_ERR_NOENT)
+		LeaveIfSieffsError(r);
+
+	const char* saved = reinterpret_cast<const char*>(backup.Ptr());
+	LeaveIfSieffsError(sieffs_rename(&iVolume, target, saved));
+	r = sieffs_rename(&iVolume, source, target);
+	if (r != SIEFFS_OK) {
+		LeaveIfSieffsError(sieffs_rename(&iVolume, saved, target));
+		LeaveIfSieffsError(r);
+	}
+	LeaveIfSieffsError(sieffs_unlink(&iVolume, saved));
 }
 
 void CSieFfsMountCB::EntryL(const TDesC& aName, TEntry& aEntry) const {
@@ -642,7 +677,10 @@ void CSieFfsFileCB::OpenL(CSieFfsMountCB& aMount, const TSieffsPath& aPath, TInt
 	const char* path = reinterpret_cast<const char*>(aPath.Ptr());
 	sieffs_stat_t st;
 	if (aFlags != SIEFFS_O_RDONLY) {
-		TBool exists = sieffs_stat(&volume, path, &st) == SIEFFS_OK;
+		TInt r = sieffs_stat(&volume, path, &st);
+		if (r != SIEFFS_ERR_NOENT)
+			LeaveIfSieffsError(r);
+		TBool exists = r == SIEFFS_OK;
 		if (exists && (aFlags & SIEFFS_O_EXCL))
 			User::Leave(KErrAlreadyExists);
 		if (exists && (st.attributes & KEntryAttReadOnly))
@@ -650,6 +688,8 @@ void CSieFfsFileCB::OpenL(CSieFfsMountCB& aMount, const TSieffsPath& aPath, TInt
 		iPiece = static_cast<TUint8*>(User::AllocL(sieffs_piece_size(volume.chunk_size)));
 	}
 	LeaveIfPathError(volume, sieffs_open(&volume, path, aFlags, iPiece, &iFile), aPath);
+	if (aFlags & SIEFFS_O_CREAT)
+		FlushDataL();
 	LeaveIfSieffsError(sieffs_stat(&volume, path, &st));
 	SetSize(iFile.size);
 	iStoredAtt = st.attributes & KChangeableAttributes;
