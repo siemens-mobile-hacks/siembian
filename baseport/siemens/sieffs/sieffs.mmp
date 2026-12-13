@@ -5,7 +5,7 @@ OS_LAYER_SYSTEMINCLUDE_SYMBIAN
 USERINCLUDE			../../../third_party/sieffs/include
 USERINCLUDE			../../../third_party/sieffs/src
 sourcepath			.
-source				sieffs_fsy.cpp
+source				sieffs_fsy.cpp replace.c
 sourcepath			../../../third_party/sieffs/src
 source				sieffs_store.c sieffs_object.c sieffs_name.c sieffs_api.c sieffs_sgold.c name_tables.c
 

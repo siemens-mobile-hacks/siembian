@@ -65,6 +65,38 @@ setting to F32 and its tests. The full path limit and the ABI of
 `t_file` checks the maximum name and one unit beyond it in the root and a
 subdirectory.
 
+### Recovering an interrupted RFs::Replace
+
+On FFS_C the file server serializes replacements. A power cut between two
+completed renames can leave the destination missing even when each rename
+is individually recoverable. The adapter records the replacement before
+moving either file when the destination already exists. It reserves two
+names in the root. `$271081024.0`
+holds the destination path and the two object IDs. `$271081024.1` holds
+the original destination until the source takes its name. The number is
+the decimal UID of sieffs.fsy. Keep these names free on existing volumes.
+
+After SieFFS repairs its directory entries, the adapter checks the IDs
+before exposing the volume. It restores the original if the destination
+is missing, or removes the backup if the replacement owns the name.
+It removes the log last, so another interruption can repeat recovery.
+An unreadable log or conflicting IDs stop the mount without formatting.
+An I/O error can occur after the new name is already durable.
+
+Run the host regression from the repository root with a C17 compiler.
+It cuts power between NOR operations during replacement and recovery,
+in the same directory and across directories. It also checks a full
+volume, unrelated temporary files and conflicting recovery metadata.
+
+```sh
+d=baseport/siemens/sieffs
+s=third_party/sieffs
+mkdir -p build
+cc -std=c17 -O2 -Wall -Wextra -Werror -I"$d" -I"$s/include" -I"$s/src" -I"$s/tests" \
+    "$d/test/replace.c" "$d/replace.c" "$s/tests/nor_sim.c" "$s"/src/*.c -o build/test-replace
+build/test-replace
+```
+
 ### Nokia E50 (RM-170)
 
 Requires `liblz4.so.1` and the firmware files `RM170p_0736.C01` and `RM170p_0736.L14`.

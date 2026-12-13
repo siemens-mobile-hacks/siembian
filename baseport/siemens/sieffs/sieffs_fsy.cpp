@@ -2,7 +2,7 @@
 #include <f32ver.h>
 #include <e32svr.h>
 extern "C" {
-#include "sieffs.h"
+#include "replace.h"
 }
 
 // The Siemens FFS of the phone firmware as a Symbian file system, on sieffs (third_party/sieffs), over a local
@@ -112,6 +112,8 @@ static void ToSieffsPath(const TDesC& aName, TSieffsPath& aPath) {
 		aPath.SetLength(aPath.Length() - 1);
 	if (aPath.Length() == 0)
 		aPath.Append('/');
+	if (aPath == _L8(REPLACE_LOG) || aPath == _L8(REPLACE_BACKUP))
+		User::Leave(KErrAccessDenied);
 	aPath.ZeroTerminate();
 }
 
@@ -408,8 +410,11 @@ void CSieFfsMountCB::MountL(TBool aForceMount) {
 	SetUpVolumeL();
 	LeaveIfSieffsError(sieffs_mount(&iVolume, &iFlash, &iConfig));
 	iMounted = ETrue;
-	if (!sieffs_formatted(&iVolume) && !aForceMount)
+	if (sieffs_formatted(&iVolume)) {
+		LeaveIfSieffsError(f32_recover_replace(&iVolume));
+	} else if (!aForceMount) {
 		User::Leave(KErrCorrupt);
+	}
 	TPtrC8 volumeName(reinterpret_cast<const TUint8*>(KVolumeName));
 	HBufC* name = HBufC::NewL(volumeName.Length());
 	name->Des().Copy(volumeName);
@@ -492,31 +497,10 @@ void CSieFfsMountCB::ReplaceL(const TDesC& aOldName, const TDesC& aNewName) {
 		return;
 	}
 
-	// SieFFS refuses to overwrite. Keep the old contents until the new name is installed.
-	TInt prefix = to.LocateReverse('/') + 1;
-	TSieffsPath backup(to.Left(prefix));
-	sieffs_stat_t st;
-	TUint id = User::TickCount();
-	do {
-		TBuf8<24> name;
-		name.Format(_L8("~replace-%08x.tmp"), id++);
-		if (prefix + name.Length() >= backup.MaxLength())
-			User::Leave(KErrBadName);
-		backup.SetLength(prefix);
-		backup.Append(name);
-		r = sieffs_stat(&iVolume, reinterpret_cast<const char*>(backup.PtrZ()), &st);
-	} while (r == SIEFFS_OK);
-	if (r != SIEFFS_ERR_NOENT)
-		LeaveIfSieffsError(r);
-
-	const char* saved = reinterpret_cast<const char*>(backup.Ptr());
-	LeaveIfSieffsError(sieffs_rename(&iVolume, target, saved));
-	r = sieffs_rename(&iVolume, source, target);
-	if (r != SIEFFS_OK) {
-		LeaveIfSieffsError(sieffs_rename(&iVolume, saved, target));
-		LeaveIfSieffsError(r);
-	}
-	LeaveIfSieffsError(sieffs_unlink(&iVolume, saved));
+	TUint8* piece = static_cast<TUint8*>(User::AllocL(sieffs_piece_size(iVolume.chunk_size)));
+	r = f32_replace_existing(&iVolume, source, target, piece);
+	User::Free(piece);
+	LeaveIfSieffsError(r);
 }
 
 void CSieFfsMountCB::EntryL(const TDesC& aName, TEntry& aEntry) const {
@@ -823,6 +807,11 @@ void CSieFfsDirCB::ReadL(TEntry& aEntry) {
 		LeaveIfSieffsError(r);
 		if (r == 0)
 			User::Leave(KErrEof);
+		if (iDirectory.Length() == 1) {
+			TPtrC8 leaf(reinterpret_cast<const TUint8*>(entry.name));
+			if (leaf == _L8(REPLACE_LOG).Mid(1) || leaf == _L8(REPLACE_BACKUP).Mid(1))
+				continue;
+		}
 		TPtr name = aEntry.iName.Des();
 		FromUtf8(entry.name, name);
 		TUint attributes = entry.attributes & KEntryAttMaskSupported;
