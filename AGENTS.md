@@ -36,3 +36,11 @@ Follow the parent AGENTS.md and CODE_STYLE.md.
   triggering the original client's side effects. Add focused regression
   coverage for isolation and for each affected instance. For serial changes,
   exercise USART0 independently and USART1 with and without Bluetooth.
+
+## Bug tracking
+
+- Record each discovered bug in `.memory/bugs/` in a separate Markdown file.
+  Update the existing entry if the bug is already known. Include reproduction
+  steps, expected and observed behavior, evidence and current status. Keep
+  hypotheses separate from confirmed findings. Record the fix and verification
+  when resolved.
