@@ -1,0 +1,14 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+target VariantTarget(phywastest,dll)
+targettype kext
+linkas phywastest.dll
+noexportlibrary
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+sourcepath .
+source phywastest.cpp
+library VariantTarget(phywas,lib)
+epocallowdlldata
+uid 0x1000008d 0x100039e8
+capability all
+vendorid 0x70000001

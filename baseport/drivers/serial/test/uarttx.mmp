@@ -1,0 +1,8 @@
+target uarttx.exe
+targettype exe
+sourcepath .
+source uarttx.cpp
+library euser.lib
+capability CommDD
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
