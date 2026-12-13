@@ -696,6 +696,15 @@ EXPORT_C TInt Pasic::ReadTurnoffReason(TPasicTurnoffReason& aReason) {
 	return r;
 }
 
+EXPORT_C TInt Pasic::ReadUsbPresent(TBool& aPresent) {
+	const TUint8 KUsbPresent = 0x10;
+	TPasicLock lock;
+	TInt r = ReadChip(D1094XX_IRQ_STATUS_2, PasicShadow[D1094XX_IRQ_STATUS_2]);
+	if (r == KErrNone)
+		aPresent = (PasicShadow[D1094XX_IRQ_STATUS_2] & KUsbPresent) != 0;
+	return r;
+}
+
 EXPORT_C TInt Pasic::PowerOff() {
 	TPasicLock lock;
 	return ::PowerOff();
