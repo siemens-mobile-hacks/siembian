@@ -158,7 +158,12 @@ def main() -> None:
 	donor = Rom(open(args.donor, "rb").read(), ROM_BASE)
 	ours_data = open(args.ours, "rb").read()
 	ours = Rom(ours_data, struct.unpack_from("<I", ours_data, HDR["iRomBase"])[0])
-	donor_end = ROM_BASE + donor.header("iRomSize")
+	donor_files = donor.files()
+	donor_end = ROM_BASE + max(len(donor.data), donor.header("iRomSize"))
+	if args.rofs and len(donor.data) == 0x1A27000 and donor.header("iRomSize") == 0x1B00000:
+		donor_end = ROM_BASE + len(donor.data)
+		if any(addr + size > donor_end for _, _, size, addr, _ in donor_files if size):
+			raise SystemExit("donor file extends beyond the XIP image")
 	if ours.base < donor_end:
 		raise SystemExit(f"our ROM base {ours.base:#x} overlaps the donor ROM, which ends at {donor_end:#x}")
 
@@ -166,7 +171,6 @@ def main() -> None:
 	ours_files = ours.files()
 	ours_by_name = {f[0][-1].lower(): f for f in ours_files if is_executable(ours, f[3], f[2])}
 	ours_by_path = {"/".join(f[0]).lower(): f for f in ours_files if not is_executable(ours, f[3], f[2])}
-	donor_files = donor.files()
 
 	drop_names = {d.lower() for d in args.drop}
 	dropped = {}

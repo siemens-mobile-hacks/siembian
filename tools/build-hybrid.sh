@@ -25,7 +25,7 @@ if [ "$#" -eq 1 ] && { [ "$1" = --rm170 ] || [ "$1" = --rm170-test ]; }; then
 	if [ "$MEMORY" = 16m ]; then
 		ROM_SIZE=0x3680000
 	fi
-	CORE_SIZE=0x1B00000
+	CORE_SIZE=0x1A30000
 	cp "$ROM/estart.txt" "$OUT/estart.txt"
 	echo "Z: 2  EROFS Rofs 0 FS_COMPOSITE" >> "$OUT/estart.txt"
 	sed "s|$ROM/estart.txt|$OUT/estart.txt|" "$ROM/system.oby" > "$OUT/files.oby"
