@@ -1,15 +1,13 @@
 #include <pmic.h>
+#include <accessory.h>
 #include "isi.h"
 
-// Accessories (resource 0x1C) as the N73 core ROM's DOS plugin asks for them (CLDSYAccessoryMapper): the state query
-// 0x2D is answered by 0x2E with the accessory type and sub-type (FF for none), three filler bytes and a sub-block
-// count, which DosServer reads in full. The board has no accessory detection yet, so the answer is always "none" and
-// indications 0x2F (changed) and 0x32 (keys) are never sent.
 const TUint8 KResourceAccessory = 0x1C;
 
 enum TAccessoryMessage {
 	EAccessoryStateReq = 0x2D,
 	EAccessoryStateResp = 0x2E,
+	EAccessoryStateInd = 0x2F,
 	EVibraReq = 0x67,
 	EVibraResp = 0x68
 };
@@ -25,8 +23,29 @@ const TInt KStateRespSize = 6;
 
 class DAccessoryServer : public DBase, public MIsiServer {
 public:
+	DAccessoryServer() : iChanged(AccessoryChanged, this, IsiRouter::DfcQ(), 1) {
+		iState.FillZ(KStateRespSize);
+		iState[0] = KAccessoryNone;
+		iState[1] = KAccessoryNone;
+	}
+	TDfc iChanged;
 	virtual void HandleRequest(const TIsiFrame& aRequest);
+private:
+	static void AccessoryChanged(TAny* aServer);
+	TBuf8<KStateRespSize> iState;
 };
+
+void DAccessoryServer::AccessoryChanged(TAny* aServer) {
+	DAccessoryServer& self = *static_cast<DAccessoryServer*>(aServer);
+	TWiredAccessory accessory = PhyWas::State().iAccessory;
+	TBool headset = accessory == EWiredMono || accessory == EWiredStereo || accessory == EWiredMusic;
+	TUint8 type = headset ? 1 : KAccessoryNone;
+	if (self.iState[0] == type)
+		return;
+	self.iState[0] = type;
+	self.iState[1] = type;
+	IsiRouter::Indicate(KResourceAccessory, EAccessoryStateInd, self.iState);
+}
 
 TBool AccessoryAccessAllowed(TUint8 aResource, TUint8 aMessage) {
 	if (aResource == KResourceAccessory && aMessage == EVibraReq)
@@ -59,18 +78,18 @@ void DAccessoryServer::HandleRequest(const TIsiFrame& aRequest) {
 		IsiRouter::NotIdentified(aRequest);
 		return;
 	}
-	TBuf8<KStateRespSize> data;
-	data.SetLength(data.MaxLength());
-	data.FillZ();
-	data[0] = KAccessoryNone;
-	data[1] = KAccessoryNone;
-	IsiRouter::Reply(aRequest, EAccessoryStateResp, data);
+	IsiRouter::Reply(aRequest, EAccessoryStateResp, iState);
 }
 
 TInt AccessoryStart() {
 	DAccessoryServer* server = new DAccessoryServer;
 	if (server == NULL)
 		return KErrNoMemory;
+	TInt r = PhyWas::Subscribe(server->iChanged);
+	if (r != KErrNone) {
+		delete server;
+		return r;
+	}
 	IsiRouter::Register(KResourceAccessory, server);
 	return KErrNone;
 }
