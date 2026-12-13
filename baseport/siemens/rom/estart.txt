@@ -1,2 +1,5 @@
 C: 0  SIEFFS SieFfs 0 FS_FORMAT_CORRUPT          # Siemens FFS volume FFS_C on the NOR flash
 E: 1  ELOCAL FAT 0 FS_SCANDRIVE                   # SD card
+
+[DriveE]
+RetryMountNotReady ON

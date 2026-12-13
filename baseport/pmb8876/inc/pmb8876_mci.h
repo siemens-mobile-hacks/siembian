@@ -3,8 +3,10 @@
 
 #include <e32def.h>
 
-// Provided by the board: the card supply switch and the card detect line
+class DMMCMediaChange;
+
+extern const TUint32 KMciBoardFlags;
 void MciBoardSetPower(TBool aOn);
-TBool MciBoardCardPresent();
+DMMCMediaChange* MciBoardNewMediaChange(TInt aMcId);
 
 #endif

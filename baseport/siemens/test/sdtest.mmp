@@ -1,0 +1,8 @@
+target sdtest.exe
+targettype exe
+sourcepath .
+source sdtest.cpp
+library euser.lib efsrv.lib
+capability DiskAdmin
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

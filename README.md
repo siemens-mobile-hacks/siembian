@@ -75,6 +75,27 @@ python3 tools/test-f32.py build/simba-sg2-16m.bin t_file
 and a subdirectory. The nested case uses three-byte UTF-8 characters
 and checks the name returned by F32.
 
+### SD replacement on TextShell
+
+EL71 and E71 route MMCI_CD to DAT3. With the card supply off this pin
+cannot distinguish an empty slot from an inserted card. The next access
+to E: powers the slot and identifies the card. After idle power-down
+the media driver compares the CID and sector zero before resuming I/O.
+If both match, a swap without an observed empty interval can go undetected.
+
+The `[DriveE]` section of `estart.txt` sets `RetryMountNotReady ON`.
+This keeps an empty slot from exhausting F32's mount retries. Other
+drives retain their default retry limit.
+
+Build TextShell first and install `dosfstools` and `mtools`. The test uses
+two temporary FAT16 images, exercises surprise removal and idle replacement,
+tries to write through a handle opened on the previous card and checks
+the resulting files and both filesystems from the host.
+
+```sh
+python3 tools/test-sd.py build/simba-sg2-16m.bin
+```
+
 ### Nokia E50 (RM-170)
 
 Requires `liblz4.so.1` and the firmware files `RM170p_0736.C01` and `RM170p_0736.L14`.
@@ -82,6 +103,16 @@ Requires `liblz4.so.1` and the firmware files `RM170p_0736.C01` and `RM170p_0736
 ```sh
 export SIMBA_DONOR=/path/to/RM-170
 tools/build-hybrid.sh --rm170
+```
+
+#### SD replacement on RM-170
+
+Run the same SD test with the hybrid ROM to verify that F32 can read
+the drive settings from the linked ROM.
+
+```sh
+tools/build-hybrid.sh --rm170-sd
+python3 tools/test-sd.py --rm170 build/simba-hybrid-rm170-sd-sg2-16m.bin
 ```
 
 #### Restart and power-off diagnostic

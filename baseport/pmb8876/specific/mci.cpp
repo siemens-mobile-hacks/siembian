@@ -94,16 +94,6 @@ private:
 	virtual void PsuInfo(TPBusPsuInfo& aInfo);
 };
 
-class DPmb8876MciMediaChange : public DMMCMediaChange {
-public:
-	DPmb8876MciMediaChange(TInt aMediaChangeNum);
-private:
-	virtual void ForceMediaChange();
-	virtual void DoDoorOpen();
-	virtual void DoDoorClosed();
-	virtual TMediaState MediaState();
-};
-
 class TPmb8876MciController : public TMMCardControllerInterface {
 private:
 	virtual TInt Init();
@@ -198,7 +188,7 @@ void DPmb8876MciStack::MachineInfo(TMMCMachineInfo& aMachineInfo) {
 	aMachineInfo.iTotalPrimarySupplies = 1;
 	aMachineInfo.iSPIMode = EFalse;
 	aMachineInfo.iBaseBusNumber = 0;
-	aMachineInfo.iFlags = TMMCMachineInfo::ESupportsR7;
+	aMachineInfo.iFlags = TMMCMachineInfo::ESupportsR7 | KMciBoardFlags;
 }
 
 void DPmb8876MciStack::GetBufferInfo(TUint8** aMDBuf, TInt* aMDBufLen) {
@@ -499,23 +489,6 @@ void DPmb8876MciPsu::PsuInfo(TPBusPsuInfo& aInfo) {
 	aInfo.iInactivityTimeOut = KMciInactivitySeconds;
 }
 
-DPmb8876MciMediaChange::DPmb8876MciMediaChange(TInt aMediaChangeNum)
-	: DMMCMediaChange(aMediaChangeNum) {
-}
-
-void DPmb8876MciMediaChange::ForceMediaChange() {
-}
-
-void DPmb8876MciMediaChange::DoDoorOpen() {
-}
-
-void DPmb8876MciMediaChange::DoDoorClosed() {
-}
-
-TMediaState DPmb8876MciMediaChange::MediaState() {
-	return MciBoardCardPresent() ? EDoorClosed : EDoorOpen;
-}
-
 TInt TPmb8876MciController::Init() {
 	return KErrNone;
 }
@@ -540,7 +513,7 @@ DMMCStack* TPmb8876MciController::NewStack(TInt aSocketNum, DMMCSocket* aSocket)
 }
 
 DMMCMediaChange* TPmb8876MciController::NewMediaChange(TInt aMcId) {
-	return new DPmb8876MciMediaChange(aMcId);
+	return MciBoardNewMediaChange(aMcId);
 }
 
 DMMCPsu* TPmb8876MciController::NewVcc(TInt aVccNum, TInt aMcId) {
