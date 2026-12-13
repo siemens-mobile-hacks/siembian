@@ -2,6 +2,7 @@
 #include <e32svr.h>
 #include <u32hal.h>
 #include <drivers/display_frame.h>
+#include "../accel/bitmap_rle.h"
 
 class RDisplayTest : public RBusLogicalChannel {
 public:
@@ -134,10 +135,40 @@ static TInt Check(RDisplayTest& aDisplay) {
 	return CheckUpdates(aDisplay);
 }
 
+static TInt CheckBitmapRuns() {
+	const TUint8 colors[] = {0xFE, 0x00, 0xF8, 0xE0, 0x07, 0x02, 0x1F, 0x00, 0xFF, 0x34, 0x12};
+	const TUint16 expected[] = {0xF800, 0x07E0, 0x001F, 0x001F, 0x001F, 0x1234};
+	TUint16 pixels[6];
+	if (!DecodeBitmapRuns(colors, sizeof(colors), pixels, 6))
+		return 16;
+	for (TInt i = 0; i < 6; ++i) {
+		if (pixels[i] != expected[i])
+			return 17;
+	}
+	if (DecodeBitmapRuns(colors, sizeof(colors) - 1, pixels, 6))
+		return 18;
+	if (DecodeBitmapRuns(colors, sizeof(colors), pixels, 4))
+		return 19;
+
+	const TUint8 mask[] = {0x7F, 0, 0xFE, 0x80, 0xFF};
+	TUint8 alpha[130];
+	if (!DecodeBitmapRuns(mask, sizeof(mask), alpha, 130))
+		return 20;
+	for (TInt i = 0; i < 128; ++i) {
+		if (alpha[i] != 0)
+			return 21;
+	}
+	if (alpha[128] != 0x80 || alpha[129] != 0xFF)
+		return 22;
+	return KErrNone;
+}
+
 GLDEF_C TInt E32Main() {
 	RDisplayTest display;
 	TInt r = Check(display);
 	display.Close();
+	if (r == KErrNone)
+		r = CheckBitmapRuns();
 	RDebug::Print(_L("Display layout regression result %d"), r);
 	return r;
 }

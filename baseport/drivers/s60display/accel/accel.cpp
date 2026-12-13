@@ -2,6 +2,7 @@
 #include <e32svr.h>
 #include <u32hal.h>
 #include <drivers/display_frame.h>
+#include "bitmap_rle.h"
 
 class RHardwareBitmap {
 public:
@@ -13,6 +14,14 @@ enum TBitmapDisplayMode {
 	EGray256 = 4,
 	EColor64K = 7
 };
+
+enum TBitmapCompression {
+	ENoBitmapCompression = 0,
+	EByteRLECompression = 1,
+	ESixteenBitRLECompression = 3
+};
+
+const TInt KMaxDecodedBytes = 16 * 1024;
 
 enum TBitGdiExport {
 	EBitmapLock = 63,
@@ -130,6 +139,7 @@ private:
 	virtual void Reserved_3() {}
 	virtual void Reserved_4() {}
 	void ConstructL();
+	TBool PrepareBitmap(const TBitmapSpec& aSpec, TBitmapInfo& aInfo, TInt& aUsed);
 	TInt Blit(const TBitBlt& aOp, const TBitmapSpec* aMask);
 	TInt Draw(const TBitBlt& aOp, const TBitmapInfo& aSource, const TBitmapInfo* aMask);
 private:
@@ -139,6 +149,7 @@ private:
 	TBitmapLock iLock;
 	TBitmapLock iUnlock;
 	TGetInfo iGetInfo;
+	TUint8* iDecoded;
 	TUint16* iPixels;
 	TSize iSize;
 };
@@ -178,6 +189,7 @@ void CHardwareGraphicsAccelerator::ConstructL() {
 }
 
 CHardwareGraphicsAccelerator::~CHardwareGraphicsAccelerator() {
+	User::Free(iDecoded);
 	iFbs.Close();
 	iBitGdi.Close();
 }
@@ -220,6 +232,46 @@ TInt CHardwareGraphicsAccelerator::Operation(const TGraphicsOperation& aOp) {
 	return KErrNotSupported;
 }
 
+TBool CHardwareGraphicsAccelerator::PrepareBitmap(const TBitmapSpec& aSpec, TBitmapInfo& aInfo, TInt& aUsed) {
+	if (iGetInfo(&aSpec, &aInfo) != KErrNone || !aInfo.iAddress)
+		return EFalse;
+	TBitmapHeader header = iHeader(aSpec.iHandle);
+	if (header.iCompression == ENoBitmapCompression)
+		return ETrue;
+	TBool color = aInfo.iMode == EColor64K && header.iCompression == ESixteenBitRLECompression;
+	TBool gray = aInfo.iMode == EGray256 && header.iCompression == EByteRLECompression;
+	if (!color && !gray)
+		return EFalse;
+	if (header.iHeaderBytes != sizeof(TBitmapHeader) || header.iBytes <= header.iHeaderBytes || header.iPixels != aInfo.iSize)
+		return EFalse;
+	TInt width = aInfo.iSize.iWidth;
+	TInt height = aInfo.iSize.iHeight;
+	if (width <= 0 || width > iSize.iWidth || height <= 0 || height > iSize.iHeight)
+		return EFalse;
+	TInt stride = ((color ? width * 2 : width) + 3) & ~3;
+	TInt size = stride * height;
+	if (size > KMaxDecodedBytes - aUsed)
+		return EFalse;
+	if (!iDecoded) {
+		iDecoded = static_cast<TUint8*>(User::Alloc(KMaxDecodedBytes));
+		if (!iDecoded)
+			return EFalse;
+	}
+	TUint8* pixels = iDecoded + aUsed;
+	TInt bytes = header.iBytes - header.iHeaderBytes;
+	if (color) {
+		if (!DecodeBitmapRuns(aInfo.iAddress, bytes, reinterpret_cast<TUint16*>(pixels), size / 2))
+			return EFalse;
+	} else {
+		if (!DecodeBitmapRuns(aInfo.iAddress, bytes, pixels, size))
+			return EFalse;
+	}
+	aInfo.iAddress = pixels;
+	aInfo.iStride = stride;
+	aUsed += size;
+	return ETrue;
+}
+
 TInt CHardwareGraphicsAccelerator::Blit(const TBitBlt& aOp, const TBitmapSpec* aMask) {
 	const TBitmapSpec& source = aOp.iSource;
 	if (source.iType != KFbsBitmap || (aMask && aMask->iType != KFbsBitmap))
@@ -232,8 +284,8 @@ TInt CHardwareGraphicsAccelerator::Blit(const TBitBlt& aOp, const TBitmapSpec* a
 	TBitmapInfo bitmap;
 	TBitmapInfo mask;
 	TInt r = KErrNotSupported;
-	if (!iHeader(source.iHandle).iCompression && (!aMask || !iHeader(aMask->iHandle).iCompression) &&
-		iGetInfo(&source, &bitmap) == KErrNone && (!aMask || iGetInfo(aMask, &mask) == KErrNone))
+	TInt used = 0;
+	if (PrepareBitmap(source, bitmap, used) && (!aMask || PrepareBitmap(*aMask, mask, used)))
 		r = Draw(aOp, bitmap, aMask ? &mask : NULL);
 	if (aMask && aMask->iLock)
 		iUnlock(aMask, &count);

@@ -1,5 +1,6 @@
 target scdv.dll
 targettype dll
+always_build_as_arm
 sourcepath .
 source accel.cpp
 systeminclude /epoc32/include
