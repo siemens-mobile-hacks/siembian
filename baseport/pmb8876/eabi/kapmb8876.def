@@ -34,3 +34,5 @@ EXPORTS
 	_ZN11Pmb8876Assp13RunNorCommandER11TNorCommand @ 33 NONAME
 	_ZN11Pmb8876Assp12NorFlashSizeEv @ 34 NONAME
 	_ZN11Pmb8876Assp10MeasureAdcEmi @ 35 NONAME
+	_ZN11Pmb8876Assp14ClaimDebugUartEv @ 36 NONAME
+	_ZN11Pmb8876Assp16ReleaseDebugUartEv @ 37 NONAME

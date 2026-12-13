@@ -1,5 +1,12 @@
 #include "pmb8876_priv.h"
 
+static volatile TBool DebugUartClaimed;
+static TUint32 DebugControl;
+static TUint32 DebugReload;
+static TUint32 DebugFraction;
+static TUint32 DebugRxFifo;
+static TUint32 DebugTxFifo;
+
 DECLARE_STANDARD_ASSP()
 
 EXPORT_C Pmb8876Assp::Pmb8876Assp() {
@@ -53,10 +60,48 @@ void Pmb8876Assp::MsTimerTick(TAny* aAssp) {
 EXPORT_C void Pmb8876Assp::MsTick() {
 }
 
+EXPORT_C TInt Pmb8876Assp::ClaimDebugUart() {
+	TInt irq = NKern::DisableAllInterrupts();
+	if (DebugUartClaimed) {
+		NKern::RestoreInterrupts(irq);
+		return KErrInUse;
+	}
+	if ((GPIO_PIN(GPIO_USART0_RXD) & (GPIO_IS | GPIO_PS)) != GPIO_IS_ALT0 ||
+		(GPIO_PIN(GPIO_USART0_TXD) & (GPIO_OS | GPIO_PS)) != GPIO_OS_ALT0) {
+		NKern::RestoreInterrupts(irq);
+		return KErrNotReady;
+	}
+	DebugUartClaimed = ETrue;
+	DebugControl = USART_CON(USART0);
+	DebugReload = USART_BG(USART0);
+	DebugFraction = USART_FDV(USART0);
+	DebugRxFifo = USART_RXFCON(USART0);
+	DebugTxFifo = USART_TXFCON(USART0);
+	NKern::RestoreInterrupts(irq);
+	return KErrNone;
+}
+
+EXPORT_C void Pmb8876Assp::ReleaseDebugUart() {
+	TInt irq = NKern::DisableAllInterrupts();
+	USART_CON(USART0) = DebugControl & ~USART_CON_CON_R;
+	USART_BG(USART0) = DebugReload;
+	USART_FDV(USART0) = DebugFraction;
+	USART_CON(USART0) = DebugControl;
+	USART_RXFCON(USART0) = DebugRxFifo | USART_RXFCON_RXFFLU;
+	USART_TXFCON(USART0) = DebugTxFifo | USART_TXFCON_TXFFLU;
+	DebugUartClaimed = EFalse;
+	NKern::RestoreInterrupts(irq);
+}
+
 EXPORT_C void Pmb8876Assp::DebugOutput(TUint aChar) {
+	if (DebugUartClaimed)
+		return;
 	while (((USART_FSTAT(USART0) & USART_FSTAT_TXFFL) >> USART_FSTAT_TXFFL_SHIFT) >= KUsartTxFifoSize)
 		;
-	USART_TXB(USART0) = aChar;
+	TInt irq = NKern::DisableAllInterrupts();
+	if (!DebugUartClaimed)
+		USART_TXB(USART0) = aChar;
+	NKern::RestoreInterrupts(irq);
 }
 
 EXPORT_C TInt Pmb8876Assp::MsTickPeriod() {

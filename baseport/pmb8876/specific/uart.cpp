@@ -2,6 +2,7 @@
 #include <drivers/comm.h>
 #include <assp.h>
 #include <pmb8876.h>
+#include <pmb8876_assp.h>
 #include <pmb8876_cpuvote.h>
 #include <pmb8876_clock.h>
 
@@ -94,6 +95,7 @@ private:
 	const TUsartPort* iPort;
 	TInt iUnit;
 	TBool iBound;
+	TBool iDebugUartClaimed;
 	TBool iCpuVoteRegistered;
 	TInt iInInterrupt;
 	TDynamicDfcQue* iDfcQ;
@@ -157,6 +159,8 @@ DCommPmb8876::~DCommPmb8876() {
 		Interrupt::Unbind(iPort->iRxIrq);
 		Interrupt::Unbind(iPort->iTxIrq);
 	}
+	if (iDebugUartClaimed)
+		Pmb8876Assp::ReleaseDebugUart();
 	if (iCpuVoteRegistered)
 		iCpuVote.Close();
 	if (iDfcQ != NULL)
@@ -173,6 +177,12 @@ TInt DCommPmb8876::DoCreate(TInt aUnit) {
 	if (r != KErrNone)
 		return r;
 	iCpuVoteRegistered = ETrue;
+	if (iUnit == 0) {
+		r = Pmb8876Assp::ClaimDebugUart();
+		if (r != KErrNone)
+			return r;
+		iDebugUartClaimed = ETrue;
+	}
 
 	USART_CLC(iPort->iBase) = KUsartClcRmc << MOD_CLC_RMC_SHIFT;
 	USART_IMSC(iPort->iBase) = 0;

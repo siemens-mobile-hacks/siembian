@@ -30,6 +30,8 @@ public:
 	IMPORT_C static TUint CpuClockInKHz();
 	IMPORT_C static TUint16 RunNorCommand(TNorCommand& aCommand);
 	IMPORT_C static TUint32 NorFlashSize();
+	IMPORT_C static TInt ClaimDebugUart();
+	IMPORT_C static void ReleaseDebugUart();
 	IMPORT_C static TInt MeasureAdc(TUint32 aControl, TInt aSettleNs);
 protected:
 	TBool iAlarmStartup;
