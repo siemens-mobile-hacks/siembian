@@ -34,6 +34,31 @@ export SIMBA_DONOR=/path/to/RM-170
 tools/build-hybrid.sh --rm170
 ```
 
+#### Restart and power-off diagnostic
+
+Use the EL71 and RM-170 environment above with the PMB887x emulator.
+The diagnostic replaces sysstart.exe and runs before the S60 UI.
+The SD variant also requires mkfs.fat.
+
+```sh
+tools/build-hybrid.sh --rm170-power
+image=build/simba-hybrid-rm170-power-sg2-16m.bin
+python3 tools/test-power.py "$image"
+python3 tools/test-power.py "$image" --sd
+```
+
+The runner uses a temporary writable flash copy and an optional FAT16 card.
+It checks PM_WADOG, the flash bus reset sequence, the SCU reset cause, the
+seven-byte EL71 reset record in SRAM and file contents on C: and the optional
+E: after restart. The runner uses QEMU icount. In realtime mode the emulated
+SCU watchdog can expire between the reset request and the actual reset.
+The test rejects a watchdog reset in place of HDRST.
+
+The emulated PMIC records the power-off
+request but leaves the CPU running. The runner stops QEMU through its monitor
+after that write and boots the same images again to verify persistence.
+Actual power removal requires a phone test.
+
 ### Nokia N73 (RM-133, 32 MiB emulator)
 
 ```sh

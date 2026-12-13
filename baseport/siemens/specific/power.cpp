@@ -1,6 +1,6 @@
 #include <kernel/kernel.h>
 #include <kernel/kpower.h>
-#include <pmic.h>
+#include <pasic.h>
 #include <battery.h>
 #include <siemens_board.h>
 
@@ -78,7 +78,9 @@ static void SetPowerOnAlarm(SiemensBoard* aBoard, TTimeK aWakeupTime) {
 }
 
 static void SwitchOff(SiemensBoard* aBoard) {
-	Pmic::PowerOff();
+	TInt r = Pasic::PowerOff();
+	if (r != KErrNone)
+		Kern::Printf("PASIC: power off failed (%d)", r);
 	aBoard->StartTerminalWatchdog();
 }
 
@@ -91,9 +93,13 @@ void DSiemensPowerController::PowerDown(TTimeK aWakeupTime) {
 				SetPowerOnAlarm(board, aWakeupTime);
 			SwitchOff(board);
 			break;
-		case EPwRestart:
+		case EPwRestart: {
+			TInt r = Pasic::SetWatchdogTimeout(12);
+			if (r != KErrNone)
+				Kern::Printf("PASIC: watchdog extension failed (%d)", r);
 			board->RequestRestart();
 			break;
+		}
 		default:
 			return;
 	}

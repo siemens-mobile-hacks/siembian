@@ -7,6 +7,7 @@ romtarget			power.dll
 
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
+SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			specific
 source				power.cpp

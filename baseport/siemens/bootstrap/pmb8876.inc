@@ -3,6 +3,7 @@
 KHwRomBaseAddr		EQU	0xA0080000		; the bootcore, BCORE and EELITE keep the first 512 KB of the NOR flash
 KHwRomSize			EQU	0x01F80000		; up to the drive C: area at 0xA2000000
 KHwSramBase			EQU	0x00080000
+KHwRestartPage		EQU	0x00096000
 KHwSramSize			EQU	0x00018000
 
 KHwBaseEbu			EQU	0xF0000000
@@ -30,10 +31,22 @@ KHwBaseI2c			EQU	0xF7600000
 ; GetHwBanks maps the modules in this order from KPrimaryIOBase, one 4 KB page each but DIF and I2C (inc/pmb8876.h has the same map)
 KHwLinSeparation	EQU	0x1000
 KHwLinBaseUsart0	EQU	KPrimaryIOBase + 0*KHwLinSeparation
+KHwLinBaseGpio		EQU	KPrimaryIOBase + 3*KHwLinSeparation
 KHwLinBaseScu		EQU	KPrimaryIOBase + 4*KHwLinSeparation
 KHwLinBaseCgu		EQU	KPrimaryIOBase + 31*KHwLinSeparation
+KHwLinBaseEbu		EQU	KPrimaryIOBase + 32*KHwLinSeparation
+KHwLinRestartPage	EQU	KPrimaryIOBase + 46*KHwLinSeparation
 
 ; Registers used by RestartEntry
+GPIO_RF_CLK_PIN		EQU	0x20 + 59*4
+GPIO_MANUAL			EQU	0x100
+GPIO_OUTPUT_LOW		EQU	0x500
+GPIO_INPUT_PULLUP	EQU	0x2100
+EBU_ADDRSEL0		EQU	0x80
+EBU_BUSCON0			EQU	0xC0
+EBU_BUSAP0			EQU	0x100
+KBootBusCon0		EQU	0x80520600
+KFlashResetDelay	EQU	100
 CGU_CON1				EQU	0xA8
 CGU_CON2				EQU	0xAC
 CGU_CON3				EQU	0xB4

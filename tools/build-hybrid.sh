@@ -20,7 +20,9 @@ ROM="$VARIANT_DIR/rom"
 python3 tools/brf6150.py "$SIMBA_BASE_FULLFLASH" build/epoc32/include/brf6150.inc
 python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/btpower.mmp"
 python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/bt/hci.mmp
-if [ "$#" -eq 1 ] && { [ "$1" = --rm170 ] || [ "$1" = --rm170-test ] || [ "$1" = --rm170-bt ]; }; then
+if [ "$#" -eq 1 ] && {
+	[ "$1" = --rm170 ] || [ "$1" = --rm170-test ] || [ "$1" = --rm170-bt ] || [ "$1" = --rm170-power ]
+}; then
 	NAME="hybrid-${1#--}"
 	OUT="$PWD/build/$NAME"
 	DONOR="$OUT/donor"
@@ -41,6 +43,10 @@ if [ "$#" -eq 1 ] && { [ "$1" = --rm170 ] || [ "$1" = --rm170-test ] || [ "$1" =
 		python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/bt/test/bttest.mmp
 		printf '%s\n' 'file= build/epoc32/release/armv5/urel/bttest.exe \sys\bin\bttest.exe' >> "$OUT/files.oby"
 	fi
+	if [ "$1" = --rm170-power ]; then
+		python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/test/powertest.mmp"
+		printf '%s\n' 'file= build/epoc32/release/armv5/urel/powertest.exe \sys\bin\sysstart.exe' >> "$OUT/files.oby"
+	fi
 	if [ "$1" = --rm170-test ]; then
 		python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/rofs/test/rofs.mmp
 		printf '%s\n' 'file= build/epoc32/release/armv5/urel/rofstest.exe \sys\bin\sysstart.exe' >> "$OUT/files.oby"
@@ -60,7 +66,7 @@ elif [ "$#" -eq 0 ]; then
 	cat "$ROM/system.oby" "$OUT/donor.oby" > "$OUT/files.oby"
 	set -- --drop usbuinotif.dll --drop drmbb5keystorage.dll
 else
-	echo "usage: tools/build-hybrid.sh [--rm170 | --rm170-test | --rm170-bt]" >&2
+	echo "usage: tools/build-hybrid.sh [--rm170 | --rm170-test | --rm170-bt | --rm170-power]" >&2
 	exit 1
 fi
 printf '%s\n' 'device[0x09880001]= build/epoc32/release/armv5/urel/btpower.ldd \sys\bin\btpower.ldd' >> "$OUT/files.oby"

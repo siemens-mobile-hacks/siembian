@@ -19,13 +19,30 @@ const TInt KMinimumStartupMv = 3200;
 
 // The PMIC switches the phone off unless its watchdog input sees an edge at least every few seconds, and no
 // sooner than 450 ms after the previous one; the firmware toggles it from the frame interrupt every 2.2 s, so the
-// edges keep coming while the kernel is still starting. Before a reset it gives one more edge as soon as the
-// minimum interval allows, and when its power-off command fails it toggles too fast on purpose.
+// edges keep coming while the kernel is still starting. Before reset the EL71 leaves PM_WADOG low for at least 450 ms
+// (EL71 v45, 0xA04D1E5C). After a failed power-off request it toggles too fast on purpose.
 const TInt KPmWadogPinGpio = GPIO_DSPOUT1;
 const TInt KPmWadogFirstIntervalUs = 550000;
 const TInt KPmWadogPeriodUs = 2200000;
 const TInt KPmWadogMinIntervalUs = 450000;
 const TInt KPmWadogTerminalPeriodUs = 112500;
+
+const TUint8 KResetRecordType = 1;
+const TUint8 KResetRecordSize = 4;
+const TUint8 KDefaultBootMode = 1;
+const TUint8 KNormalBootMode = 0x12;
+
+struct TResetMailbox {
+	TUint8 iType;
+	TUint8 iSize;
+	TUint8 iHeaderXor;
+	TUint8 iLow;
+	TUint8 iHigh;
+	TUint8 iSubmode;
+	TUint8 iDataXor;
+};
+
+__ASSERT_COMPILE(sizeof(TResetMailbox) == 7);
 
 static const TSiemensModel KModels[] = {
 	{KHwidEl71, "EL71", EVboostLightControl, EFalse, EFalse},
@@ -139,6 +156,24 @@ TPtr8 SiemensBoard::MachineConfiguration() {
 }
 
 void SiemensBoard::RequestRestart() {
+	TLinAddr address = KHwBaseSram;
+	if ((SCU_CHIPID & SCU_CHIPID_CHREV) > 0x10)
+		address += KHwLinSeparation;
+	volatile TResetMailbox& record = *reinterpret_cast<volatile TResetMailbox*>(address);
+	TUint previous = KDefaultBootMode;
+	if (record.iType == KResetRecordType && record.iSize == KResetRecordSize &&
+		record.iHeaderXor == (KResetRecordType ^ KResetRecordSize) &&
+		record.iDataXor == (record.iLow ^ record.iHigh ^ record.iSubmode)) {
+		previous = (record.iLow >> 7) | ((record.iHigh & 0x3f) << 1);
+	}
+
+	record.iLow = previous | ((KNormalBootMode & 1) << 7);
+	record.iHigh = (KNormalBootMode >> 1) | (1 << 6);
+	record.iSubmode = 0;
+	record.iDataXor = record.iLow ^ record.iHigh;
+	record.iType = KResetRecordType;
+	record.iSize = KResetRecordSize;
+	record.iHeaderXor = KResetRecordType ^ KResetRecordSize;
 	iRestartRequested = ETrue;
 }
 
@@ -166,8 +201,13 @@ void SiemensBoard::MsTicksSkipped(TInt aTicks) {
 
 void SiemensBoard::MsTick() {
 	iWatchdogElapsedUs += MsTickPeriod();
-	if (iRestartRequested && iWatchdogElapsedUs >= KPmWadogMinIntervalUs) {
-		ToggleWatchdog();
+	if (iRestartRequested) {
+		if (iWatchdogElapsedUs < KPmWadogMinIntervalUs)
+			return;
+		if (GPIO_PIN(KPmWadogPinGpio) & GPIO_DATA) {
+			ToggleWatchdog();
+			return;
+		}
 		Kern::Restart(0);
 	}
 	if (iWatchdogElapsedUs >= iWatchdogPeriodUs)

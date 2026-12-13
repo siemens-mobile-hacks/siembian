@@ -1,0 +1,8 @@
+target powertest.exe
+targettype exe
+sourcepath .
+source powertest.cpp
+library euser.lib efsrv.lib
+capability PowerMgmt DiskAdmin
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

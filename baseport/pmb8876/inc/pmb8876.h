@@ -33,6 +33,7 @@ const TLinAddr KHwBaseSim = KPrimaryIOBase + 40 * KHwLinSeparation;
 const TLinAddr KHwBaseStm = KPrimaryIOBase + 41 * KHwLinSeparation;
 const TLinAddr KHwBaseCapcom0 = KPrimaryIOBase + 42 * KHwLinSeparation;
 const TLinAddr KHwBaseCapcom1 = KPrimaryIOBase + 43 * KHwLinSeparation;
+const TLinAddr KHwBaseSram = KPrimaryIOBase + 44 * KHwLinSeparation;		// First two pages
 
 #undef STM_BASE
 #define STM_BASE	KHwBaseStm

@@ -22,7 +22,11 @@ InitialiseHardware	ROUT
 
 		mov		r4, r12
 		ldr		r13, =KHwSramBase + KHwSramSize
+		ldr		r5, =KHwBaseEbu
+		ldr		r5, [r5, #EBU_ADDRSEL0]
 		bl		BoardInitialiseHardware
+		ldr		r1, =KHwRestartPage
+		str		r5, [r1]
 		mov		r12, r4
 
 		ldr		r10, =KHwRamBaseAddr + KHwRamSize - 0x2000	; the generic code moves the super page later
@@ -55,6 +59,24 @@ RestartEntry	ROUT
 		mrs		r1, cpsr
 		orr		r1, r1, #0xC0
 		msr		cpsr_c, r1
+		ldr		r4, =KHwLinRestartPage
+		ldr		r5, [r4], #4
+		mov		r6, r4
+		adr		r0, ResetFlash
+		adr		r1, ResetFlashEnd
+1
+		ldr		r2, [r0], #4
+		str		r2, [r6], #4
+		cmp		r0, r1
+		blo		%BT1
+		mov		r0, #0
+		mcr		p15, 0, r0, c7, c10, 4
+		mcr		p15, 0, r0, c7, c5, 0
+		ldr		r0, =KHwLinBaseGpio + GPIO_RF_CLK_PIN
+		ldr		r1, =KHwLinBaseEbu
+		ldr		r2, =KBootBusCon0
+		blx		r4
+
 		ldr		r1, =KHwLinBaseCgu
 		mov		r0, #0
 		str		r0, [r1, #CGU_CON1]
@@ -70,6 +92,27 @@ RestartEntry	ROUT
 		bl		SetEndInit
 1
 		b		%BT1
+
+; EL71 v45 calls 0x0008AA88 in SRAM while NOR is unavailable. Keep all literal loads outside this block.
+ResetFlash
+		mov		r3, #GPIO_MANUAL
+		str		r3, [r0]
+		mov		r3, #GPIO_OUTPUT_LOW
+		str		r3, [r0]
+		str		r5, [r1, #EBU_ADDRSEL0]
+		str		r2, [r1, #EBU_BUSCON0]
+		mvn		r3, #0
+		str		r3, [r1, #EBU_BUSAP0]
+		mov		r3, #GPIO_INPUT_PULLUP
+		str		r3, [r0]
+		mov		r3, #GPIO_MANUAL
+		str		r3, [r0]
+		mov		r3, #KFlashResetDelay
+1
+		subs	r3, r3, #1
+		bne		%BT1
+		bx		lr
+ResetFlashEnd
 
 ; ENDINIT protects the reset registers: a password access repeats WDTREL, WDTPW and ENDINIT and puts the WDTCON1
 ; IR/DR bits in WDTHPW0, then a modify access sets the new ENDINIT.
@@ -144,6 +187,8 @@ GetHwBanks	ROUT
 		HW_MAPPING	KHwBaseStm,		1,	HW_MULT_4K
 		HW_MAPPING	KHwBaseCapcom0,	1,	HW_MULT_4K
 		HW_MAPPING	KHwBaseCapcom1,	1,	HW_MULT_4K
+		HW_MAPPING	KHwSramBase,	2,	HW_MULT_4K
+		HW_MAPPING	KHwRestartPage,	1,	HW_MULT_4K
 		DCD		0
 
 ;*******************************************************************************
