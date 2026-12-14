@@ -122,14 +122,25 @@ def image_words(rom: Rom, img: int):
 
 
 def is_thumb_bl_within(rom: Rom, img: int, word_addr: int, value: int) -> bool:
-	"""Whether a word decodes as a Thumb BL/BLX pair whose target lies in the image's own code."""
-	if value & 0xE800F800 != 0xE800F000:
+	"""Check both alignments of a Thumb call overlapping a relocation candidate."""
+	start = rom.u32(img + IMG_CODE_ADDRESS)
+	end = image_end(rom, img)
+	if not start <= word_addr < end or rom.u32(word_addr - 4) == 0xE51FF004:
 		return False
+	if (value & 0xE800F800) != 0xE800F000:
+		if word_addr < start + 2 or (value & 0xE800) != 0xE800:
+			return False
+		word_addr -= 2
+		value = rom.u32(word_addr)
+		if (value & 0xF800) != 0xF000:
+			return False
 	offset = ((value & 0x7FF) << 12) | (((value >> 16) & 0x7FF) << 1)
 	if offset & 0x400000:
 		offset -= 0x800000
 	target = word_addr + 4 + offset
-	return rom.u32(img + IMG_CODE_ADDRESS) <= target < image_end(rom, img)
+	if not (value & 0x10000000):
+		target &= ~3
+	return start <= target < end
 
 
 def def_ordinals(path: str) -> dict:
@@ -265,7 +276,7 @@ def main() -> None:
 			if target_ranges[r][0] == addr:
 				continue
 			shared = target_ranges[r][0] in shared_imgs
-			if donor.u32(word_addr - 4) != 0xE51FF004 and is_thumb_bl_within(donor, addr, word_addr, value):
+			if is_thumb_bl_within(donor, addr, word_addr, value):
 				continue
 			i = bisect.bisect_right(sorted_exports, value) - 1
 			if i < 0 or value - sorted_exports[i] > VTABLE_ADDEND_MAX:
