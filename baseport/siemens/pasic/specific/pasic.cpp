@@ -754,3 +754,35 @@ EXPORT_C TInt Pasic::ControlPushPullAmplifier(TInt aPath, TInt aEnable, TInt aSo
 	}
 	return WriteShadow(reg);
 }
+
+static TInt WriteClickRegister(TUint aRegister, TUint8 aValue) {
+	TInt r = WriteChip(aRegister, &aValue, 1);
+	if (r == KErrNone)
+		PasicShadow[aRegister] = aValue;
+	return r;
+}
+
+EXPORT_C TInt Pasic::KeyClick(TUint8 aGain, TUint8 aLevel, TUint8 aModulation, TUint8 aDuration) {
+	if (aGain >= 58 || aLevel >= 4 || aModulation >= 4 || aDuration >= 32)
+		return KErrArgument;
+	TPasicLock lock;
+	const TUint gain = D1094XX_AMPLIFIER_GAIN_2;
+	const TUint tone = D1094XX_TONE_CONTROL;
+	const TUint mono = D1094XX_MONO_CONTROL;
+	TUint8 level = aLevel << D1094XX_AMPLIFIER_GAIN_2_TONE_LEVEL_SHIFT;
+	TUint8 control = aDuration | (aModulation << D1094XX_TONE_CONTROL_MODULATION_SHIFT);
+	if (!(PasicShadow[mono] & D1094XX_MONO_CONTROL_KEY_CLICK_EN) ||
+		(PasicShadow[gain] & D1094XX_AMPLIFIER_GAIN_2_TONE_LEVEL) != level || PasicShadow[tone] != control) {
+		TUint8 initial = (PasicShadow[gain] & D1094XX_AMPLIFIER_GAIN_2_GAIN) | level;
+		TInt r = WriteClickRegister(gain, initial);
+		if (r != KErrNone)
+			return r;
+		r = WriteClickRegister(tone, control);
+		if (r != KErrNone)
+			return r;
+	}
+	TInt r = WriteClickRegister(mono, PasicShadow[mono] | D1094XX_MONO_CONTROL_KEY_CLICK_EN);
+	if (r != KErrNone)
+		return r;
+	return WriteClickRegister(gain, level | aGain);
+}
