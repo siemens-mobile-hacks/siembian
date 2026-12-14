@@ -64,8 +64,9 @@ static TInt CheckSpeaker(TAudioScript& aScript) {
 	return r == KErrEof && reset && installed.UpdateSelector(7) == KErrNotReady ? KErrNone : 3;
 }
 
-static TInt CheckE71Speaker(TAudioScript& aScript) {
+static TInt CheckE71Speaker(TAudioScript& aScript, TUint8 aAsp, TUint16 aControl) {
 	SelectSpeaker(aScript);
+	aScript.iSelectors[TAudioScript::EAsp] = aAsp;
 	TInt r = aScript.Start(TAudioScript::EOpen, TAudioScript::EE71);
 	if (r != KErrNone)
 		return r;
@@ -81,7 +82,7 @@ static TInt CheckE71Speaker(TAudioScript& aScript) {
 		} else if (command.iOpcode == EDConfJTab) {
 			installed.Record(TInt16(args[0]), args[1]);
 			if (args[1] == 0x6ab9)
-				compressor = command.iCount == 14 && args[2] == 0x0bfe && args[3] == 0x3000;
+				compressor = command.iCount == 14 && args[2] == 0x0bfe && args[3] == aControl;
 		} else if (command.iOpcode == EASetAmpG) {
 			gain = command.iCount == 2 && args[0] == 4 && args[1] == 23;
 		}
@@ -173,7 +174,9 @@ GLDEF_C TInt E32Main() {
 	memclr(script.iSelectors, sizeof(script.iSelectors));
 	TInt r = CheckSpeaker(script);
 	if (r == KErrNone)
-		r = CheckE71Speaker(script);
+		r = CheckE71Speaker(script, 2, 0x3001);
+	if (r == KErrNone)
+		r = CheckE71Speaker(script, 0, 0x3000);
 	if (r == KErrNone)
 		r = CheckVolume(script);
 	if (r == KErrNone)
