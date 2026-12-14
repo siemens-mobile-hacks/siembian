@@ -47,13 +47,16 @@ void TMdaifEqualizer::Reset() {
 	iEnabled = EFalse;
 }
 
+void TMdaifEqualizer::GetGains(TInt (&aGainQ12)[5]) const {
+	for (TInt i = 0; i < KBands; ++i)
+		aGainQ12[i] = iBands[i].iGain + KUnity;
+}
+
 static TInt Clip(TInt aValue) {
 	return Max(-32768, Min(32767, aValue));
 }
 
-void TMdaifEqualizer::Process(TUint16* aBuffer, TInt aWords) {
-	if (!iEnabled)
-		return;
+inline TInt TMdaifEqualizer::TBand::Advance(TInt aIndex, TInt aChannel, TInt aInput) {
 	struct TCoefficients {
 		TInt iA1;
 		TInt iA2;
@@ -66,6 +69,19 @@ void TMdaifEqualizer::Process(TUint16* aBuffer, TInt aWords) {
 		{12625, 3031, 728},
 		{4094, 5336, 6954}
 	};
+	const TCoefficients& c = KCoefficients[aIndex];
+	TInt& bp = iBandPass[aChannel];
+	TInt& lp = iLowPass[aChannel];
+	TInt delta = aInput - lp;
+	TInt pass = (c.iA1 * bp + c.iA2 * delta + 8192) >> 14;
+	lp = Clip(lp + ((c.iA2 * bp + c.iA3 * delta + 4096) >> 13));
+	bp = Clip(2 * pass - bp);
+	return pass;
+}
+
+void TMdaifEqualizer::Process(TUint16* aBuffer, TInt aWords) {
+	if (!iEnabled)
+		return;
 	for (TInt i = 0; i < aWords; ++i) {
 		TInt channel = i & 1;
 		TInt input = TInt16(aBuffer[i]);
@@ -74,15 +90,33 @@ void TMdaifEqualizer::Process(TUint16* aBuffer, TInt aWords) {
 			TBand& band = iBands[j];
 			if (!band.iGain)
 				continue;
-			const TCoefficients& c = KCoefficients[j];
-			TInt& bp = band.iBandPass[channel];
-			TInt& lp = band.iLowPass[channel];
-			TInt delta = input - lp;
-			TInt pass = (c.iA1 * bp + c.iA2 * delta + 8192) >> 14;
-			lp = Clip(lp + ((c.iA2 * bp + c.iA3 * delta + 4096) >> 13));
-			bp = Clip(2 * pass - bp);
+			TInt pass = band.Advance(j, channel, input);
 			output += (band.iGain * pass) >> 12;
 		}
 		aBuffer[i] = Clip(output);
+	}
+}
+
+void TMdaifEqualizer::ProcessResidual(
+	TUint16* aBuffer,
+	TInt aWords,
+	const TInt* aPass,
+	const TInt* aLow,
+	TBool aHalf
+) {
+	for (TInt i = 0; i < aWords; ++i) {
+		TInt input = TInt16(aBuffer[i]);
+		TInt channel = i & 1;
+		TInt correction = 0;
+		for (TInt j = 0; j < 2; ++j) {
+			TBand& band = iBands[j];
+			if (!aPass[j] && !aLow[j])
+				continue;
+			TInt low = band.iLowPass[channel];
+			TInt pass = band.Advance(j, channel, input);
+			correction += aPass[j] * pass + aLow[j] * low;
+		}
+		TInt output = input + ((correction + 8192) >> 14);
+		aBuffer[i] = Clip(aHalf ? output >> 1 : output);
 	}
 }
