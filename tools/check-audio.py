@@ -1,5 +1,6 @@
 """Run a TextShell guest audio regression."""
 from pathlib import Path
+import cmath
 import math
 import re
 import struct
@@ -11,15 +12,15 @@ import time
 def run_guest(directory, mode):
 	result = {
 		"click": "Key click", "script": "Audio script", "startup": "Mdaif startup", "mixer": "Mdaif startup", "rates": "PCM rate",
-		"isi": "ISI audio", "tails": "PCM tails", "underrun": "PCM underrun",
+		"oscillators": "DSP oscillator", "isi": "ISI audio", "tails": "PCM tails", "underrun": "PCM underrun",
 	}[mode]
 	result += " regression result "
 	serial = directory / "boot.log"
 	serial.unlink(missing_ok=True)
 	cmd = ["tools/run.sh", directory / "test.bin", serial, "--rw"]
 	wav = directory / "test.wav"
-	capture = mode in ("click", "tails", "underrun", "rates", "mixer")
-	if mode in ("click", "tails"):
+	capture = mode in ("click", "tails", "underrun", "rates", "mixer", "isi", "oscillators")
+	if mode in ("click", "isi", "mixer", "tails"):
 		cmd.extend(["--trace-io", "PMIC"])
 	if capture:
 		cmd.extend(["--", "-audio", f"wav,path={wav},out.frequency=48000", "-monitor", "stdio"])
@@ -49,15 +50,15 @@ def run_guest(directory, mode):
 		counts = re.findall(r"Mdaif: (\d+) writes, \d+ ticks, (\d+) silence blocks, close 0", output)
 		if counts != [("85", "3"), ("84", "2"), ("24", "3")]:
 			raise ValueError(f"Unexpected underrun counts: {counts}")
-	if mode in ("click", "tails"):
+	if mode in ("click", "isi", "mixer", "tails"):
 		trace = (directory / "emu.log").read_text(errors="replace")
 		mono = re.findall(r"WRITE\[1\] 42: (..)", trace)
 	if mode == "tails":
 		if mono != ["02", "00"] * 8:
 			raise ValueError(f"Expected one speaker enable and disable per stream, got {mono}")
-	elif mode == "click":
+	elif mode in ("click", "isi", "mixer"):
 		triggers = [value for value in mono if int(value, 16) & 8]
-		expected = ["08"] * 2
+		expected = ["0A"] * 4 if mode == "mixer" else ["08"] * 2
 		if triggers != expected:
 			raise ValueError(f"Unexpected PASIC click writes {triggers}")
 		print(f"PASIC triggers {triggers}")
@@ -71,6 +72,26 @@ def check_capture(wav, mode):
 		raise ValueError("Expected 48 kHz stereo S16LE capture")
 	if mode == "tails":
 		check_tails(wav)
+	elif mode == "oscillators":
+		check_tones(wav, 120, (697, 1209, 2600))
+		check_tones(wav, 420, (2600,))
+		samples = struct.unpack_from("<9600h", wav, 44 + 420 * 192)
+		for channel in range(2):
+			side = samples[channel::2]
+			if max(amplitude(side, hz) for hz in (697, 1209)) > amplitude(side, 2600) / 20:
+				raise ValueError("Old oscillators still playing after the transition")
+		check_tones(wav, 1020, (770, 2000, 1336))
+		check_tone_overlay(wav)
+		for start in (720, 1320):
+			samples = struct.unpack_from("<9600h", wav, 44 + start * 192)
+			if max(map(abs, samples)) > 3:
+				raise ValueError(f"Oscillators audible during rest at {start} ms")
+	elif mode == "isi":
+		check_tones(wav, 120, (1397,))
+		check_tones(wav, 300, (440, 880))
+		check_tones(wav, 500, (697, 1209))
+		check_click(wav, 0, 40)
+		check_avkon(wav)
 	elif mode == "mixer":
 		check_mixer(wav)
 	elif mode == "rates":
@@ -78,7 +99,7 @@ def check_capture(wav, mode):
 	elif mode == "underrun":
 		check_underrun(wav)
 	else:
-		check_click(wav)
+		check_click(wav, 0, None)
 
 
 def speaker_samples(wav):
@@ -86,19 +107,275 @@ def speaker_samples(wav):
 	return [(a + b) / 2 for a, b in zip(stereo[::2], stereo[1::2])]
 
 
+def check_tones(wav, start, frequencies):
+	samples = struct.unpack_from("<9600h", wav, 44 + start * 192)
+	for channel in range(2):
+		levels = [amplitude(samples[channel::2], hz) for hz in frequencies]
+		if min(levels) < 5 or min(levels) < max(levels) / 8:
+			raise ValueError(f"Missing tone at {start} ms on channel {channel}: {frequencies} {levels}")
+		if max(map(abs, samples[channel::2])) >= 32767:
+			raise ValueError(f"Clipped tone at {start} ms on channel {channel}")
+	print(f"{start} ms: {frequencies} Hz present on both channels")
+
+
+def check_click(wav, begin, end, carrier_hz=None):
+	stop = 44 + end * 192 if end is not None else len(wav)
+	samples = struct.unpack(f"<{(stop - 44 - begin * 192) // 2}h", wav[44 + begin * 192:stop])
+	# Seven cycles at 2881 Hz have thirteen internal edges. Third differences suppress PCM and DTMF.
+	edges = [round(i * 48000 / (2 * 2881)) for i in range(1, 14)]
+	for channel in range(2):
+		side = samples[channel::2]
+		diff = [d - 3 * c + 3 * b - a for a, b, c, d in zip(side, side[1:], side[2:], side[3:])]
+		scores = [sum((-1 if j & 1 else 1) * diff[i + offset] for j, offset in enumerate(edges)) / len(edges)
+			for i in range(len(diff) - edges[-1])]
+		if not scores:
+			raise ValueError("Truncated PASIC capture")
+		def complete(i):
+			return all((-1 if j & 1 else 1) * diff[i + offset] >= scores[i] / 4 for j, offset in enumerate(edges))
+
+		hits = [i for i, score in enumerate(scores) if score >= 220 and complete(i)]
+		if not hits or hits[-1] - hits[0] > 117:
+			raise ValueError(f"Expected a single PASIC click after {begin} ms on channel {channel}")
+		index = max(hits, key=scores.__getitem__)
+		peak = scores[index]
+		start = index + 2
+		if carrier_hz:
+			step = -2j * math.pi * carrier_hz / 48000
+			window = [(1 - math.cos(2 * math.pi * i / 1920)) * cmath.exp(step * i) for i in range(1920)]
+			onset = begin * 48 + start
+			levels = []
+			for frame in (onset - 1920, onset + 117):
+				data = struct.unpack_from("<3840h", wav, 44 + frame * 4)[channel::2]
+				levels.append(sum(v * w for v, w in zip(data, window)) * cmath.exp(step * frame) / 960)
+			before, after = levels
+			if min(abs(before), abs(after)) < 5:
+				raise ValueError(f"Missing {carrier_hz} Hz PCM around PASIC click on channel {channel}")
+			shift = cmath.phase(after / before)
+			if abs(shift) > 0.1:
+				raise ValueError(f"{carrier_hz} Hz PCM phase jumped {shift:.3f} rad across PASIC click near frame {onset} on channel {channel}")
+		if not begin and abs(start - 120) > 2:
+			raise ValueError(f"Unexpected PASIC wakeup at frame {start} on channel {channel}")
+		print(f"PASIC click at {begin + start / 48:.2f} ms on channel {channel}, edge response {peak:.1f}")
+
+
+def check_avkon(wav):
+	end = (len(wav) - 44) // 192
+	if end < 7450:
+		raise ValueError("Incomplete ISI tune capture")
+	stereo = struct.unpack_from(f"<{end * 96}h", wav, 44)
+	for channel in range(2):
+		side = stereo[channel::2]
+		quiet = next((i // 48 for i in range(3000 * 48, 2000 * 48, -1) if abs(side[i]) > 10), None)
+		avkon = next((i // 48 for i in range(3000 * 48, 6600 * 48) if abs(side[i]) > 10), None)
+		if quiet is None or avkon is None or not 4000 <= avkon - quiet <= 4150:
+			raise ValueError(f"Incorrect Avkon 0409 rest on channel {channel}: {quiet} to {avkon} ms")
+		if end < avkon + 1140:
+			raise ValueError("Truncated final note")
+		note = side[10 * 48:25 * 48]
+		if amplitude(note, 1397) < max(10, 0.65 * max(map(abs, note))):
+			raise ValueError(f"Missing 1397 Hz navigation note after PASIC click on channel {channel}")
+		# Each new tune opens its own route. Locate the gap after the preceding note.
+		def next_tune(begin, limit):
+			last = begin * 48
+			for i in range(last, min(limit * 48, len(side))):
+				if abs(side[i]) <= 10:
+					continue
+				if i - last >= 10 * 48:
+					return i // 48
+				last = i
+			raise ValueError(f"Missing tune boundary after {begin} ms on channel {channel}")
+
+		repeat = next_tune(avkon + 450, avkon + 570)
+		notes = [(850, 425),
+			(avkon + 30, 587), (avkon + 220, 880), (avkon + 280, 784),
+			(avkon + 340, 880), (avkon + 410, 1175), (repeat + 40, 425),
+			(repeat + 250, 425), (repeat + 450, 880), (repeat + 580, 880)]
+		notes.extend((start, 425) for start in range(quiet - 1260, quiet - 1060, 20))
+		notes.extend((start, 425) for start in range(quiet - 960, quiet - 40, 20))
+		for start, hz in notes:
+			samples = side[start * 48:(start + 20) * 48]
+			level = amplitude(samples, hz)
+			if level < 10 or level < 0.65 * max(map(abs, samples)):
+				raise ValueError(f"Missing {hz} Hz note at {start} ms on channel {channel}")
+		for start in (avkon + 120, repeat + 140, repeat + 350):
+			samples = side[start * 48:(start + 20) * 48]
+			if max(map(abs, samples)) > 3:
+				raise ValueError(f"Missing rest at {start} ms on channel {channel}")
+		camera_start = next_tune(repeat + 590, repeat + 720)
+		camera = [i for i in range(camera_start * 48, (camera_start + 100) * 48) if abs(side[i]) > 10]
+		if not camera or not 55 * 48 <= camera[-1] - camera[0] <= 70 * 48:
+			raise ValueError(f"Incorrect camera tone duration on channel {channel}")
+		onset = camera[0]
+		peak = max(map(abs, side[onset:onset + 6 * 48]))
+		steady = max(map(abs, side[onset + 6 * 48:onset + 52 * 48]))
+		if peak > 2 * steady:
+			raise ValueError(f"Camera tone onset peak {peak} exceeds twice the steady peak {steady} on channel {channel}")
+		for offset in (6, 22, 38):
+			start = camera[0] + offset * 48
+			samples = side[start:start + 16 * 48]
+			if amplitude(samples, 1397) < max(10, 0.65 * max(map(abs, samples))):
+				raise ValueError(f"Missing 1397 Hz camera tone on channel {channel} at {offset} ms")
+		print(f"Camera tone on channel {channel} lasted {(camera[-1] - camera[0]) / 48:.2f} ms")
+		fallback = next_tune(camera_start + 50, camera_start + 200)
+		if end < fallback + 150:
+			raise ValueError("Truncated software tone capture")
+		samples = side[(fallback + 10) * 48:(fallback + 110) * 48]
+		levels = [amplitude(samples, hz) for hz in (440, 5000)]
+		if min(levels) < max(50, 0.5 * max(levels)):
+			raise ValueError(f"Incorrect software tone levels on channel {channel}: {levels}")
+		for offset in range(0, end - fallback - 9, 10):
+			start = (fallback + offset) * 48
+			level = amplitude(side[start:start + 480], 5000)
+			if (offset < 120 and level < levels[1] * 0.7) or (offset >= 130 and level > levels[1] * 0.05):
+				raise ValueError(f"Incorrect software tone duration on channel {channel} at {offset} ms")
+		print(f"Software tone on channel {channel}: 440 and 5000 Hz for 120 ms")
+		print(f"Channel {channel}: Avkon 0407-0409, {avkon - quiet} ms quiet, 03F6 and time unit change")
+
+
+def check_dtmf_sequence(wav, mixer_start):
+	# A 30 ms Hann window separates the 852 Hz row from the stronger 1 kHz PCM carrier.
+	window = [1 - math.cos(2 * math.pi * i / 1440) for i in range(1440)]
+	for channel in range(2):
+		digits = []
+		for ms in range(mixer_start - 650, mixer_start - 60, 10):
+			samples = struct.unpack_from("<2880h", wav, 44 + ms * 192)
+			side = [v * w for v, w in zip(samples[channel::2], window)]
+			pcm, row, nine, seven = [amplitude(side, hz) for hz in (1000, 852, 1477, 1209)]
+			if pcm < 10:
+				raise ValueError(f"PCM lost during DTMF at {ms} ms")
+			if min(row, nine) > 0.08 * pcm:
+				digits.append("9")
+			elif min(row, seven) > 0.08 * pcm:
+				digits.append("7")
+			elif max(row, nine, seven) < 0.05 * pcm:
+				digits.append("-")
+			else:
+				digits.append("?")
+		sequence = "".join(digits)
+		if not re.fullmatch(r"[-?]*9{14,18}[?]?-{12,16}[?]?7{8,}", sequence):
+			raise ValueError(f"Incorrect DTMF timing on channel {channel}, 10 ms steps: {sequence}")
+		print(f"Channel {channel}: digit 9, rest, held digit 7 over continuous PCM")
+
+
 def check_mixer(wav):
-	side = speaker_samples(wav)
-	states = []
-	for ms in range(0, len(side) // 48 - 20, 10):
-		block = side[ms * 48:(ms + 20) * 48]
-		primary = amplitude(block, 1000) > 500
-		secondary = amplitude(block, 3000) > 500
-		states.append("M" if primary and secondary else "0" if primary else "1" if secondary else "-")
-	# Both inputs, PCM1 alone, both inputs, PCM0 alone.
-	sequence = "".join(states).rstrip("-")
-	if not re.search(r"M{19,25}1{40,47}M{19,25}0{37,47}$", sequence):
-		raise ValueError(f"Unexpected mixer sequence {sequence[-145:]}")
-	print("Both mixer removal orders preserved the remaining input")
+	# The mono fixture changes volume after twelve 40 ms buffers. Check two periods per window.
+	for start in range(100, 1000, 4):
+		samples = struct.unpack_from("<384h", wav, 44 + start * 192)
+		for channel in range(2):
+			if amplitude(samples[channel::2], 500) < 10:
+				raise ValueError(f"PCM dropout during volume change at {start} ms on channel {channel}")
+	print("500 Hz PCM present throughout the volume change on both channels")
+
+	for start in range(1000, 1440, 2):
+		samples = struct.unpack_from("<384h", wav, 44 + start * 192)
+		if amplitude(samples[::2], 1000) > max(10, 2 * amplitude(samples[::2], 500)):
+			break
+	else:
+		raise ValueError("Missing alternating receiver buffers")
+	for index in range(20):
+		hz = 500 if index & 1 else 1000
+		offset = start + index * 20 + 6
+		samples = struct.unpack_from("<768h", wav, 44 + offset * 192)
+		for channel in range(2):
+			side = samples[channel::2]
+			if amplitude(side, hz) < max(10, 5 * amplitude(side, 1500 - hz)):
+				raise ValueError(f"Incorrect receiver half {index} on channel {channel} at {offset} ms")
+	print(f"20 alternating receiver buffers from {start} ms on both channels")
+
+	end = (len(wav) - 44) // 192
+	onset_window = [1 - math.cos(2 * math.pi * i / 960) for i in range(960)]
+
+	def find_mix(start, stop):
+		for ms in range(start, min(stop, end - 569), 5):
+			samples = struct.unpack_from("<1920h", wav, 44 + ms * 192)
+			left = [x * w for x, w in zip(samples[::2], onset_window)]
+			if amplitude(left, 3000) > 20 and amplitude(left, 1000) > 10:
+				return ms
+		raise ValueError(f"Missing mixed PCM onset after {start} ms")
+
+	mixer_start = find_mix(2200, end - 1100)
+	second = find_mix(mixer_start + 590, mixer_start + 900) - mixer_start
+	check_tones(wav, mixer_start - 630, (697, 1000, 1209))
+	check_dtmf_sequence(wav, mixer_start)
+	for onset, hz in ((mixer_start, 3000), (mixer_start + second, 1000)):
+		check_click(wav, onset + 130, onset + 300, hz)
+	window = [1 - math.cos(2 * math.pi * i / 2400) for i in range(2400)]
+	reference = {}
+	for offset, expected in [
+		(80, (1000, 3000, 697, 1209)),
+		(360, (3000, 852, 1477)),
+		(520, (3000,)),
+		(second + 80, (1000, 3000, 697, 1209)),
+		(second + 360, (1000, 852, 1477)),
+		(second + 520, (1000,)),
+	]:
+		samples = struct.unpack_from("<4800h", wav, 44 + (mixer_start + offset) * 192)
+		for channel in range(2):
+			side = [v * w for v, w in zip(samples[channel::2], window)]
+			for hz in (1000, 3000, 697, 1209, 852, 1477):
+				level = amplitude(side, hz)
+				if (level > 10) != (hz in expected):
+					raise ValueError(f"Unexpected {hz} Hz level {level:.1f} at {mixer_start + offset} ms on channel {channel}")
+				if hz not in (1000, 3000) or hz not in expected:
+					continue
+				if offset == 80:
+					reference[channel, hz] = level
+					continue
+				ratio = level / reference[channel, hz]
+				if hz == 1000 and not 0.18 < ratio < 0.42:
+					raise ValueError(f"PCM0 EQ ratio {ratio:.3f} at {mixer_start + offset} ms on channel {channel}")
+				if hz == 3000 and not 0.95 < ratio < 1.05:
+					raise ValueError(f"PCM1 level ratio {ratio:.3f} at {mixer_start + offset} ms on channel {channel}")
+		print(f"{mixer_start + offset} ms: {expected} Hz on both channels")
+
+
+def check_tone_overlay(wav):
+	window = [1 - math.cos(2 * math.pi * i / 4800) for i in range(4800)]
+	for rate, starts in [(44100, (1600, 1920, 2280, 2580)), (48000, (2880, 3190, 3490, 3780))]:
+		carrier = rate // 20
+		for channel in range(2):
+			for phase, start in enumerate(starts):
+				samples = struct.unpack_from("<9600h", wav, 44 + start * 192)[channel::2]
+				side = [v * w for v, w in zip(samples, window)]
+				level = amplitude(side, carrier)
+				third = amplitude(side, 3 * carrier)
+				tones = [amplitude(side, hz) for hz in (697, 1209, 1633)]
+				if phase == 0:
+					quiet = level
+				if level < 10 or third > 0.05 * level:
+					raise ValueError(f"Bad {carrier} Hz carrier at {start} ms: {level:.1f}, third harmonic {third:.1f}")
+				if phase == 1 and abs(level - quiet) > 0.05 * quiet:
+					raise ValueError(f"PCM gain changed during overlay at {start} ms")
+				if phase >= 2 and level < quiet * 1.1:
+					raise ValueError(f"Missing full-scale PCM at {start} ms")
+				if phase in (1, 2):
+					if min(tones) < 10 or min(tones) < 0.8 * max(tones):
+						raise ValueError(f"Bad DSP tones at {start} ms: {tones}")
+				elif max(tones) > 0.01 * level + 2:
+					raise ValueError(f"Unexpected DSP tones at {start} ms: {tones}")
+	speaker = speaker_samples(wav)
+
+	def level_at(start, hz):
+		samples = speaker[start * 48:(start + 100) * 48]
+		if len(samples) != 4800:
+			raise ValueError("Truncated oscillator capture")
+		return amplitude([v * w for v, w in zip(samples, window)], hz)
+
+	for rate, starts in [(44100, (4050, 4370, 4700, 5010)), (48000, (5330, 5660, 5960, 6260))]:
+		single, triple, low, high = [level_at(start, hz)
+			for start, hz in zip(starts, (rate // 16, rate // 16, 51, 3999))]
+		if single < 50 or not 2.5 * single < triple < 3.3 * single:
+			raise ValueError(f"Unexpected aligned oscillator levels at {rate} Hz: {single}, {triple}")
+		if min(low, high) < 0.7 * triple:
+			raise ValueError(f"Missing 51 or 3999 Hz overlay at {rate} Hz")
+	quiet, first, second = [level_at(start, 997) for start in (6550, 6850, 7160)]
+	if min(first, second) < max(50, 10 * quiet):
+		raise ValueError("Missing 997 Hz overlay on PCM pulses")
+	mix = memoryview(wav)[44 + 1450 * 192:]
+	peak = max(abs(v) for v, in struct.iter_unpack("<h", mix))
+	if peak >= 32767:
+		raise ValueError("Clipped PCM and tone mix")
+	print(f"44.1 and 48 kHz speaker mix peak {peak}, {20 * math.log10(32767 / peak):.1f} dB headroom")
 
 
 def check_rates(wav):
@@ -151,30 +428,6 @@ def check_rates(wav):
 					raise ValueError(f"Expected attenuation at {start} ms on channel {channel}, ratio {ratio:.3f}")
 			elif abs(ratio - 1) > 0.05:
 				raise ValueError(f"PCM gain changed at {start} ms on channel {channel}")
-
-
-def check_click(wav):
-	samples = struct.unpack_from(f"<{(len(wav) - 44) // 2}h", wav, 44)
-	# Seven cycles at 2881 Hz have thirteen internal edges. Third differences suppress PCM and DTMF.
-	edges = [round(i * 48000 / (2 * 2881)) for i in range(1, 14)]
-	for channel in range(2):
-		side = samples[channel::2]
-		diff = [d - 3 * c + 3 * b - a for a, b, c, d in zip(side, side[1:], side[2:], side[3:])]
-		scores = [sum((-1 if j & 1 else 1) * diff[i + offset] for j, offset in enumerate(edges)) / len(edges)
-			for i in range(len(diff) - edges[-1])]
-		if not scores:
-			raise ValueError("Truncated PASIC capture")
-		peak = max(scores)
-		index = scores.index(peak)
-		start = index + 2
-		if peak < 220 or any(v > 220 and abs(i - index) > 117 for i, v in enumerate(scores)):
-			raise ValueError(f"Expected a single PASIC click on channel {channel}")
-		for j, offset in enumerate(edges):
-			if (-1 if j & 1 else 1) * diff[index + offset] < peak / 4:
-				raise ValueError(f"Missing PASIC edge {j + 1} at frame {start + offset} on channel {channel}")
-		if abs(start - 120) > 2:
-			raise ValueError(f"Unexpected PASIC wakeup at frame {start} on channel {channel}")
-		print(f"PASIC click at {start / 48:.2f} ms on channel {channel}, edge response {peak:.1f}")
 
 
 def amplitude(samples, frequency):

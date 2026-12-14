@@ -88,6 +88,31 @@ static TInt CheckReceiver(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
 	RDebug::Print(_L("Mdaif 480 ms mono in %d us"), elapsed);
 	if (elapsed < 460000 || elapsed > 500000)
 		return 34;
+	for (TInt i = 0; i < 6; ++i) {
+		if (aIsc.Exchange(KWrite, KPlayed) != KErrNone)
+			return 33;
+	}
+	TBuf8<24> write(KWrite);
+	TBuf8<16> played(KPlayed);
+	sent = User::NTickCount();
+	for (TInt i = 0; i < 20; ++i) {
+		TInt16* half = ring + (i & 1) * 160;
+		for (TInt j = 0; j < 160; ++j) {
+			TInt phase = (i & 1) ? j : j * 2;
+			half[j] = KTone[phase % 8] * ((phase / 8) & 1 ? -1 : 1);
+		}
+		write[14] = played[14] = (i & 1) ? 0 : 1;
+		write[15] = played[15] = (i & 1) ? 0 : 0x40;
+		if (aIsc.Exchange(write, played) != KErrNone)
+			return 59;
+		Mem::FillZ(half, 320);
+	}
+	elapsed = (User::NTickCount() - sent) * aPeriod;
+	RDebug::Print(_L("Mdaif alternating mono halves in %d us"), elapsed);
+	if (elapsed < 380000 || elapsed > 420000)
+		return 60;
+	for (TInt i = 0; i < 320; ++i)
+		ring[i] = KTone[i % 8] * ((i / 8) & 1 ? -1 : 1);
 	_LIT8(KMute, "\x00\x00\x6c\xf3\x1e\x00\x00\x25\x03\x41\x00\x00\x00\x00\x00\x00\x00\x15\x00\x0a\x70\x00\xff\xf4"
 		"\x00\x70\x00\x00\xff\xf4\x00\x00\x00\x00\x00\x00");
 	TBuf8<28> lowest(KVolume);
@@ -104,12 +129,16 @@ static TInt CheckReceiver(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
 		if (aIsc.Exchange(KWrite, KPlayed) != KErrNone)
 			return 40;
 	}
+	if (aIsc.Send(KWrite) != KErrNone || aIsc.Exchange(KStop, KDone) != KErrNone)
+		return 61;
+	if (aIsc.Exchange(KStart, KDone) != KErrNone || aIsc.Exchange(KWrite, KPlayed) != KErrNone)
+		return 62;
 	if (aIsc.Exchange(KStop, KDone) != KErrNone || aIsc.Exchange(KClear, KRouted) != KErrNone)
 		return 35;
 	return KErrNone;
 }
 
-static TInt CheckEffects(RIscTest& aIsc) {
+static TInt CheckEffects(RIscTest& aIsc, TBool aBoost) {
 	_LIT8(KHeader, "\x00\x00\x6c\xf3\xba\x01\x00\x25\x04\x51\x00\x00\x00\x03\x00\x02\x00\x32\x01\x94");
 	_LIT8(KApplied, "\x00\x6c\x00\xf3\x06\x00\x25\x00\x04\x52\x00\x00");
 	_LIT8(KRejected, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x04\xf0\x01\x51\x00\x00\x00\x00");
@@ -119,7 +148,7 @@ static TInt CheckEffects(RIscTest& aIsc) {
 		effects[310 + 24 * band] = 0x3f;
 		effects[311 + 24 * band] = 0x80;
 	}
-	effects[358] = 0x40;
+	effects[358] = aBoost ? 0x40 : 0x3e;
 	effects[359] = 0;
 	effects[420] = 0;
 	effects[421] = 0x33;
@@ -131,7 +160,26 @@ static TInt CheckEffects(RIscTest& aIsc) {
 	return aIsc.Exchange(effects, KRejected);
 }
 
-static TInt CheckMixer(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
+_LIT8(KPlaying, "\x00\x6c\x00\x77\x06\x00\x25\x00\x00\x02\x00\x00");
+_LIT8(KStopTone, "\x00\x00\x6c\x77\x06\x00\x00\x25\x01\x07\x00\x00");
+_LIT8(KToneStopped, "\x00\x6c\x00\x77\x06\x00\x25\x00\x01\x08\x00\x00");
+_LIT8(KEnded, "\x00\x6c\x00\x77\x06\x00\x25\x00\x00\x09\x00\x00");
+_LIT8(KDigit, "\x00\x00\x6c\x77\x32\x00\x00\x25\x00\x01\x00\x02\x00\x00\x00\x14"
+	"\x06\x06\x00\x00\x00\xff\x00\x00\x00\x80\x00\x03\xfe\x00\x00\x00"
+	"\x01\x00\x00\x14\x00\x0c\x01\x00\x11\x01\x0f\x04\x31\x00\x04\x00\x64\x10\x0b\x00\x00\x00\x00\x00");
+
+static TInt CheckMixer(RMdaifTest& aDriver, RIscTest& aIsc, RIscTest& aTone, TInt aPeriod) {
+	TBuf8<56> digits(KDigit);
+	digits[41] = 2;
+	digits[45] = 150;
+	digits[47] = '9';
+	digits[48] = 0;
+	TBuf8<12> playing(KPlaying);
+	TBuf8<12> stopped(KToneStopped);
+	TBuf8<12> ended(KEnded);
+	playing[6] = stopped[6] = ended[6] = 36;
+	if (aTone.Open(36) != KErrNone)
+		return 59;
 	TUint8* address = NULL;
 	TMap map = { 0x10001e00, 7680, &address, 1 };
 	if (aDriver.DoControl(2, &map) != KErrNone)
@@ -166,24 +214,39 @@ static TInt CheckMixer(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
 			stream[11] = reply[11] = slots[input];
 			if (aIsc.Exchange(stream, reply) != KErrNone)
 				return 44;
+			if (first == 1 && input == 0 && CheckEffects(aIsc, EFalse) != KErrNone)
+				return 63;
 		}
 		stream[11] = reply[11] = first ? 1 : 3;
 		reply[13] = 1;
 		if (aIsc.Exchange(stream, reply) != KErrNone)
 			return 45;
 		reply[13] = 0;
+		if (aTone.Exchange(digits, playing) != KErrNone)
+			return 60;
 		for (TInt i = 0; i < 30; ++i) {
 			write[11] = done[11] = slots[i & 1];
 			if (aIsc.Exchange(write, done) != KErrNone)
 				return 46;
 		}
+		TAny* enable = reinterpret_cast<TAny*>(1);
+		if (UserSvr::HalFunction(EHalGroupSound, ESoundHalSetKeyClickEnabled, enable, NULL) != KErrNone ||
+			UserSvr::HalFunction(EHalGroupSound, ESoundHalKeyClick, NULL, NULL) != KErrNone ||
+			UserSvr::HalFunction(EHalGroupSound, ESoundHalKeyClick, NULL, NULL) != KErrNone ||
+			UserSvr::HalFunction(EHalGroupSound, ESoundHalSetKeyClickEnabled, NULL, NULL) != KErrNone) {
+			return 51;
+		}
 		stream[13] = 1;
 		stream[11] = reply[11] = slots[first];
 		if (aIsc.Exchange(stream, reply) != KErrNone)
 			return 47;
+		if (aIsc.Exchange(KStopTone, KToneStopped) != KErrNone)
+			return 62;
 		write[11] = done[11] = slots[1 - first];
 		TUint32 sent = 0;
 		for (TInt i = 0; i < 22; ++i) {
+			if (i == 12 && (aTone.Exchange(KStopTone, stopped) != KErrNone || aTone.Receive(ended) != KErrNone))
+				return 61;
 			if (i == 4)
 				sent = User::NTickCount();
 			if (aIsc.Exchange(write, done) != KErrNone)
@@ -209,12 +272,6 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 	_LIT8(KDone, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\x35\x00\x00\x00\x00\x0f\x00");
 	_LIT8(KRejected, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\xf0\x01\x34\x00\x00\x00\x00");
 
-	if (aIsc.Send(KStart) != KErrNone || aIsc.Send(KStop) != KErrNone ||
-		aIsc.Receive(KStarted) != KErrNone || aIsc.Receive(KStopped) != KErrNone) {
-		return 40;
-	}
-	if (aIsc.Exchange(KStart, KStarted) != KErrNone)
-		return 16;
 	if (SetVolume(aIsc) != KErrNone)
 		return 27;
 	static const TInt16 KTone[] = {
@@ -224,13 +281,44 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 	for (TInt i = 0; i < 1920; ++i)
 		aRing[i] = KTone[i % 24] * ((i / 24) & 1 ? -256 : 256);
 
+	if (aIsc.Exchange(KDigit, KPlaying) != KErrNone || aIsc.Send(KStart) != KErrNone || aIsc.Send(KStopTone) != KErrNone)
+		return 54;
+	TBuf8<16> first;
+	if (aIsc.ReceiveFrame(first) != KErrNone)
+		return 55;
+	if (first == KStarted) {
+		if (aIsc.Receive(KToneStopped) != KErrNone || aIsc.Receive(KEnded) != KErrNone)
+			return 56;
+	} else if (first != KToneStopped || aIsc.Receive(KEnded) != KErrNone || aIsc.Receive(KStarted) != KErrNone) {
+		return 57;
+	}
+	if (aIsc.Exchange(KStop, KStopped) != KErrNone)
+		return 58;
+
+	if (aIsc.Exchange(KDigit, KPlaying) != KErrNone)
+		return 41;
+	User::After(150000);
+	if (aIsc.Exchange(KStart, KStarted) != KErrNone)
+		return 16;
 	for (TInt duration = 5; duration <= 10; duration += 5) {
-		if (duration == 10 && CheckEffects(aIsc) != KErrNone)
-			return 28;
+		if (duration == 10) {
+			if (aIsc.Exchange(KStopTone, KToneStopped) != KErrNone || aIsc.Receive(KEnded) != KErrNone)
+				return 42;
+			if (CheckEffects(aIsc, ETrue) != KErrNone)
+				return 28;
+			TBuf8<56> sequence(KDigit);
+			sequence[37] = 15;
+			_LIT8(KNotes, "\x04\x39\xa0\x04\x00\x8c\x04\x37\x00\x10\x0b");
+			sequence.Replace(43, KNotes().Length(), KNotes);
+			if (aIsc.Exchange(sequence, KPlaying) != KErrNone)
+				return 52;
+		}
 		TInt r = CheckRate(aIsc, KWrite, KDone, duration, aPeriod);
 		if (r != KErrNone)
 			return r;
 	}
+	if (aIsc.Exchange(KStopTone, KToneStopped) != KErrNone || aIsc.Receive(KEnded) != KErrNone)
+		return 53;
 	TBuf8<24> wrap(KWrite);
 	wrap[14] = 0x1e;
 	wrap[15] = 0;
@@ -241,12 +329,15 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 		return 20;
 
 	wrap[14] = 0;
-	if (aIsc.Send(wrap) != KErrNone || aIsc.Exchange(KStop, KStopped) != KErrNone)
+	const TDesC8* frame = &wrap;
+	if (aIsc.DoControl(17, &frame) != KErrNone || aIsc.Exchange(KStop, KStopped) != KErrNone)
 		return 21;
 	User::After(40000);
 	if (aIsc.Exchange(KWrite, KRejected) != KErrNone)
 		return 22;
-	TInt mix = CheckMixer(aDriver, aIsc, aPeriod);
+	RIscTest tone;
+	TInt mix = CheckMixer(aDriver, aIsc, tone, aPeriod);
+	tone.Close();
 	if (mix != KErrNone)
 		return mix;
 	if (aIsc.Exchange(KStart, KStarted) != KErrNone || aIsc.Exchange(KWrite, KDone) != KErrNone)

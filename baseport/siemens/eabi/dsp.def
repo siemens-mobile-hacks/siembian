@@ -18,3 +18,5 @@ EXPORTS
 	_ZN10Pmb8876Dsp12OpenPlaybackEji @ 17 NONAME
 	_ZN10Pmb8876Dsp15SetPlaybackGainEji @ 18 NONAME
 	_ZN10Pmb8876Dsp22CheckPlaybackProcessedEj @ 19 NONAME
+	_ZN10Pmb8876Dsp8OpenToneEv @ 20 NONAME
+	_ZN10Pmb8876Dsp7SetToneEiii @ 21 NONAME

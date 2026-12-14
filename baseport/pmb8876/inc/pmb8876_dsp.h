@@ -18,6 +18,8 @@ public:
 	IMPORT_C static TInt CheckRuntime();
 	IMPORT_C static TInt InitAudio(TDfcQue* aQueue, TAudioOpened aOpened);
 	IMPORT_C static void NotifyPlayback(TUint aChannel, TDfc* aDfc);
+	IMPORT_C static TInt OpenTone();
+	IMPORT_C static TInt SetTone(TInt aFirst, TInt aSecond, TInt aThird);
 	IMPORT_C static TInt OpenPlayback();
 	IMPORT_C static TInt OpenReceiver();
 	IMPORT_C static TInt SetPlaybackVolume(TInt aSpeaker, TInt aReceiver);

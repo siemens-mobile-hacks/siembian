@@ -169,10 +169,39 @@ static TInt CheckTemplate(TAudioScript& aScript) {
 	return 6;
 }
 
+static TInt CheckTone() {
+	TToneRoute route = { 0x0800, 0x4000, 8000 };
+	TUint16 words[10];
+	static const TUint16 KDigitOne[] = { 0xfff7, 7, 0x0800, 0x4000, 0x6d4a, 0x4a80, 0, 0x214f, 0x340a, 0 };
+	if (route.Encode(7, 697, 1209, 0, words) != KErrNone)
+		return 14;
+	for (TInt i = 0; i < 10; ++i) {
+		if (words[i] != KDigitOne[i])
+			return 15;
+	}
+	if (route.Encode(7, 1000, 2000, 3000, words) != KErrNone ||
+		words[4] != 0 || words[5] != 23169 || words[6] != TUint16(-23169) ||
+		words[7] != 16383 || words[8] != 11584 || words[9] != 11584) {
+		return 16;
+	}
+	if (route.Encode(7, 2000, 2000, 0, words) != KErrNone ||
+		words[4] != 0 || words[5] != 1 || words[7] != 16383 || words[8] != 16383)
+		return 19;
+	if (route.Encode(7, 0, 0, 0, words) != KErrNone)
+		return 17;
+	for (TInt i = 4; i < 10; ++i) {
+		if (words[i])
+			return 18;
+	}
+	return KErrNone;
+}
+
 GLDEF_C TInt E32Main() {
 	TAudioScript script;
 	memclr(script.iSelectors, sizeof(script.iSelectors));
-	TInt r = CheckSpeaker(script);
+	TInt r = CheckTone();
+	if (r == KErrNone)
+		r = CheckSpeaker(script);
 	if (r == KErrNone)
 		r = CheckE71Speaker(script, 2, 0x3001);
 	if (r == KErrNone)

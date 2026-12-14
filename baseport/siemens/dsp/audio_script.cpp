@@ -201,3 +201,57 @@ TInt TAudioScript::Next(TAudioCommand& aCommand) {
 	}
 	return KErrEof;
 }
+
+// Q30 Taylor coefficients for sin(pi*x/2) on one quadrant.
+static TInt QuarterSine(TInt aX) {
+	static const TInt KCoefficients[] = { 1686629713, -693598668, 85569306, -5026995, 172272, -3864, 61 };
+	TInt square = (TInt64(aX) * aX) >> 30;
+	TInt value = KCoefficients[6];
+	for (TInt i = 5; i >= 0; --i)
+		value = KCoefficients[i] + ((TInt64(value) * square) >> 30);
+	return (TInt64(value) * aX) >> 30;
+}
+
+TInt TToneRoute::Encode(TUint16 aSelector, TInt aFirst, TInt aSecond, TInt aThird, TUint16 (&aWords)[10]) const {
+	if (!iRate)
+		return KErrNotReady;
+	aWords[0] = TUint16(-9);
+	aWords[1] = aSelector;
+	aWords[2] = iLevel;
+	aWords[3] = iInput;
+	// EL71 A0510426 uses 25 percent per step. Simba requests step two.
+	const TInt KToneStep = 2;
+	TInt frequencies[] = { aFirst, aSecond, aThird };
+	TInt count = 0;
+	for (TInt i = 0; i < 3; ++i) {
+		TInt hz = frequencies[i];
+		if (!hz)
+			continue;
+		if (hz < 51 || hz >= 4000 || hz * 2 >= iRate)
+			return KErrArgument;
+		TBool negative = hz * 4 > iRate;
+		TInt numerator = negative ? 2 * iRate - 4 * hz : 4 * hz;
+		TUint32 scaled = TUint32(numerator) << 15;
+		TInt x = ((scaled / iRate) << 15) + (((scaled % iRate) << 15) / iRate);
+		TInt cosine = (TInt64(32767) * QuarterSine((1 << 30) - x)) >> 30;
+		// P:E1F2..E1FB counts one oscillator plus the nonzero second and third cosines.
+		TInt slot = count;
+		if (!cosine && count) {
+			if (aWords[4]) {
+				aWords[4 + count] = aWords[4];
+				aWords[7 + count] = aWords[7];
+				slot = 0;
+			} else {
+				cosine = 1;
+			}
+		}
+		aWords[4 + slot] = negative ? -cosine : cosine;
+		aWords[7 + slot] = (TInt64(32767) * KToneStep * QuarterSine(x)) >> 32;
+		++count;
+	}
+	for (; count < 3; ++count) {
+		aWords[4 + count] = 0;
+		aWords[7 + count] = 0;
+	}
+	return KErrNone;
+}

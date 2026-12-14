@@ -1,9 +1,32 @@
+#include <pmb8876_dsp.h>
 #include "isi.h"
 #include "tone.h"
 
 const TInt KRate = 48000;
 const TInt KSequenceOffset = EIsiData + 30;
-const TInt KEnd = 0x0b;
+const TInt KDefaultUnitMs = 10;
+
+enum TTuneCode {
+	EControl02 = 0x02,
+	ERepeat = 0x05,
+	ERepeatEnd = 0x06,
+	EFinish = 0x07,
+	EControl0A = 0x0a,
+	ETuneEnd = 0x0b,
+	ETimeUnit = 0x11,
+	ERest = 0x40
+};
+
+static const TUint16 KNoteHz[] = {
+	0, 1850, 1000, 675, 900, 1125, 2845, 2880, 2915, 2950, 2990, 3020, 3060, 3110,
+	425, 950, 1400, 1800, 350, 440, 480, 620,
+	220, 233, 247, 262, 277, 294, 311, 330, 349, 370, 392, 416,
+	440, 466, 494, 523, 554, 587, 622, 659, 698, 740, 784, 831,
+	880, 932, 988, 1047, 1109, 1175, 1245, 1319, 1397, 1480, 1568, 1661,
+	1760, 1865, 1976, 2093, 2217, 2349, 2489, 2637, 2794, 2960, 3136, 3322,
+	3520, 3729, 3951
+};
+const TInt KNoteCount = sizeof(KNoteHz) / sizeof(KNoteHz[0]);
 const TInt KDrainBlocks = 13;
 
 static TInt Sine(TInt& aPhase, TInt aFrequency) {
@@ -36,6 +59,41 @@ static TBool Dtmf(TUint8 aDigit, TInt* aFrequency) {
 	return ETrue;
 }
 
+static TBool ValidateNotes(const TUint8* aCode, TInt aLength) {
+	TInt notes = 0;
+	TInt loop = -1;
+	for (TInt pos = 0; pos < aLength;) {
+		TInt op = aCode[pos++];
+		if (op == ERepeatEnd) {
+			if (loop < 0 || notes == loop)
+				return EFalse;
+			loop = -1;
+			continue;
+		}
+		if (op == EFinish)
+			return pos == aLength && loop < 0 && notes > 0;
+		if (pos == aLength)
+			return EFalse;
+		TInt arg = aCode[pos++];
+		if (op == ERepeat) {
+			if (loop >= 0 || !arg)
+				return EFalse;
+			loop = notes;
+		} else if (op == EControl02) {
+			if (arg != 0xfc)
+				return EFalse;
+		} else if (op == EControl0A) {
+			if (arg != 0x80 && arg != 0x7f)
+				return EFalse;
+		} else if (op != ETimeUnit) {
+			if (op < ERest || op - ERest >= KNoteCount)
+				return EFalse;
+			++notes;
+		}
+	}
+	return loop < 0 && notes > 0;
+}
+
 TBool TTone::Start(const TIsiFrame& aRequest) {
 	if (IsActive() || aRequest.iLength < KSequenceOffset + 5)
 		return EFalse;
@@ -44,11 +102,13 @@ TBool TTone::Start(const TIsiFrame& aRequest) {
 	if (length < 5 || length > aRequest.iLength - KSequenceOffset)
 		return EFalse;
 	const TUint8* code = aRequest.iData + KSequenceOffset;
-	if (data[0] || data[1] != 2 || data[28] != 1 || code[0] != 0x11 || !code[1])
+	if (data[0] || data[1] != 2 || data[28] != 1 || code[0] != ETimeUnit)
 		return EFalse;
-	iUnit = code[1] * (KRate / 1000);
+	iUnit = code[1] ? code[1] : KDefaultUnitMs;
+	iPreset = EFalse;
+	iSoftware = EFalse;
 	iPosition = 2;
-	if (code[length - 1] != KEnd)
+	if (code[length - 1] != ETuneEnd)
 		return EFalse;
 	if (code[2] == 0x0f) {
 		if (length < 8 || code[length - 2] != 0x10)
@@ -60,11 +120,14 @@ TBool TTone::Start(const TIsiFrame& aRequest) {
 				return EFalse;
 		}
 		iPosition = 3;
-	} else if (length == 5 && code[2] == 0x76 && code[3]) {
-		iFrequency[0] = 1000;
-		iFrequency[1] = 0;
+	} else if (code[2] >= ERest || code[2] == ERepeat || code[2] == EControl02) {
+		if (data[29] || data[9] || data[10])
+			return EFalse;
+		if (!ValidateNotes(code + 2, length - 3))
+			return EFalse;
+		iPreset = ETrue;
 	} else {
-		TInt pos = code[2] == 0x0a ? 4 : 2;
+		TInt pos = code[2] == EControl0A ? 4 : 2;
 		TBool dual = data[29] == 0x13;
 		if (length != pos + (dual ? 12 : 8) || code[pos] != 0x12)
 			return EFalse;
@@ -73,6 +136,10 @@ TBool TTone::Start(const TIsiFrame& aRequest) {
 		iFrequency[1] = code[pos + 2] | (code[pos + 3] << 8);
 		if (!iFrequency[0] || iFrequency[0] >= KRate / 2 || iFrequency[1] >= KRate / 2)
 			return EFalse;
+		for (TInt i = 0; i < 2; ++i) {
+			if (iFrequency[i] && (iFrequency[i] < 51 || iFrequency[i] >= 4000))
+				iSoftware = ETrue;
+		}
 		if (dual) {
 			if (!iFrequency[1] || code[pos + 6] != 0x41 || code[pos + 8] != 0x42 || code[pos + 7] != code[pos + 9])
 				return EFalse;
@@ -92,8 +159,31 @@ TBool TTone::Start(const TIsiFrame& aRequest) {
 }
 
 TBool TTone::Next() {
-	const TUint8* code = iRequest.iData + KSequenceOffset + iPosition;
-	if (code[0] == KEnd || code[0] == 0x10)
+	const TUint8* sequence = iRequest.iData + KSequenceOffset;
+	if (iPreset) {
+		for (;;) {
+			TInt op = sequence[iPosition];
+			if (op == ERepeat) {
+				iRepeats = sequence[iPosition + 1];
+				iPosition += 2;
+				iRepeatStart = iPosition;
+			} else if (op == ERepeatEnd) {
+				if (iRepeats != 0xff)
+					--iRepeats;
+				iPosition = iRepeats ? iRepeatStart : iPosition + 1;
+			} else if (op == EControl02 || op == EControl0A) {
+				iPosition += 2;
+			} else if (op == ETimeUnit) {
+				TInt unit = sequence[iPosition + 1];
+				iUnit = unit ? unit : KDefaultUnitMs;
+				iPosition += 2;
+			} else {
+				break;
+			}
+		}
+	}
+	const TUint8* code = sequence + iPosition;
+	if (code[0] == ETuneEnd || code[0] == EFinish || code[0] == 0x10)
 		return EFalse;
 	iPhase[0] = 0;
 	iPhase[1] = 0;
@@ -105,10 +195,30 @@ TBool TTone::Next() {
 		iRemaining = code[2] ? code[2] * iUnit : -1;
 		iPosition += 3;
 	} else {
+		if (iPreset) {
+			iFrequency[0] = KNoteHz[code[0] - ERest];
+			iFrequency[1] = 0;
+		}
 		iRemaining = code[1] ? code[1] * iUnit : -1;
 		iPosition += 2;
 	}
 	return ETrue;
+}
+
+TBool TTone::IsDetached() const {
+	return IsActive() && !IsiRouter::IsAttached(iRequest);
+}
+
+TBool TTone::UsesPcm() const {
+	return IsActive() && iSoftware;
+}
+
+TInt TTone::Apply() const {
+	return Pmb8876Dsp::SetTone(iFrequency[0], iFrequency[1], 0);
+}
+
+TInt TTone::DurationMs() const {
+	return iRemaining;
 }
 
 void TTone::Mix(TUint16* aBuffer, TInt aWords) {
@@ -117,7 +227,9 @@ void TTone::Mix(TUint16* aBuffer, TInt aWords) {
 		return;
 	}
 	for (TInt i = 0; i < aWords; i += 2) {
-		if (!iRemaining && !Next()) {
+		if (!iRemaining && Next() && iRemaining > 0)
+			iRemaining *= KRate / 1000;
+		if (!iRemaining) {
 			if (++iTail == KDrainBlocks)
 				Stop(ETrue);
 			return;

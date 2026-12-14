@@ -18,8 +18,16 @@ public:
 	void Stop(TBool aNotify);
 	TBool IsActive() const;
 	TBool IsOwner(const TIsiFrame& aRequest) const;
-private:
 	TBool Next();
+	TBool IsDetached() const;
+	TBool UsesPcm() const;
+	TInt Apply() const;
+	TInt DurationMs() const;
+private:
+	TBool iSoftware;
+	TBool iPreset;
+	TInt iRepeatStart;
+	TInt iRepeats;
 	TIsiFrame iRequest;
 	TInt iPosition;
 	TInt iUnit;

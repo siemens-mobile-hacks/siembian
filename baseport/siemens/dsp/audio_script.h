@@ -57,6 +57,13 @@ private:
 	TUint8 iGroupFlags[8];
 };
 
+struct TToneRoute {
+	TUint16 iLevel;
+	TUint16 iInput;
+	TUint16 iRate;
+	TInt Encode(TUint16 aSelector, TInt aFirst, TInt aSecond, TInt aThird, TUint16 (&aWords)[10]) const;
+};
+
 class TAudioScript {
 public:
 	enum TEntry { EOpen = 0x10, EClose = 0x11, EAdd = 0x12, ERemove = 0x13, ESetVolume = 0x14 };
