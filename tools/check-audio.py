@@ -15,6 +15,7 @@ def run_guest(directory, mode):
 	}[mode]
 	result += " regression result "
 	serial = directory / "boot.log"
+	serial.unlink(missing_ok=True)
 	cmd = ["tools/run.sh", directory / "test.bin", serial, "--rw"]
 	wav = directory / "test.wav"
 	capture = mode in ("click", "tails", "underrun")

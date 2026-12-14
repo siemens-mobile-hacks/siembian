@@ -32,6 +32,7 @@ static TInt CheckClick() {
 
 GLDEF_C TInt E32Main() {
 	TInt r = CheckClick();
+	User::After(20000);
 	RDebug::Print(_L("Key click regression result %d"), r);
 	return r;
 }
