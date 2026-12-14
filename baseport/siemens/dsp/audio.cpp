@@ -41,6 +41,8 @@ struct TPcmConfig {
 	TInt iGainQ15;
 	TUint8 iRateSelector;
 	TBool iMidi;
+	TBool iFilter;
+	TBool iRestoreGain;
 	TBool iPrepared;
 	TBool iStarted;
 	TBool iOpen;
@@ -294,7 +296,10 @@ EXPORT_C TInt Pmb8876Dsp::InitAudio(TDfcQue* aQueue, TAudioOpened aOpened) {
 	return r;
 }
 
-static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TBool aRestorePcm0 = EFalse) {
+enum TScriptMode { EFullScript, ERestorePcm, EFilterSpeaker };
+
+static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TScriptMode aMode = EFullScript) {
+	TUint16 slot = 0x6400;
 	TBool voice = aEntry == TAudioScript::EAdd && script.iSelectors[TAudioScript::EFormat] == KPcm0 + 1 &&
 		script.iSelectors[TAudioScript::ESMVoice] == KFreq8;
 	TBool handset = script.iSelectors[TAudioScript::EFormat] == KSrtDsp;
@@ -303,13 +308,25 @@ static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TBo
 		TAudioCommand command = {};
 		TInt r = script.Next(command);
 		if (r == KErrEof)
-			return result;
+			return aMode == EFilterSpeaker ? KErrNotFound : result;
 		if (r != KErrNone) {
 			Kern::Printf("Audio script %x decode failed %d", aEntry, r);
 			return r;
 		}
+		if (aMode == EFilterSpeaker) {
+			if (command.iOpcode == EDSetVol)
+				return ExecuteCommand(command);
+			if (command.iOpcode != EDConfJTab || (command.iArgs[1] >> 13) != 3)
+				continue;
+			TUint16& selector = command.iArgs[1];
+			TUint16 job = selector & 0x7f;
+			if (job == 0x59 || job == 0x5a)
+				continue;
+			selector = slot | (selector & 0xff);
+			slot += 0x100;
+		}
 		// PCM0 owns the speaker filters. Restore only its input and group 3 while PCM1 keeps the DAC running.
-		if (aRestorePcm0 && command.iOpcode != EDConfPcmA &&
+		if (aMode == ERestorePcm && command.iOpcode != EDConfPcmA &&
 			(command.iOpcode != EDConfJTab || (command.iArgs[1] & 0xe000) != 0x6000))
 			continue;
 		if (command.iOpcode == EWaitMs && TheWait &&
@@ -359,7 +376,7 @@ static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TBo
 	}
 }
 
-static TInt RunScript(TAudioScript::TEntry aEntry, TUint aChannel = 0) {
+static TInt RunScript(TAudioScript::TEntry aEntry, TUint aChannel = 0, TScriptMode aMode = EFullScript) {
 	if (TheWait && aEntry == TAudioScript::ESetVolume && TheWait->iOpening) {
 		TheWait->iVolumeChanged = ETrue;
 		return KErrNone;
@@ -384,7 +401,7 @@ static TInt RunScript(TAudioScript::TEntry aEntry, TUint aChannel = 0) {
 	TInt r = script.Start(restore ? TAudioScript::EOpen : aEntry);
 	if (r != KErrNone)
 		return r;
-	r = ExecuteScript(script, aEntry, restore);
+	r = ExecuteScript(script, aEntry, restore ? ERestorePcm : aMode);
 	return r == KRequestPending && aEntry == TAudioScript::ESetVolume ? KErrNone : r;
 }
 
@@ -561,6 +578,75 @@ EXPORT_C TInt Pmb8876Dsp::OpenPlayback(TUint aChannel, TInt aRateHz) {
 
 EXPORT_C TInt Pmb8876Dsp::OpenReceiver() {
 	return OpenRoute(EReceiverPcm, KFreq8);
+}
+
+EXPORT_C TInt Pmb8876Dsp::SetPlaybackFilter(const TInt16 (*aSections)[3][6], TBool aRestoreGain) {
+	TPcmConfig& pcm = ThePcm[0];
+	if (!pcm.iOpen || (TheWait && TheWait->iOpening))
+		return KErrNotReady;
+	if (TheRoute != ESpeakerPcm || pcm.iMidi || (!pcm.iFilter && (pcm.iStarted || ThePcm[1].iOpen)))
+		return KErrNotSupported;
+	if (pcm.iPrepared)
+		return KErrInUse;
+	TInt r = KErrNone;
+	if (pcm.iStarted) {
+		r = CheckPlaybackProcessed(0);
+		if (r != KErrNone)
+			return r;
+	}
+
+	TUint16 job[] = {
+		TUint16(pcm.iFilter ? -21 : 21), 0x60d9, 0,
+		0x2000, 0, 0, 0, 0, 0x7fff,
+		0x2000, 0, 0, 0, 0, 0x7fff,
+		0x2000, 0, 0, 0, 0, 0x7fff, 0
+	};
+	if (aSections)
+		memcpy(job + 3, *aSections, sizeof(*aSections));
+	else if (aRestoreGain)
+		job[3] = 0x1000;
+	if (!pcm.iFilter) {
+		TUint16 clear[] = { 1, 0x6021 };
+		r = DspConfigureAudioJob(clear, 2);
+		if (r != KErrNone)
+			return r;
+	}
+	r = DspConfigureAudioJob(job, 22);
+	if (r != KErrNone)
+		return r;
+	if (!pcm.iFilter) {
+		job[1] = 0x61da;
+		r = DspConfigureAudioJob(job, 22);
+		if (r != KErrNone)
+			return r;
+	}
+
+	if (!pcm.iFilter || pcm.iRestoreGain != aRestoreGain) {
+		const TInt words = 6;
+		TUint16 selector = 0x628d;
+		for (TInt i = 0; i < 2; ++i) {
+			TUint16 gain[] = {
+				TUint16(pcm.iFilter ? -words : words), selector,
+				0, 0, 0, 0, 0x7fff
+			};
+			if (aRestoreGain) {
+				gain[2] = 0x7fff;
+				gain[6] = 0;
+			}
+			r = DspConfigureAudioJob(gain, words + 1);
+			if (r != KErrNone)
+				return r;
+			selector += 0x101;
+		}
+	}
+	if (!pcm.iFilter) {
+		r = RunScript(TAudioScript::EOpen, 0, EFilterSpeaker);
+		if (r != KErrNone)
+			return r;
+		pcm.iFilter = ETrue;
+	}
+	pcm.iRestoreGain = aRestoreGain;
+	return KErrNone;
 }
 
 EXPORT_C TInt Pmb8876Dsp::SetPlaybackGain(TUint aChannel, TInt aGainQ15) {
