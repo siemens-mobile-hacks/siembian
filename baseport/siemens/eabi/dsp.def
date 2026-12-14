@@ -12,3 +12,9 @@ EXPORTS
 	_ZN10Pmb8876Dsp9InitAudioEP7TDfcQuePFviE @ 11 NONAME
 	_ZN10Pmb8876Dsp15PreparePlaybackEjPKti @ 12 NONAME
 	_ZN10Pmb8876Dsp15PublishPlaybackEj @ 13 NONAME
+	_ZN10Pmb8876Dsp13WritePlaybackEjPKti @ 14 NONAME
+	_ZN10Pmb8876Dsp13PlaybackReadyEj @ 15 NONAME
+	_ZN10Pmb8876Dsp13ClosePlaybackEj @ 16 NONAME
+	_ZN10Pmb8876Dsp12OpenPlaybackEji @ 17 NONAME
+	_ZN10Pmb8876Dsp15SetPlaybackGainEji @ 18 NONAME
+	_ZN10Pmb8876Dsp22CheckPlaybackProcessedEj @ 19 NONAME

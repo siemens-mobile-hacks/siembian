@@ -26,6 +26,12 @@ public:
 	IMPORT_C static TInt WritePlayback(const TUint16* aSamples, TInt aWords);
 	IMPORT_C static TBool PlaybackReady();
 	IMPORT_C static TInt ClosePlayback();
+	IMPORT_C static TInt SetPlaybackGain(TUint aChannel, TInt aGainQ15);
+	IMPORT_C static TInt OpenPlayback(TUint aChannel, TInt aRateHz);
+	IMPORT_C static TInt WritePlayback(TUint aChannel, const TUint16* aSamples, TInt aWords);
+	IMPORT_C static TBool PlaybackReady(TUint aChannel);
+	IMPORT_C static TInt CheckPlaybackProcessed(TUint aChannel);
+	IMPORT_C static TInt ClosePlayback(TUint aChannel);
 	IMPORT_C static TInt ReadData(TUint16 aAddress, TUint16* aResult, TInt aWords);
 };
 

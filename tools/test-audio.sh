@@ -5,12 +5,13 @@ cd "$(dirname "$0")/.."
 . tools/board.sh
 : "${SIMBA_BASE_FULLFLASH:?Set SIMBA_BASE_FULLFLASH to the v45 fullflash for BOARD}"
 case "${1:-}" in
+	rates) mmp="$VARIANT_DIR/dsp/test/rates.mmp"; exe=eshell ;;
 	script) mmp="$VARIANT_DIR/dsp/test/script.mmp"; exe=audioscript ;;
 	tails|underrun) exe=mdaif$1; mmp=baseport/drivers/s60mdaif/test/$1.mmp ;;
-	startup) mmp=baseport/drivers/s60mdaif/test/startup.mmp; exe=mdaifstartup ;;
+	startup|mixer) mmp=baseport/drivers/s60mdaif/test/startup.mmp; exe=mdaifstartup ;;
 	isi) mmp=baseport/drivers/isi/test/audio.mmp; exe=isiaudiotest ;;
 	click) mmp=baseport/drivers/isi/test/click.mmp; exe=keyclick ;;
-	*) echo "usage: tools/test-audio.sh script|click|startup|isi|tails|underrun" >&2; exit 1 ;;
+	*) echo "usage: tools/test-audio.sh rates|script|click|mixer|startup|isi|tails|underrun" >&2; exit 1 ;;
 esac
 testdir=$(mktemp -d build/audio-"$BOARD"-"$1".XXXXXX)
 echo "$testdir"
@@ -20,10 +21,12 @@ python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$mmp" > "$testdir/build.log" 
 sed -e "s/^romsize=.*/romsize=$ROM_SIZE/" -e "s@/eshell.exe@/$exe.exe@" \
 	-e "s|^romname=.*|romname=$testdir/test.img|" "$rom/textshell.oby" > "$testdir/test.oby"
 cat "$rom/system.oby" >> "$testdir/test.oby"
-if [ "$1" != click ] && [ "$1" != script ]; then
+if [ "$1" = rates ]; then
+	sed -n '/_sg2_dsp.dll/{s/_sg2_dsp/rates/g;s/dsp.dll/rates.dll/g;p;}' "$rom/system.oby" >> "$testdir/test.oby"
+elif [ "$1" != click ] && [ "$1" != script ]; then
 	grep "_sg2_isi.dll" "$rom/hybrid.oby" >> "$testdir/test.oby"
 fi
-if [ "$1" = startup ] || [ "$1" = tails ] || [ "$1" = underrun ]; then
+if [ "$1" = mixer ] || [ "$1" = startup ] || [ "$1" = tails ] || [ "$1" = underrun ]; then
 	grep aamdaifdriver.ldd "$rom/rm170.oby" >> "$testdir/test.oby"
 fi
 build/hosttools/rombuild -logfile="$testdir/rombuild.log" "$testdir/test.oby" > "$testdir/rom.log" 2>&1 ||

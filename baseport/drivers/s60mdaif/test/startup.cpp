@@ -131,6 +131,75 @@ static TInt CheckEffects(RIscTest& aIsc) {
 	return aIsc.Exchange(effects, KRejected);
 }
 
+static TInt CheckMixer(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
+	TUint8* address = NULL;
+	TMap map = { 0x10001e00, 7680, &address, 1 };
+	if (aDriver.DoControl(2, &map) != KErrNone)
+		return 43;
+	TInt32* ring = reinterpret_cast<TInt32*>(address);
+	static const TInt16 KWave[] = { 0, 1567, 2896, 3784, 4096, 3784, 2896, 1567 };
+	for (TInt i = 0; i < 1920; ++i)
+		ring[i] = KWave[i % 8] * ((i / 8) & 1 ? -256 : 256);
+
+	TUint8* third = NULL;
+	map.iAddress = 0x10005a00;
+	map.iResult = &third;
+	if (aDriver.DoControl(2, &map) != KErrNone)
+		return 64;
+
+	_LIT8(KStream, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x01\x32\x00\x00\x00\x02\x00\x01\x00\x03\x02\x00\x00\x02\x00\x00");
+	_LIT8(KReply, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x01\x33\x00\x00\x00\x00\x02\x00");
+	_LIT8(KWrite, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x03\x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x02\x00\x00\x00");
+	_LIT8(KDone, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\x35\x00\x00\x00\x00\x00\x00");
+	TBuf8<24> stream(KStream);
+	TBuf8<16> reply(KReply);
+	TBuf8<24> write(KWrite);
+	TBuf8<16> done(KDone);
+	for (TInt first = 0; first < 2; ++first) {
+		const TInt slots[] = { 0, first ? 3 : 1 };
+		if (first) {
+			Mem::Copy(third, ring, map.iSize);
+			Mem::FillZ(ring, map.iSize);
+		}
+		stream[13] = 2;
+		for (TInt input = 0; input < 2; ++input) {
+			stream[11] = reply[11] = slots[input];
+			if (aIsc.Exchange(stream, reply) != KErrNone)
+				return 44;
+		}
+		stream[11] = reply[11] = first ? 1 : 3;
+		reply[13] = 1;
+		if (aIsc.Exchange(stream, reply) != KErrNone)
+			return 45;
+		reply[13] = 0;
+		for (TInt i = 0; i < 30; ++i) {
+			write[11] = done[11] = slots[i & 1];
+			if (aIsc.Exchange(write, done) != KErrNone)
+				return 46;
+		}
+		stream[13] = 1;
+		stream[11] = reply[11] = slots[first];
+		if (aIsc.Exchange(stream, reply) != KErrNone)
+			return 47;
+		write[11] = done[11] = slots[1 - first];
+		TUint32 sent = 0;
+		for (TInt i = 0; i < 22; ++i) {
+			if (i == 4)
+				sent = User::NTickCount();
+			if (aIsc.Exchange(write, done) != KErrNone)
+				return 48;
+		}
+		TUint32 elapsed = (User::NTickCount() - sent) * aPeriod;
+		RDebug::Print(_L("PCM%d alone after mixer removal: %d us"), 1 - first, elapsed);
+		if (elapsed < 340000 || elapsed > 390000)
+			return 50;
+		stream[11] = reply[11] = slots[1 - first];
+		if (aIsc.Exchange(stream, reply) != KErrNone)
+			return 49;
+	}
+	return KErrNone;
+}
+
 static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TInt aPeriod) {
 	_LIT8(KStart, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x01\x32\x00\x00\x00\x02\x00\x01\x00\x03\x02\x00\x00\x02\x00\x00");
 	_LIT8(KStarted, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x01\x33\x00\x00\x00\x00\x02\x00");
@@ -177,6 +246,9 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 	User::After(40000);
 	if (aIsc.Exchange(KWrite, KRejected) != KErrNone)
 		return 22;
+	TInt mix = CheckMixer(aDriver, aIsc, aPeriod);
+	if (mix != KErrNone)
+		return mix;
 	if (aIsc.Exchange(KStart, KStarted) != KErrNone || aIsc.Exchange(KWrite, KDone) != KErrNone)
 		return 23;
 	aDriver.Close();

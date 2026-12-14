@@ -10,7 +10,7 @@ import time
 
 def run_guest(directory, mode):
 	result = {
-		"click": "Key click", "script": "Audio script", "startup": "Mdaif startup",
+		"click": "Key click", "script": "Audio script", "startup": "Mdaif startup", "mixer": "Mdaif startup", "rates": "PCM rate",
 		"isi": "ISI audio", "tails": "PCM tails", "underrun": "PCM underrun",
 	}[mode]
 	result += " regression result "
@@ -18,7 +18,7 @@ def run_guest(directory, mode):
 	serial.unlink(missing_ok=True)
 	cmd = ["tools/run.sh", directory / "test.bin", serial, "--rw"]
 	wav = directory / "test.wav"
-	capture = mode in ("click", "tails", "underrun")
+	capture = mode in ("click", "tails", "underrun", "rates", "mixer")
 	if mode in ("click", "tails"):
 		cmd.extend(["--trace-io", "PMIC"])
 	if capture:
@@ -47,7 +47,7 @@ def run_guest(directory, mode):
 	print(next(line for line in output.splitlines() if "regression result" in line))
 	if mode == "underrun":
 		counts = re.findall(r"Mdaif: (\d+) writes, \d+ ticks, (\d+) silence blocks, close 0", output)
-		if counts != [("85", "3"), ("24", "3")]:
+		if counts != [("85", "3"), ("84", "2"), ("24", "3")]:
 			raise ValueError(f"Unexpected underrun counts: {counts}")
 	if mode in ("click", "tails"):
 		trace = (directory / "emu.log").read_text(errors="replace")
@@ -71,10 +71,86 @@ def check_capture(wav, mode):
 		raise ValueError("Expected 48 kHz stereo S16LE capture")
 	if mode == "tails":
 		check_tails(wav)
+	elif mode == "mixer":
+		check_mixer(wav)
+	elif mode == "rates":
+		check_rates(wav)
 	elif mode == "underrun":
 		check_underrun(wav)
 	else:
 		check_click(wav)
+
+
+def speaker_samples(wav):
+	stereo = struct.unpack_from(f"<{(len(wav) - 44) // 2}h", wav, 44)
+	return [(a + b) / 2 for a, b in zip(stereo[::2], stereo[1::2])]
+
+
+def check_mixer(wav):
+	side = speaker_samples(wav)
+	states = []
+	for ms in range(0, len(side) // 48 - 20, 10):
+		block = side[ms * 48:(ms + 20) * 48]
+		primary = amplitude(block, 1000) > 500
+		secondary = amplitude(block, 3000) > 500
+		states.append("M" if primary and secondary else "0" if primary else "1" if secondary else "-")
+	# Both inputs, PCM1 alone, both inputs, PCM0 alone.
+	sequence = "".join(states).rstrip("-")
+	if not re.search(r"M{19,25}1{40,47}M{19,25}0{37,47}$", sequence):
+		raise ValueError(f"Unexpected mixer sequence {sequence[-145:]}")
+	print("Both mixer removal orders preserved the remaining input")
+
+
+def check_rates(wav):
+	side = speaker_samples(wav)
+	# A 20-frame difference cancels both 2400 and 4800 Hz in the mono speaker mix.
+	voice = [side[i] - side[i - 20] for i in range(4500 * 48, len(side))]
+	edges = [i for i in range(1, len(voice)) if voice[i - 1] < 0 <= voice[i] and max(voice[i:i + 30]) > 100]
+	cycles = [a for a, b in zip(edges, edges[1:]) if 35 < b - a < 90]
+	if len(cycles) != 1600 or abs(cycles[-1] - cycles[0] - 1599 * 60) > 60:
+		raise ValueError(f"PCM1 rendered {len(cycles)} of 1600 cycles at 800 Hz")
+	print("PCM1 rendered 1600 cycles at 800 Hz before reopening at 48 kHz")
+
+	for hz, begin, end in [
+		(2205, 100, 1400), (1102.5, 500, 2050), (2205, 1950, 2380),
+		(2400, 2600, 3750), (4800, 2900, 4380), (2400, 4280, 6870), (800, 4800, 6550),
+	]:
+		# Round a common period of both carriers to output frames to separate the inputs.
+		frames = 87 if hz in (2205, 1102.5) else 60
+		for i in range(begin * 48, end * 48, 12):
+			if amplitude(side[i:i + frames], hz) < 30:
+				raise ValueError(f"{hz} Hz dropout at {i / 48} ms")
+
+	window = [1 - math.cos(2 * math.pi * i / 4800) for i in range(4800)]
+	reference = {}
+	for start, left, right, attenuated in [
+		(100, 2205, 0, None), (500, 2205, 1102.5, None), (900, 2205, 1102.5, 1),
+		(1260, 2205, 1102.5, 0), (1600, 0, 1102.5, None), (1950, 2205, 1102.5, None),
+		(2280, 2205, 0, None), (2600, 2400, 0, None), (2900, 2400, 4800, None),
+		(3300, 2400, 4800, 1), (3650, 2400, 4800, 0), (3970, 0, 4800, None),
+		(4280, 2400, 4800, None), (4490, 2400, 0, None), (4800, 2400, 800, None),
+		(5200, 2400, 800, 1), (5550, 2400, 800, None), (5900, 2400, 800, 0),
+		(6450, 2400, 800, None), (6770, 2400, 4800, None),
+	]:
+		block = side[start * 48:(start + 100) * 48]
+		if len(block) != 4800:
+			raise ValueError("Truncated rate capture")
+		samples = [v * w for v, w in zip(block, window)]
+		for channel, hz in enumerate((left, right)):
+			if not hz:
+				inactive = (2205, 1102.5) if start < 2500 else (2400, 4800)
+				if amplitude(samples, inactive[channel]) > 3:
+					raise ValueError(f"Inactive input {channel} is audible at {start} ms")
+				continue
+			level = amplitude(samples, hz)
+			if level < 30:
+				raise ValueError(f"Missing {hz} Hz at {start} ms")
+			ratio = level / reference.setdefault(hz, level)
+			if channel == attenuated:
+				if not 0.45 < ratio < 0.55:
+					raise ValueError(f"Expected attenuation at {start} ms on channel {channel}, ratio {ratio:.3f}")
+			elif abs(ratio - 1) > 0.05:
+				raise ValueError(f"PCM gain changed at {start} ms on channel {channel}")
 
 
 def check_click(wav):
@@ -154,28 +230,37 @@ def check_tails(wav):
 
 
 def check_underrun(wav):
-	samples = struct.unpack_from(f"<{(len(wav) - 44) // 2}h", wav, 44)
+	end = (len(wav) - 44) // 192
+	if end < 3000:
+		raise ValueError("Incomplete underrun capture")
 	for channel in range(2):
-		side = samples[channel::2]
-		def active(hz, begin, end):
-			return [ms for ms in range(begin, end, 2) if amplitude(side[ms * 48:(ms + 2) * 48], hz) > 10]
+		def level(ms, hz):
+			samples = struct.unpack_from("<192h", wav, 44 + ms * 192)
+			return amplitude(samples[channel::2], hz)
 
-		if len(side) < 3000 * 48:
-			raise ValueError("Incomplete underrun capture")
-		for hz, begin, end, duration in ((1000, 0, 500, 400), (2000, 500, 2000, 1280), (3000, 2000, 2200, 5)):
-			levels = [amplitude(side[ms * 48:(ms + 1) * 48], hz) for ms in range(begin, end)]
-			threshold = max(10, max(levels) / 2)
-			pulse = [i for i, level in enumerate(levels) if level > threshold]
-			if not pulse or abs(len(pulse) - duration) > 1 or pulse[-1] - pulse[0] + 1 != len(pulse):
-				raise ValueError(f"Expected {duration} ms of uninterrupted {hz} Hz on channel {channel}")
-		for begin, end in ((440, 600), (1970, 2070), (2150, 2210)):
-			if max(map(abs, side[begin * 48:end * 48])) > 10:
-				raise ValueError(f"PCM replay during gap at {begin} ms on channel {channel}")
-		first = active(500, 2220, 2800)
-		second = active(1000, 2800, len(side) // 48 - 1)
-		if not 460 <= len(first) * 2 <= 500 or len(second) * 2 < 200 or second[0] - first[-1] < 100:
-			raise ValueError(f"Receiver replay or dropout on channel {channel}")
-		print(f"Channel {channel}: PCM0 and receiver recovered, isolated 5 ms write played once")
+		for old, new, stop, resume, finish in [(1000, 2000, 410, 655, 1900), (3000, 4000, 1210, 1400, 1850)]:
+			for ms in range(60, finish, 2):
+				before = level(ms, old)
+				after = level(ms, new)
+				if ms < stop - 10 and before < 10:
+					raise ValueError(f"Lost {old} Hz at {ms} ms on channel {channel}")
+				if stop + 20 <= ms < resume - 30 and max(before, after) > 10:
+					raise ValueError(f"PCM replay during gap at {ms} ms on channel {channel}")
+				if ms >= resume + 20 and (after < 10 or before > after / 5):
+					raise ValueError(f"Interrupted {new} Hz recovery at {ms} ms on channel {channel}")
+
+		pulse = [ms for ms in range(2000, 2220) if level(ms, 3000) > 10]
+		if not 4 <= len(pulse) <= 8 or pulse[-1] - pulse[0] + 1 != len(pulse):
+			raise ValueError(f"Missing or repeated isolated 5 ms write on channel {channel}: {pulse}")
+
+		mono = []
+		for ms in range(2240, end - 4, 4):
+			old = level(ms, 500)
+			new = level(ms, 1000)
+			mono.append("a" if old > max(10, new) else "b" if new > 10 else "-")
+		if not re.fullmatch(r"-*a{75,125}-{25,70}b{40,}", "".join(mono)):
+			raise ValueError(f"Receiver replay or dropout on channel {channel}: {''.join(mono)}")
+		print(f"Channel {channel}: continuous peer, both PCM streams recovered, isolated 5 ms write, receiver recovered")
 
 
 if __name__ == "__main__":
