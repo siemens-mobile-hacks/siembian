@@ -42,6 +42,8 @@ public:
 	virtual void HandleRequest(const TIsiFrame& aRequest) = 0;
 };
 
+typedef void (*TIsiCommit)(const TIsiFrame& aRequest);
+
 // The ISI router of the modem model
 class IsiRouter {
 public:
@@ -50,7 +52,8 @@ public:
 	static TInt Subscribe(MIsiEndpoint* aEndpoint, const TDesC8& aIndications);
 	static TInt Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame);
 	static void Register(TUint8 aResource, MIsiServer* aServer);
-	static void Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData);
+	// Commit runs under the router mutex after session validation, before waking the receiver.
+	static TBool Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData, TIsiCommit aCommit = NULL);
 	static void NotIdentified(const TIsiFrame& aRequest);
 	static void Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData);
 	static TBool IsAttached(const TIsiFrame& aRequest);
@@ -61,6 +64,7 @@ public:
 // The ISC channel devices and the servers of the modem model, started with the router
 TInt IscInstallDevices();
 TInt MtcStart();
+TBool MtcAccessAllowed(TUint8 aResource, TUint8 aMessage);
 TBool MtcIsRfActive();
 TInt NameServiceStart();
 TInt PhoneInfoStart();

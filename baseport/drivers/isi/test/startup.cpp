@@ -35,14 +35,16 @@ static TInt CheckSim(RIscTest& aChannel) {
 	return aChannel.Exchange(KUnknown, KRejected);
 }
 
-static TInt CheckAudioAccess(RIscTest& aChannel) {
+static TInt CheckRestrictedRequests(RIscTest& aChannel) {
 	_LIT8(KVibra, "\x00\x00\x6c\x1c\x0a\x00\x00\x18\x03\x67\x40\x00\x04\xff\xff\xff");
 	_LIT8(KSet, "\x00\x00\x6c\x0b\x16\x00\x00\x18\x00\x14\x01\x04\x00\x00\x00\x01"
 		"\x03\x08\x02\x00\x00\x05\x00\x00\x00\x00\x00\x00");
 	_LIT8(KReset, "\x00\x00\x6c\x0b\x0a\x00\x00\x18\x00\x19\x01\x04\x02\x00\x00\x00");
 	_LIT8(KStop, "\x00\x00\x6c\x77\x06\x00\x00\x18\x01\x07\x00\x00");
-	const TDesC8* requests[] = { &KVibra, &KSet, &KReset, &KStop };
-	for (TInt i = 0; i < 4; ++i) {
+	_LIT8(KPowerOff, "\x00\x00\x6c\x15\x06\x00\x00\x18\x01\x03\x00\x00");
+	_LIT8(KSync, "\x00\x00\x6c\x15\x06\x00\x00\x18\x02\x12\x00\x00");
+	const TDesC8* requests[] = { &KVibra, &KSet, &KReset, &KStop, &KPowerOff, &KSync };
+	for (TInt i = 0; i < TInt(sizeof(requests) / sizeof(requests[0])); ++i) {
 		if (aChannel.DoControl(17, &requests[i]) != KErrPermissionDenied)
 			return 22 + i;
 	}
@@ -53,7 +55,7 @@ static TInt CheckTime(RIscTest& aChannel) {
 	_LIT8(KRead, "\x00\x00\x6c\x19\x06\x00\x00\x18\x24\x0a\x00\x00");
 	_LIT8(KTimeSet, "\x00\x6c\x00\x19\x0a\x00\x18\x00\x24\x0b\x01\x01\x04\x04\x01\x00");
 	if (aChannel.Exchange(KRead, KTimeSet) != KErrNone)
-		return 26;
+		return 28;
 	_LIT8(KShortRead, "\x00\x00\x6c\x19\x04\x00\x00\x18\x25\x0a");
 	_LIT8(KRejected, "\x00\x6c\x00\x19\x0a\x00\x18\x00\x25\xf0\x01\x0a\x00\x00\x00\x00");
 	return aChannel.Exchange(KShortRead, KRejected);
@@ -159,7 +161,7 @@ GLDEF_C TInt E32Main() {
 	if (r == KErrNone)
 		r = CheckSelfTest(channel);
 	if (r == KErrNone)
-		r = CheckAudioAccess(channel);
+		r = CheckRestrictedRequests(channel);
 	channel.Close();
 	if (r == KErrNone) {
 		r = CheckProductProfile(channel);

@@ -2,7 +2,10 @@
 #include <kernel/kpower.h>
 #include <pasic.h>
 #include <battery.h>
+#include <systempower.h>
 #include <siemens_board.h>
+
+static TUint32 PowerOffPending;
 
 NONSHARABLE_CLASS(DSiemensPowerController) : public DPowerController {
 public:
@@ -59,7 +62,13 @@ void DSiemensPowerController::CpuIdle() {
 	Arch::TheAsic()->Idle();
 }
 
+EXPORT_C void SystemPower::SetPowerOffPending(TBool aPending) {
+	__e32_atomic_swp_ord32(&PowerOffPending, aPending);
+}
+
 void DSiemensPowerController::EnableWakeupEvents() {
+	if (__e32_atomic_swp_ord32(&PowerOffPending, 0) && iTargetState == EPwStandby)
+		iTargetState = EPwOff;
 }
 
 void DSiemensPowerController::DisableWakeupEvents() {

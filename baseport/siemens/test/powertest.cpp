@@ -2,6 +2,7 @@
 #include <e32power.h>
 #include <e32hal.h>
 #include <f32file.h>
+#include "../../drivers/isi/test/isc.h"
 
 _LIT8(KRestart, "Simba warm restart");
 _LIT8(KOff, "Simba power off");
@@ -46,6 +47,39 @@ static TPowerState CheckStorageL(RFs& aFs, const TDesC& aPath) {
 	return EPwOff;
 }
 
+static void CheckModemPowerOffL() {
+	_LIT8(KPowerOff, "\x00\x00\x6c\x15\x06\x00\x00\x07\x01\x03\x00\x00");
+	_LIT8(KAccepted, "\x00\x6c\x00\x15\x06\x00\x07\x00\x01\x66\x00\x00");
+	_LIT8(KSync, "\x00\x00\x6c\x15\x06\x00\x00\x07\x02\x12\x00\x00");
+	_LIT8(KRejected, "\x00\x6c\x00\x15\x06\x00\x07\x00\x02\x75\x02\x00");
+	_LIT8(KReady, "\x00\x6c\x00\x15\x06\x00\x07\x00\x02\x75\x00\x00");
+
+	RIscTest channel;
+	User::LeaveIfError(channel.Open(7));
+	CleanupClosePushL(channel);
+	User::LeaveIfError(channel.Exchange(KPowerOff, KAccepted));
+	User::LeaveIfError(channel.DoControl(15));
+	User::LeaveIfError(channel.Attach(7));
+	User::LeaveIfError(channel.Exchange(KSync, KRejected));
+	User::LeaveIfError(Power::EnableWakeupEvents(EPwStandby));
+	User::LeaveIfError(Power::PowerDown());
+
+	User::LeaveIfError(channel.Exchange(KPowerOff, KAccepted));
+	User::LeaveIfError(channel.Exchange(KSync, KReady));
+	User::LeaveIfError(Power::EnableWakeupEvents(EPwStandby));
+	Power::DisableWakeupEvents();
+	User::LeaveIfError(channel.Exchange(KSync, KRejected));
+	User::LeaveIfError(Power::EnableWakeupEvents(EPwStandby));
+	User::LeaveIfError(Power::PowerDown());
+
+	User::LeaveIfError(channel.Exchange(KPowerOff, KAccepted));
+	User::LeaveIfError(channel.Exchange(KSync, KReady));
+	User::LeaveIfError(Power::EnableWakeupEvents(EPwStandby));
+	RDebug::Printf("Power test MTC shutdown");
+	User::LeaveIfError(Power::PowerDown());
+	User::Leave(KErrGeneral);
+}
+
 static void TestL() {
 	RFs fs;
 	User::LeaveIfError(fs.Connect());
@@ -61,8 +95,7 @@ static void TestL() {
 	if (r == KErrNone) {
 		if (CheckStorageL(fs, _L("E:\\simba-power-test.dat")) != state)
 			User::Leave(KErrCorrupt);
-		if (state != EPwActive)
-			User::LeaveIfError(fs.FinaliseDrive(EDriveE, RFs::EFinal_RW));
+		User::LeaveIfError(fs.FinaliseDrive(EDriveE, RFs::EFinal_RW));
 		RDebug::Printf("Power test SD OK");
 	} else if (r != KErrNotReady) {
 		User::Leave(r);
@@ -70,6 +103,7 @@ static void TestL() {
 	CleanupStack::PopAndDestroy(&fs);
 	if (state == EPwActive) {
 		RDebug::Printf("Power test cold boot OK");
+		CheckModemPowerOffL();
 		return;
 	}
 	User::LeaveIfError(Power::EnableWakeupEvents(state));

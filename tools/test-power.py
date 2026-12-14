@@ -29,9 +29,7 @@ def wait_for_power(process, trace, serial, cold):
 				raise RuntimeError(output[-512:])
 			if cold and "Power test request" in output:
 				raise RuntimeError(output[-512:])
-			if cold and "Power test cold boot OK" in output:
-				return output, events
-			if not cold and any("POWEROFF" in line for line in events):
+			if any("POWEROFF" in line for line in events):
 				return output, events
 			if process.poll() is not None:
 				raise RuntimeError(output[-512:])
@@ -93,6 +91,8 @@ def boot(flash, card, cold):
 	if output.count("Power test SD OK") != (boots if card else 0):
 		raise RuntimeError("Unexpected SD mount or data mismatch")
 	if cold:
+		if output.count("Power test MTC shutdown") != 1 or output.count("Power test cold boot OK") != 1:
+			raise RuntimeError(output[-1024:])
 		return
 	if sum("(SCU_RST_CON)" in line for line in events) != 1:
 		raise RuntimeError("Expected one guest SCU reset")
@@ -129,7 +129,7 @@ def main():
 		after = flash.read_bytes()
 		if before[:0x3700000] != after[:0x3700000] or before[0x3f40000:] != after[0x3f40000:]:
 			raise RuntimeError("Write outside the RM-170 C: volume")
-		print("PASS guest restart, PMIC shutdown request and cold boot")
+		print("PASS guest restart, direct shutdown, cold boot, standby and MTC shutdown")
 
 
 if __name__ == "__main__":

@@ -38,7 +38,7 @@ public:
 	TBool IsAttached(const TIsiFrame& aRequest);
 	TInt Subscribe(MIsiEndpoint* aEndpoint, const TDesC8& aIndications);
 	TInt Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame);
-	void Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData);
+	TBool Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData, TIsiCommit aCommit = NULL);
 	void NotIdentified(const TIsiFrame& aRequest);
 	void Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData);
 private:
@@ -183,6 +183,8 @@ TInt DIsiRouter::Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame) {
 		return KErrArgument;
 	TUint8 resource = aFrame[EIsiResource];
 	TUint8 message = aFrame[EIsiMessage];
+	if (!MtcAccessAllowed(resource, message))
+		return KErrPermissionDenied;
 	if (!SimAccessAllowed(resource, message) || !AccessoryAccessAllowed(resource, message))
 		return KErrPermissionDenied;
 	if (!AudioAccessAllowed(resource, message) || !MdaifAccessAllowed(resource, message))
@@ -287,10 +289,10 @@ void DIsiRouter::Deliver(TIsiEndpointEntry& aEntry, TIsiFrame* aFrame) {
 	aEntry.iEndpoint->Deliver(aFrame);
 }
 
-void DIsiRouter::Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData) {
+TBool DIsiRouter::Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData, TIsiCommit aCommit) {
 	TIsiFrame* frame = NewFrame();
 	if (frame == NULL)
-		return;
+		return EFalse;
 	TInt length = Min(KIsiHeaderSize + aData.Length(), KIsiMaxFrame);
 	frame->iLength = length;
 	frame->iData[EIsiMedia] = 0;
@@ -308,10 +310,13 @@ void DIsiRouter::Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8&
 	if (entry.iSession != aRequest.iSenderSession) {
 		Unlock();
 		FreeFrame(frame);
-		return;
+		return EFalse;
 	}
+	if (aCommit)
+		aCommit(aRequest);
 	Deliver(entry, frame);
 	Unlock();
+	return ETrue;
 }
 
 void DIsiRouter::Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData) {
@@ -363,8 +368,8 @@ void IsiRouter::Register(TUint8 aResource, MIsiServer* aServer) {
 	TheIsiRouter->iServers[aResource] = aServer;
 }
 
-void IsiRouter::Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData) {
-	TheIsiRouter->Reply(aRequest, aMessage, aData);
+TBool IsiRouter::Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData, TIsiCommit aCommit) {
+	return TheIsiRouter->Reply(aRequest, aMessage, aData, aCommit);
 }
 
 TBool IsiRouter::IsAttached(const TIsiFrame& aRequest) {

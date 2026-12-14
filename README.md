@@ -105,6 +105,12 @@ export SIMBA_DONOR=/path/to/RM-170
 tools/build-hybrid.sh --rm170
 ```
 
+On SG2, Play/Pause (F6 in pmb887x-emu) opens the S60 power menu.
+Select **Switch off!** to shut down. The red key remains End call.
+The modem accepts POWER_OFF and SHUTDOWN_SYNC from the same ISC session
+with PowerMgmt. The platform consumes the confirmed request on the next
+power transition and converts standby to power-off before notifying drivers.
+
 #### SD replacement on RM-170
 
 Run the same SD test with the hybrid ROM to verify that F32 can read
@@ -131,9 +137,11 @@ python3 tools/test-power.py "$image" --sd
 The runner uses a temporary writable flash copy and an optional FAT16 card.
 It checks PM_WADOG, the flash bus reset sequence, the SCU reset cause, the
 seven-byte EL71 reset record in SRAM and file contents on C: and the optional
-E: after restart. The runner uses the default pmb887x-emu clock. The emulated
-SCU watchdog can expire between the reset request and the actual reset.
-The test rejects a watchdog reset in place of HDRST.
+E: after restart. The runner uses the default pmb887x-emu clock and
+requires HDRST. On cold boot it checks the saved data, rejects MTC sync
+after reopening the channel, cancels a confirmed transition and verifies
+that ordinary standby returns. A fresh POWER_OFF and SHUTDOWN_SYNC pair
+must turn the final standby request into a PMIC power-off.
 
 The emulated PMIC records the power-off
 request but leaves the CPU running. The runner stops QEMU through its monitor
