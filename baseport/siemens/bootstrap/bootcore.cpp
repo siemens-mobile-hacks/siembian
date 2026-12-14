@@ -1,5 +1,13 @@
 #include <stdint.h>
 
+struct firmware_identity {
+	char model[16];
+	char vendor[16];
+};
+
+[[gnu::used, gnu::section(".firmware_identity")]]
+static constexpr firmware_identity SG2_IDENTITY = { "EL71", "SIEMENS" };
+
 struct eel_header {
 	char name[8];
 	uint16_t sequence;

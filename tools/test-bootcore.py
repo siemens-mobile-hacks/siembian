@@ -23,10 +23,16 @@ def main():
 
 	if rom[0x3c:0x40] != b"CJKT" or struct.unpack_from("<I", rom, 0x38)[0] != 0xa0080200:
 		raise SystemExit("Unexpected SG2 boot entry")
+	if rom[0xfc50] != 0:
+		raise SystemExit("Expected firmware version 00")
+	if rom[0xfc70:0xfc90] != struct.pack("16s16s", b"EL71", b"SIEMENS"):
+		raise SystemExit("Expected the Siemens EL71 firmware identity")
+	if rom[0xfd00:0xfe00] != b"\xff" * 256:
+		raise SystemExit("Expected erased firmware pointers")
 	if rom[0xfe00:0xfe04] != bytes.fromhex("00 02 4c 53"):
 		raise SystemExit("Missing SG2 v2.0 service table. Bootcore cannot use the firmware BKEY service.")
 	target = struct.unpack_from("<I", rom, 0xfe04)[0] - 0xa0080000
-	if target % 4 or not 0x200 <= target < 0xfe00:
+	if target % 4 or not 0x200 <= target < 0xfc00:
 		raise SystemExit("Invalid bootcore read service address")
 	if rom[target:target + 4] in (bytes(4), b"\xff" * 4):
 		raise SystemExit("Empty bootcore read service target")

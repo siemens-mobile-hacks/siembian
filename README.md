@@ -25,7 +25,10 @@ tools/build-rom.sh
 
 TextShell output is `build/simba-sg2-16m.bin`.
 
-The SG2 bootstrap reserves the first 64 KiB of the ROM. Its Siemens
+The SG2 bootstrap reserves the first 64 KiB of the ROM. All SG2 images
+report SIEMENS EL71 version 00 for emulator autodetection. Select
+`--device siemens-e71` or `--device siemens-el71_32m` explicitly when
+running those variants. The Siemens
 v2.0 table provides the read-only BKEY callback for EL71 and E71.
 Bootcore handles authorization. The write service remains unavailable.
 Run `tools/test-bootcore-arm.sh` with qemu-arm installed to exercise
