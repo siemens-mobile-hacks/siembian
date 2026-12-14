@@ -12,7 +12,7 @@ import zlib
 from collections.abc import Iterator
 from pathlib import Path
 
-from rofs import portrait_wsini
+from rofs import portrait_wsini, route_midi
 
 BLOCK_CODE = 0x17
 BLOCK_CERT = 0x27
@@ -178,16 +178,17 @@ def extract_rm170(package: Path, out: Path) -> None:
 	if image_size < 48 or extension + image_size > len(volume):
 		raise SystemExit("truncated RM-170 ROFx extension")
 	rofx = volume[extension:extension + image_size]
-	for path, entry, offset, size in rofs_files(rofx, extension):
-		if path.lower() == "/system/data/wsini.ini":
-			wsini = portrait_wsini(rofx[offset:offset + size])
-			if len(wsini) > size:
-				raise SystemExit("window server configuration exceeds its ROFS slot")
-			struct.pack_into("<I", volume, extension + entry + 20, len(wsini))
-			volume[extension + offset:extension + offset + len(wsini)] = wsini
-			break
-	else:
-		raise SystemExit("RM-170 Wsini.ini missing")
+	files = {path.lower(): (entry, offset, size) for path, entry, offset, size in rofs_files(rofx, extension)}
+	for path, transform in (("/system/data/wsini.ini", portrait_wsini), ("/private/10009d8f/ecom.spi", route_midi)):
+		if path not in files:
+			raise SystemExit(f"RM-170 {path} missing")
+		entry, offset, size = files[path]
+		content = transform(rofx[offset:offset + size])
+		if len(content) > size:
+			raise SystemExit(f"{path} exceeds its ROFS slot")
+		struct.pack_into("<I", volume, extension + entry + 20, len(content))
+		volume[extension + offset:extension + offset + len(content)] = content
+
 	(out / "core.rom").write_bytes(core)
 	(out / "rofs.img").write_bytes(volume)
 

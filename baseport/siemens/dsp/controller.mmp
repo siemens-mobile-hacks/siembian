@@ -1,0 +1,10 @@
+target baemmfmidicontroller.dll
+targettype dll
+sourcepath .
+source controller.cpp midi_file.cpp
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+library euser.lib
+deffile ./controller.def
+uid 0x10009d8d 0x10202701
+capability all -tcb

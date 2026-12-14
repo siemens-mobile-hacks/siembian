@@ -14,6 +14,38 @@ def portrait_wsini(source: bytes) -> bytes:
 	return text.encode("utf-16")
 
 
+def route_midi(spi: bytes) -> bytes:
+	"""Register both MMF interfaces in the original Beatnik MIDI resource slot."""
+	def implementation(uid, name, media, following):
+		opaque = b"<s>Simba<i>" + media
+		literal = b"\x01?" + bytes([len(opaque)]) + opaque
+		return (struct.pack("<IBBB", uid, 1, len(name), len(name)) + name +
+			bytes([len(literal) + following]) + literal)
+
+	original = struct.pack("<HI", 1, 0x10202702) + b"\x01\x36\x36Beatnik MIDI controller"
+	if spi.count(original) != 1:
+		raise ValueError("expected one Beatnik MIDI registration")
+	start = spi.index(original)
+	end = spi.index(b"<s>Beatnik<i>0x101F7D02", start) + len(b"<s>Beatnik<i>0x101F7D02")
+	# The literal run following the first Unicode name includes the next UID, version and character count.
+	entries = (struct.pack("<H", 2) +
+		implementation(0x10202702, b"Simba MIDI", b"0x101F7D02", 6) +
+		implementation(0xE0008876, b"Simba playback", b"0x101F5D07", 0))
+	if len(entries) != end - start:
+		raise ValueError("unexpected MIDI registration size")
+	spi = spi[:start] + entries + spi[end:]
+	formats = spi.index(b"BAEMmfStructuredFormat")
+	owners = b"0x10202702||0x101f8b24"
+	for mime in (b"<m>audio/midi", b"<m>audio/sp-midi"):
+		pos = spi.index(mime, formats)
+		owner = spi.rindex(owners, formats, pos)
+		length = owner + len(owners)
+		if length + 1 + spi[length] != pos + len(mime) or b"<e>.mid<h>MThd" not in spi[length + 1:pos]:
+			raise ValueError("unexpected MIDI format registration")
+		spi = spi[:owner] + b"0x10202702||0xe0008876" + spi[length:]
+	return spi
+
+
 def pack(image: bytes) -> bytes:
 	if not 0 < len(image) <= 0x7FFFFFFF:
 		raise ValueError("invalid ROFS volume size")

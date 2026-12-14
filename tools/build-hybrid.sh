@@ -15,13 +15,18 @@ if [ ! -d "${SIMBA_DONOR:-}" ]; then
 	echo "SIMBA_DONOR must name the directory of the donor firmware's FPSX files" >&2
 	exit 1
 fi
+audio_test=
+case "${1:-}" in
+	--rm170-midi|--rm133-midi) audio_test=midi ;;
+	--rm170-smf|--rm133-smf) audio_test=smf ;;
+esac
 COMPSUPP=symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/compsupp/eabi
 ROM="$VARIANT_DIR/rom"
 python3 tools/brf6150.py "$SIMBA_BASE_FULLFLASH" build/epoc32/include/brf6150.inc
 python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/btpower.mmp"
 python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/bt/hci.mmp
 if [ "$#" -eq 1 ] && {
-	[ "$1" = --rm170 ] || [ "$1" = --rm170-test ] || [ "$1" = --rm170-bt ] || [ "$1" = --rm170-power ] || [ "$1" = --rm170-sd ]
+	[ "$1" = --rm170 ] || [ "$1" = --rm170-midi ] || [ "$1" = --rm170-smf ] || [ "$1" = --rm170-test ] || [ "$1" = --rm170-bt ] || [ "$1" = --rm170-power ] || [ "$1" = --rm170-sd ]
 }; then
 	NAME="hybrid-${1#--}"
 	OUT="$PWD/build/$NAME"
@@ -55,20 +60,35 @@ if [ "$#" -eq 1 ] && {
 	accel=baseport/drivers/s60display/accel
 	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$accel/scdv.mmp"
 	set -- --rofs "$DONOR/rofs.img" --keep-both scdv.dll --share scdv.dll "$accel/donor.def" "$accel/scdvu.def"
-elif [ "$#" -eq 0 ]; then
+elif [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ -n "$audio_test" ]; }; then
 	NAME=hybrid
+	if [ -n "$audio_test" ]; then NAME="hybrid-${1#--}"; fi
 	DONOR="$PWD/build/donor"
 	OUT="$PWD/build/$NAME"
 	mkdir -p "$OUT"
 	[ -f "$DONOR/core.rom" ] || python3 tools/donor-extract.py "$SIMBA_DONOR" "$DONOR"
-	python3 tools/donor-obey.py "$DONOR" --skip "[A000028F].rsc" --skip usbuinotif.dll --wsini "$OUT/Wsini.ini" \
+	python3 tools/donor-obey.py "$DONOR" --skip "[A000028F].rsc" --skip usbuinotif.dll --wsini "$OUT/Wsini.ini" --ecom "$OUT/ecom.spi" \
 		> "$OUT/donor.oby"
 	CORE_SIZE=0x1500000
 	cat "$ROM/system.oby" "$OUT/donor.oby" > "$OUT/files.oby"
 	set -- --drop usbuinotif.dll --drop drmbb5keystorage.dll
 else
-	echo "usage: tools/build-hybrid.sh [--rm170 | --rm170-test | --rm170-bt | --rm170-power | --rm170-sd]" >&2
+	echo "usage: tools/build-hybrid.sh [--rm133-midi | --rm133-smf | --rm170 | --rm170-midi | --rm170-smf | --rm170-test | --rm170-bt | --rm170-power | --rm170-sd]" >&2
 	exit 1
+fi
+python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/controller.mmp"
+printf '%s\n' 'file= build/epoc32/release/armv5/urel/baemmfmidicontroller.dll \sys\bin\BAEMmfMidiController.dll' >> "$OUT/files.oby"
+if [ -n "$audio_test" ]; then
+	test_mmp=mmf
+	test_exe=mmfmidi
+	if [ "$audio_test" = smf ]; then
+		test_mmp=smf
+		test_exe=smfaudio
+	fi
+	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/test/$test_mmp.mmp"
+	printf '%s\n' 'file= build/epoc32/release/armv5/urel/'"$test_exe"'.exe \sys\bin\sysstart.exe' >> "$OUT/files.oby"
+	printf 'MThd\000\000\000\006\000\000\000\001\000dMTrk\000\000\000\014\000\220Edd\200E\000\000\377/\000' > "$OUT/simbatest.mid"
+	printf '%s\n' "data= $OUT/simbatest.mid \resource\simbatest.mid" >> "$OUT/files.oby"
 fi
 printf '%s\n' 'device[0x09880001]= build/epoc32/release/armv5/urel/btpower.ldd \sys\bin\btpower.ldd' >> "$OUT/files.oby"
 printf '%s\n' 'file= build/epoc32/release/armv5/urel/hci.dll \sys\bin\hci.dll' >> "$OUT/files.oby"

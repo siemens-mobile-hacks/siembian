@@ -11,6 +11,7 @@ import time
 
 def run_guest(directory, mode):
 	result = {
+		"mmf": "MMF MIDI", "smf": "Audio MIDI",
 		"bank": "MIDI playback", "player": "MIDI client", "irq": "Audio IRQ", "recovery": "MIDI recovery", "shared": "MIDI shared",
 		"click": "Key click", "script": "Audio script", "startup": "Mdaif startup", "mixer": "Mdaif startup", "rates": "PCM rate",
 		"oscillators": "DSP oscillator", "isi": "ISI audio", "tails": "PCM tails", "underrun": "PCM underrun",
@@ -20,7 +21,7 @@ def run_guest(directory, mode):
 	serial.unlink(missing_ok=True)
 	cmd = ["tools/run.sh", directory / "test.bin", serial, "--rw"]
 	wav = directory / "test.wav"
-	capture = mode in ("bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators")
+	capture = mode in ("mmf", "smf", "bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators")
 	if mode in ("click", "isi", "mixer", "tails"):
 		cmd.extend(["--trace-io", "PMIC"])
 	if capture:
@@ -64,6 +65,8 @@ def run_guest(directory, mode):
 		if triggers != expected:
 			raise ValueError(f"Unexpected PASIC click writes {triggers}")
 		print(f"PASIC triggers {triggers}")
+	if mode in ("mmf", "smf") and "Mdaif:" in output:
+		raise RuntimeError("Audio player rendered MIDI through PCM")
 	if mode in ("mixer", "shared"):
 		if re.search(r"\b[1-9]\d* silence blocks", output):
 			raise ValueError("Unexpected silence during PCM playback")
@@ -71,11 +74,154 @@ def run_guest(directory, mode):
 		check_capture(wav.read_bytes(), mode)
 
 
+def check_midi_envelope(wav, plain_starts):
+	end = (len(wav) - 44) // 192
+	for channel in range(2):
+		def level(start):
+			data = struct.unpack_from("<3840h", wav, 44 + start * 192)
+			return amplitude(data[channel::2], 879)
+
+		def attack(start, stop):
+			data = struct.unpack_from(f"<{(stop - start) * 96}h", wav, 44 + start * 192)[channel::2]
+			for i in range(5 * 48, len(data)):
+				if abs(data[i]) > 5 and max(map(abs, data[i - 240:i])) <= 5:
+					return start + i // 48
+			raise ValueError(f"Missing MIDI attack after {start} ms")
+
+		fade = attack(end - 3100, end - 2600)
+		plain = plain_starts[channel]
+		ramp = fade - 580
+		length = plain - fade
+		up = [level(ramp + t) / max(1, level(plain + t)) for t in (40, 120, 200, 300)]
+		down = [level(plain - t) / max(1, level(plain + length - t)) for t in (180, 140, 100, 60)]
+		if not 0 < up[0] < up[1] < up[2] < up[3] or up[0] > up[3] * 0.4:
+			raise ValueError(f"Incorrect MIDI attack on channel {channel}: {up}")
+		if not down[0] > down[1] > down[2] > down[3] > 0 or down[3] > down[0] * 0.35:
+			raise ValueError(f"Incorrect MIDI fade on channel {channel}: {down}")
+
+
+def check_midi_tempo(wav):
+	raw = struct.unpack_from("<240000h", wav, 44 + 3100 * 192)
+	for channel in range(2):
+		side = raw[channel::2]
+		first = next((i for i in range(80 * 48, 620 * 48)
+			if abs(side[i]) > 5 and max(map(abs, side[i - 80 * 48:i])) <= 5), None)
+		if first is None:
+			raise ValueError(f"Missing tempo test attack on channel {channel}")
+		for start, expected, other in ((170, 879, 1046), (340, 1046, 879), (555, 1046, 879)):
+			note = side[first + start * 48:first + (start + 90) * 48]
+			if amplitude(note, expected) < 3 * max(1, amplitude(note, other)):
+				raise ValueError(f"Incorrect MIDI tempo at {start} ms on channel {channel}")
+		for ms in range(270, 350, 5):
+			note = side[first + (ms - 10) * 48:first + (ms + 10) * 48]
+			if amplitude(note, 1046) > amplitude(note, 879):
+				break
+		if abs(ms - 300) > 15:
+			raise ValueError(f"Incorrect embedded tempo boundary on channel {channel}: {ms}")
+		last = first + 640 * 48
+		for i in range(last, first + 1000 * 48):
+			if abs(side[i]) > 5:
+				last = i
+			elif i - last >= 15 * 48:
+				break
+		else:
+			raise ValueError(f"Missing release after live tempo change on channel {channel}")
+		duration = (last - first) / 48
+		# The remaining 900 ms at 125 BPM and 1.6x takes 225 ms, followed by five 20 ms release frames.
+		if abs(duration - (600 + 225 + 100)) > 40:
+			raise ValueError(f"Incorrect live tempo duration on channel {channel}: {duration}")
+		print(f"MIDI tempo transition on channel {channel} near {ms} ms, release at {duration:.1f} ms")
+		check_midi_programs(side[last:], channel)
+
+
+def check_midi_programs(side, channel):
+	flute = side[250 * 48:340 * 48]
+	violin = side[750 * 48:840 * 48]
+	if min(amplitude(flute, 440), amplitude(flute, 1318)) < 4 * max(1, amplitude(flute, 879), amplitude(flute, 2637)):
+		raise ValueError(f"Missing MIDI program 73 on channel {channel}")
+	if min(amplitude(violin, 2637), amplitude(violin, 3077)) < 3 * max(1, amplitude(violin, 440)):
+		raise ValueError(f"Missing live MIDI program 40 on channel {channel}")
+	print(f"MIDI programs 73 and 40 on channel {channel}")
+
+
+def check_midi_messages(wav):
+	raw = struct.unpack_from("<192000h", wav, 44 + 5000 * 192)
+	left = raw[::2]
+	right = raw[1::2]
+	last = 0
+	for i in range(1100 * 48):
+		if max(abs(left[i]), abs(right[i])) > 5:
+			if i - last > 70 * 48:
+				break
+			last = i
+	else:
+		raise ValueError("Missing live MIDI notes after the program test")
+	for channel, side in enumerate((left, right)):
+		for ms in (170, 270):
+			note = side[i + ms * 48:i + (ms + 70) * 48]
+			if min(amplitude(note, hz) for hz in (440, 1046)) < 5:
+				raise ValueError(f"Missing live MIDI note after resume at {ms} ms on channel {channel}")
+		before = amplitude(note, 440)
+		held = side[i + 470 * 48:i + 550 * 48]
+		if amplitude(held, 1046) < 3 or amplitude(held, 440) > before / 10:
+			raise ValueError("CC7 failed to mute only A4")
+		release = side[i + 820 * 48:i + 870 * 48]
+		if amplitude(release, 1046) > amplitude(held, 1046) / 10:
+			raise ValueError("Missing live MIDI Note Off")
+	print(f"Live MIDI attack at {5000 + i / 48:.1f} ms, A4 muted while C5 continues")
+
+
+def check_midi_repeats(wav):
+	end = (len(wav) - 44) // 192
+	if not 11000 <= end <= 13000:
+		raise ValueError("Unexpected MMF MIDI capture duration")
+	plain_starts = []
+	for offset, window, interval in ((4600, 300, 555), (2510, 160, 500), (1420, 160, 805)):
+		start = 44 + (end - offset) * 192
+		raw = struct.unpack_from(f"<{(interval + window + 140) * 96}h", wav, start)
+		for channel in range(2):
+			side = raw[channel::2]
+			first = next((i for i in range(5 * 48, window * 48)
+				if abs(side[i]) > 5 and max(map(abs, side[i - 5 * 48:i])) <= 5), None)
+			if first is None:
+				raise ValueError(f"Missing first MIDI attack on channel {channel}")
+			if interval == 500:
+				plain_starts.append(end - offset + first // 48)
+			threshold = max(map(abs, side)) / 2
+			second = next((i for i in range(first + (interval - 20) * 48, len(side)) if abs(side[i]) > threshold), None)
+			if second is None or abs(second - first - 48 * interval) > 48:
+				raise ValueError(f"Incorrect MIDI repeat interval on channel {channel}: {first}, {second}")
+			if interval == 555:
+				for onset in (first, second):
+					note = side[onset + 40 * 48:onset + 140 * 48]
+					if min(amplitude(note, 440), amplitude(note, 879)) < 3 * max(1, amplitude(note, 523)):
+						raise ValueError(f"Pitch changed at double speed on channel {channel}")
+			if interval > 500:
+				gap = side[second - 35 * 48:second - 10 * 48] if interval == 555 else side[second - 55 * 48:second - 15 * 48]
+				if max(map(abs, gap)) > 5:
+					raise ValueError(f"MIDI still audible in repeat gap on channel {channel}")
+			print(f"MIDI repeat interval on channel {channel}: {(second - first) / 48:.2f} ms")
+	return plain_starts
+
+
 def check_capture(wav, mode):
 	if (wav[:4] != b"RIFF" or wav[8:16] != b"WAVEfmt " or wav[36:40] != b"data"
 			or struct.unpack_from("<HHIIHH", wav, 20) != (1, 2, 48000, 192000, 4, 16)):
 		raise ValueError("Expected 48 kHz stereo S16LE capture")
-	if mode == "bank":
+	if mode == "smf":
+		for start in (80, 455, (len(wav) - 44) // 192 - 105):
+			check_tones(wav, start, (879,))
+		return
+	if mode == "mmf":
+		check_midi_tempo(wav)
+		check_midi_messages(wav)
+		plain_starts = check_midi_repeats(wav)
+		check_midi_envelope(wav, plain_starts)
+		end = (len(wav) - 44) // 192
+		notes = [(150, 879, 1046), (500, 1046, 879), (1000, 1046, 879), (2700, 1046, 879)]
+		notes.extend((start, 879, 1046) for start in (1500, 2200, end - 2250, end - 1750, end - 1150, end - 345))
+		check_notes(wav, notes)
+	elif mode == "bank":
 		check_bank(wav)
 	elif mode == "player":
 		check_release(wav, 900, 1300, 1700)
