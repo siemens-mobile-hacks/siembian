@@ -5,13 +5,16 @@ cd "$(dirname "$0")/.."
 . tools/board.sh
 : "${SIMBA_BASE_FULLFLASH:?Set SIMBA_BASE_FULLFLASH to the v45 fullflash for BOARD}"
 case "${1:-}" in
+	bank|recovery) mmp="$VARIANT_DIR/dsp/test/$1.mmp"; exe=eshell ;;
+	shared) mmp="$VARIANT_DIR/dsp/test/shared.mmp"; exe=midishared ;;
+	irq) mmp="$VARIANT_DIR/dsp/test/irq.mmp"; exe=audioirq ;;
 	rates|oscillators) mmp="$VARIANT_DIR/dsp/test/$1.mmp"; exe=eshell ;;
 	script) mmp="$VARIANT_DIR/dsp/test/script.mmp"; exe=audioscript ;;
 	tails|underrun) exe=mdaif$1; mmp=baseport/drivers/s60mdaif/test/$1.mmp ;;
 	startup|mixer) mmp=baseport/drivers/s60mdaif/test/startup.mmp; exe=mdaifstartup ;;
 	isi) mmp=baseport/drivers/isi/test/audio.mmp; exe=isiaudiotest ;;
 	click) mmp=baseport/drivers/isi/test/click.mmp; exe=keyclick ;;
-	*) echo "usage: tools/test-audio.sh rates|oscillators|script|click|mixer|startup|isi|tails|underrun" >&2; exit 1 ;;
+	*) echo "usage: tools/test-audio.sh bank|irq|shared|recovery|rates|oscillators|script|click|mixer|startup|isi|tails|underrun" >&2; exit 1 ;;
 esac
 testdir=$(mktemp -d build/audio-"$BOARD"-"$1".XXXXXX)
 echo "$testdir"
@@ -21,12 +24,21 @@ python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$mmp" > "$testdir/build.log" 
 sed -e "s/^romsize=.*/romsize=$ROM_SIZE/" -e "s@/eshell.exe@/$exe.exe@" \
 	-e "s|^romname=.*|romname=$testdir/test.img|" "$rom/textshell.oby" > "$testdir/test.oby"
 cat "$rom/system.oby" >> "$testdir/test.oby"
-if [ "$1" = rates ] || [ "$1" = oscillators ]; then
-	sed -n "/_sg2_dsp.dll/{s/_sg2_dsp/$1/g;s/dsp.dll/$1.dll/g;p;}" "$rom/system.oby" >> "$testdir/test.oby"
+if [ "$1" = recovery ]; then
+	sed -i 's/_sg2_dsp.dll/dsprecovery.dll/g' "$testdir/test.oby"
+elif [ "$1" = bank ] || [ "$1" = rates ] || [ "$1" = oscillators ]; then
+	extension=$1
+	if [ "$1" = bank ]; then extension=midibank; fi
+	sed -n "/_sg2_dsp.dll/{s/_sg2_dsp/$extension/g;s/dsp.dll/$extension.dll/g;p;}" "$rom/system.oby" >> "$testdir/test.oby"
 elif [ "$1" != click ] && [ "$1" != script ]; then
 	grep "_sg2_isi.dll" "$rom/hybrid.oby" >> "$testdir/test.oby"
 fi
-if [ "$1" = mixer ] || [ "$1" = startup ] || [ "$1" = tails ] || [ "$1" = underrun ]; then
+if [ "$1" = irq ]; then
+	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/test/irq_driver.mmp" >> "$testdir/build.log" 2>&1 ||
+		{ tail -30 "$testdir/build.log"; exit 1; }
+	sed -i 's/_sg2_dsp.dll/dspirq.dll/g' "$testdir/test.oby"
+fi
+if [ "$1" = irq ] || [ "$1" = shared ] || [ "$1" = mixer ] || [ "$1" = startup ] || [ "$1" = tails ] || [ "$1" = underrun ]; then
 	grep aamdaifdriver.ldd "$rom/rm170.oby" >> "$testdir/test.oby"
 fi
 build/hosttools/rombuild -logfile="$testdir/rombuild.log" "$testdir/test.oby" > "$testdir/rom.log" 2>&1 ||

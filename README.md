@@ -23,6 +23,11 @@ tools/build-user.sh
 tools/build-rom.sh
 ```
 
+The kernel build extracts the Siemens MIDI bank and synthesis tables from
+`SIMBA_BASE_FULLFLASH`. Use a 64 MiB EL71 or E71 v45 fullflash. The extractor
+checks the firmware identity and table hashes before writing generated
+includes under `build/epoc32/include`.
+
 TextShell output is `build/simba-sg2-16m.bin`.
 
 The SG2 bootstrap reserves the first 64 KiB of the ROM. All SG2 images

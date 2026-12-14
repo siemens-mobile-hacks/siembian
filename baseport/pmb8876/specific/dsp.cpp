@@ -168,7 +168,7 @@ EXPORT_C TInt Pmb8876Dsp::CheckRuntime() {
 	return word == KResult ? KErrNone : KErrCorrupt;
 }
 
-TInt DspInit() {
+static TInt BootDsp() {
 	TInt irq = NKern::DisableAllInterrupts();
 	CGU_OSC |= CGU_OSC_PHASE1_POWER_UP | CGU_OSC_PHASE1_BYPASS_N;
 	Kern::NanoWait(1000);
@@ -209,23 +209,45 @@ TInt DspInit() {
 	if (r != KErrNone)
 		return r;
 
-	_LIT(KLockName, "PMB8876 DSP");
-	r = Kern::MutexCreate(TheDspLock, KLockName, KMutexOrdGeneral0);
+	TUint16 word;
+	r = ReadWords(KPipeResultAddress, &word, 1);
 	if (r != KErrNone)
 		return r;
-	TheDspReady = ETrue;
-	r = Pmb8876Dsp::CheckRuntime();
+	if (word != KResult)
+		return KErrCorrupt;
+	if (!TheDspVersion.iMaskRom) {
+		TheDspVersion.iSubsystem = subsystem;
+		TheDspVersion.iMaskRom = mask;
+	}
+	Kern::Printf("DSP mask %04x, User ROM %d bytes, READ_DSP %d", mask, rom.Length(), r);
+	Kern::Printf("DSP version: mask ROM %04x, subsystem %04x", mask, subsystem);
+	return KErrNone;
+}
+
+TInt DspRestart() {
+	if (!TheDspLock)
+		return KErrNotReady;
+	NKern::ThreadEnterCS();
+	Kern::MutexWait(*TheDspLock);
+	TInt r = BootDsp();
+	TheDspReady = r == KErrNone;
+	Kern::MutexSignal(*TheDspLock);
+	NKern::ThreadLeaveCS();
+	return r;
+}
+
+TInt DspInit() {
+	_LIT(KLockName, "PMB8876 DSP");
+	TInt r = Kern::MutexCreate(TheDspLock, KLockName, KMutexOrdGeneral0);
+	if (r != KErrNone)
+		return r;
+	r = DspRestart();
 	if (r == KErrNone)
 		r = BindPlaybackInterrupt();
-	Kern::Printf("DSP mask %04x, User ROM %d bytes, READ_DSP %d", mask, rom.Length(), r);
 	if (r != KErrNone) {
 		TheDspReady = EFalse;
 		TheDspLock->Close(NULL);
 		TheDspLock = NULL;
-		return r;
 	}
-	TheDspVersion.iSubsystem = subsystem;
-	TheDspVersion.iMaskRom = mask;
-	Kern::Printf("DSP version: mask ROM %04x, subsystem %04x", mask, subsystem);
-	return KErrNone;
+	return r;
 }

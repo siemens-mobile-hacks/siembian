@@ -731,7 +731,7 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 			TUint16 slot = GetUint16(data);
 			if (slot >= KMdaifBufferCount)
 				break;
-			TBool useSecond = iSecondary.iSlot == slot ||
+			TBool useSecond = Pmb8876Dsp::IsMidiChannel(0) || iSecondary.iSlot == slot ||
 				(iPrimary.iSlot >= 0 && iPrimary.iSlot != slot);
 			TMdaifPlayback& playback = useSecond ? iSecondary : iPrimary;
 			TUint16 operation = GetUint16(data + 2);

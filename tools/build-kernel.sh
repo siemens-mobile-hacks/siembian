@@ -11,6 +11,7 @@ EKA="$KERNELHWSRV/kernel/eka"
 MMPBUILD="python3 tools/mmpbuild.py"
 
 $MMPBUILD prepare
+python3 tools/el71_audio.py "${SIMBA_BASE_FULLFLASH:?Set SIMBA_BASE_FULLFLASH to an EL71 or E71 v45 fullflash}" build/epoc32/include
 $MMPBUILD export "$EKA/bld.inf" "$EKA/drivers/locmedia/bld.inf" "$EKA/compsupp/bld.inf" "$KERNELHWSRV/halservices/hal/bld.inf" "$VARIANT_DIR/bld.inf"
 $MMPBUILD extension "$EKA/bld.inf"
 $MMPBUILD extension "$VARIANT_DIR/bld.inf"

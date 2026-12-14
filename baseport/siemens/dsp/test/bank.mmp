@@ -1,0 +1,15 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+target midibank.dll
+targettype kext
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+sourcepath .
+source bank.cpp
+sourcepath ..
+source midi.cpp
+library VariantTarget(dsp,lib)
+nostrictdef
+epocallowdlldata
+uid 0x1000008d 0x100039e8
+capability all
+vendorid 0x70000001

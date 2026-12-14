@@ -11,6 +11,7 @@ import time
 
 def run_guest(directory, mode):
 	result = {
+		"bank": "MIDI playback", "irq": "Audio IRQ", "recovery": "MIDI recovery", "shared": "MIDI shared",
 		"click": "Key click", "script": "Audio script", "startup": "Mdaif startup", "mixer": "Mdaif startup", "rates": "PCM rate",
 		"oscillators": "DSP oscillator", "isi": "ISI audio", "tails": "PCM tails", "underrun": "PCM underrun",
 	}[mode]
@@ -19,7 +20,7 @@ def run_guest(directory, mode):
 	serial.unlink(missing_ok=True)
 	cmd = ["tools/run.sh", directory / "test.bin", serial, "--rw"]
 	wav = directory / "test.wav"
-	capture = mode in ("click", "tails", "underrun", "rates", "mixer", "isi", "oscillators")
+	capture = mode in ("bank", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators")
 	if mode in ("click", "isi", "mixer", "tails"):
 		cmd.extend(["--trace-io", "PMIC"])
 	if capture:
@@ -31,7 +32,7 @@ def run_guest(directory, mode):
 			while process.poll() is None and time.monotonic() < deadline:
 				if serial.exists():
 					output = serial.read_text(errors="replace")
-					if result in output or "FAULT:" in output:
+					if "regression result" in output or "FAULT:" in output:
 						break
 				time.sleep(0.1)
 		finally:
@@ -43,9 +44,10 @@ def run_guest(directory, mode):
 					process.terminate()
 					process.wait(timeout=10)
 	output = serial.read_text(errors="replace")
-	if result + "0" not in output.splitlines() or "FAULT:" in output:
+	results = [line for line in output.splitlines() if "regression result" in line]
+	if results != [result + "0"] or "FAULT:" in output:
 		raise RuntimeError(output[-1024:])
-	print(next(line for line in output.splitlines() if "regression result" in line))
+	print(results[0])
 	if mode == "underrun":
 		counts = re.findall(r"Mdaif: (\d+) writes, \d+ ticks, (\d+) silence blocks, close 0", output)
 		if counts != [("85", "3"), ("84", "2"), ("24", "3")]:
@@ -62,6 +64,9 @@ def run_guest(directory, mode):
 		if triggers != expected:
 			raise ValueError(f"Unexpected PASIC click writes {triggers}")
 		print(f"PASIC triggers {triggers}")
+	if mode in ("mixer", "shared"):
+		if re.search(r"\b[1-9]\d* silence blocks", output):
+			raise ValueError("Unexpected silence during PCM playback")
 	if capture:
 		check_capture(wav.read_bytes(), mode)
 
@@ -70,7 +75,13 @@ def check_capture(wav, mode):
 	if (wav[:4] != b"RIFF" or wav[8:16] != b"WAVEfmt " or wav[36:40] != b"data"
 			or struct.unpack_from("<HHIIHH", wav, 20) != (1, 2, 48000, 192000, 4, 16)):
 		raise ValueError("Expected 48 kHz stereo S16LE capture")
-	if mode == "tails":
+	if mode == "bank":
+		check_bank(wav)
+	elif mode == "irq":
+		check_irq(wav)
+	elif mode == "shared":
+		check_shared(wav)
+	elif mode == "tails":
 		check_tails(wav)
 	elif mode == "oscillators":
 		check_tones(wav, 120, (697, 1209, 2600))
@@ -100,6 +111,136 @@ def check_capture(wav, mode):
 		check_underrun(wav)
 	else:
 		check_click(wav, 0, None)
+
+
+def check_release(wav, before, quiet, after):
+	def peak(ms):
+		samples = struct.unpack_from("<9600h", wav, 44 + ms * 48 * 4)
+		return max(map(abs, samples))
+
+	chord = peak(before)
+	tail = peak(quiet)
+	restart = peak(after)
+	print(f"Stereo peaks before release {chord}, tail {tail}, restart {restart}")
+	if chord < 20 or restart < 20 or tail * 20 > min(chord, restart):
+		raise ValueError("Expected a quiet interval between the two passages")
+
+
+def check_irq(wav):
+	end = (len(wav) - 44) // 192
+	for channel in range(2):
+		for ms in (80, 320):
+			samples = struct.unpack_from("<4800h", wav, 44 + ms * 192)[channel::2]
+			if amplitude(samples, 3000) < 20:
+				raise ValueError(f"PCM missing around IRQ loss at {ms} ms on channel {channel}")
+		for offset, expected, other in [(1850, 879, 1046), (1350, 1046, 879), (800, 879, 1046), (280, 1046, 879)]:
+			samples = struct.unpack_from("<9600h", wav, 44 + (end - offset) * 192)[channel::2]
+			if amplitude(samples, expected) < max(3, 3 * amplitude(samples, other)):
+				raise ValueError(f"Missing MIDI {expected} Hz at {end - offset} ms on channel {channel}")
+		print(f"Channel {channel}: PCM resumed and both MIDI notes played after IRQ loss and on replay")
+
+
+def check_midi_range(wav):
+	for start in range(2300, 3200, 5):
+		data = struct.unpack_from("<480h", wav, 44 + start * 192)
+		if amplitude(data[::2], 3000) > 15:
+			break
+	else:
+		raise ValueError("Missing 3000 Hz PCM during MIDI range trial")
+
+	reference = []
+	for phase, program in enumerate((None, 0, 40, 73)):
+		for index, peak in enumerate((32640, 4080, 16320)):
+			ms = start + 240 + phase * 720 + index * 240 + 90
+			data = struct.unpack_from("<9600h", wav, 44 + ms * 192)
+			samples = data[::2]
+			level = amplitude(samples, 3000)
+			if level < 20 or amplitude(samples, 9000) > level * 0.02 or max(map(abs, data)) >= 32767:
+				raise ValueError(f"Missing or distorted PCM at {ms} ms")
+			if program is None:
+				if max(amplitude(samples, hz) for hz in (440, 880, 1320)) > 3:
+					raise ValueError(f"Unexpected MIDI signal at {ms} ms")
+				reference.append(level)
+				continue
+			if abs(level / reference[index] - 1) > 0.05:
+				raise ValueError(f"PCM changed with MIDI program {program} at {ms} ms")
+			first, second, third = [amplitude(samples, hz) for hz in (440, 880, 1320)]
+			if program == 0:
+				present = second > max(1, first, third)
+			elif program == 40:
+				present = third > max(5, 1.5 * second, 2 * first)
+			else:
+				present = first > max(3, 5 * second)
+			if not present:
+				raise ValueError(f"Wrong MIDI program {program} at {ms} ms: {first}, {second}, {third}")
+			print(f"Program {program}, PCM {peak} -> {level:.1f}, A4 harmonics {first:.1f}, {second:.1f}, {third:.1f}")
+	if not reference[1] < reference[2] < reference[0]:
+		raise ValueError(f"PCM input steps lost: {reference}")
+
+
+def check_shared(wav):
+	check_midi_range(wav)
+	end = (len(wav) - 44) // 192
+	for start in (350, end - 2240):
+		for ms in range(start, start + 600, 4):
+			samples = struct.unpack_from("<384h", wav, 44 + ms * 192)
+			for channel in range(2):
+				if amplitude(samples[channel::2], 3000) < 100:
+					raise ValueError(f"PCM dropout across standby at {ms} ms on channel {channel}")
+	windows = [
+		(350, True, True), (600, False, True), (950, True, True), (1350, True, False),
+		(1540, True, True), (1700, False, True), (1900, False, True),
+		(end - 2240, True, True), (end - 1850, False, True), (end - 1490, True, True), (end - 1050, False, True),
+	]
+	for start, midi, pcm in windows:
+		samples = struct.unpack_from("<9600h", wav, 44 + start * 192)
+		for channel in range(2):
+			side = samples[channel::2]
+			note, shifted, tone, spur = [amplitude(side, hz) for hz in (440, 659, 3000, 9000)]
+			if (note > 5) != midi or shifted > max(5, note / 3):
+				raise ValueError(f"Unexpected MIDI at {start} ms on channel {channel}: {note}, {shifted}")
+			if (tone > 10) != pcm or spur > max(5, tone / 10):
+				raise ValueError(f"Unexpected PCM at {start} ms on channel {channel}: {tone}, {spur}")
+		print(f"{start} ms: 440 Hz {note:.1f}, 3 kHz {tone:.1f}")
+
+	for channel in range(2):
+		levels = []
+		for start in (1540, 1580, 1700):
+			side = struct.unpack_from("<4800h", wav, 44 + start * 192)[channel::2]
+			levels.append((amplitude(side, 440), amplitude(side, 3000)))
+		notes, tones = zip(*levels)
+		if not notes[0] > notes[1] > 3 or notes[2] > 1 or min(tones) < max(tones) * 0.95:
+			raise ValueError(f"MIDI fade affected shared playback on channel {channel}: {levels}")
+
+	for offset, mixed in [(640, True), (200, False)]:
+		samples = struct.unpack_from("<9600h", wav, 44 + (end - offset) * 192)
+		for channel in range(2):
+			side = samples[channel::2]
+			levels = [amplitude(side, hz) for hz in (2000, 4000)]
+			other = amplitude(side, 3000)
+			if min(levels) < 10 or amplitude(side, 6000) > min(levels) / 10:
+				raise ValueError(f"Missing or distorted mix on channel {channel} at {end - offset} ms: {levels}")
+			if (other > 10) != mixed:
+				raise ValueError(f"Unexpected second input at {end - offset} ms on channel {channel}: {other}")
+			print(f"{end - offset} ms: channel {channel}, 2000 and 4000 Hz {levels}")
+
+
+def check_bank(wav):
+	notes = [(150, 879, 986), (500, 986, 879), (2300, 879, 1175)]
+	check_release(wav, 1500, 2100, 2300)
+	samples = struct.unpack_from("<4800h", wav, 44 + 2450 * 192)
+	for channel in range(2):
+		side = samples[channel::2]
+		level = amplitude(side, 854)
+		if level < 3 * max(1, amplitude(side, 879)):
+			raise ValueError(f"Missing live -50 cent shift on channel {channel}")
+		print(f"2450 ms: channel {channel} 854 Hz amplitude {level:.1f}")
+	for start, expected, other in notes:
+		samples = struct.unpack_from("<9600h", wav, 44 + start * 48 * 4)[::2]
+		level = amplitude(samples, expected)
+		if level < 3 or level < 3 * amplitude(samples, other):
+			raise ValueError(f"Missing {expected} Hz at {start} ms, amplitude {level:.1f}")
+		print(f"{start} ms: {expected} Hz amplitude {level:.1f}")
 
 
 def speaker_samples(wav):

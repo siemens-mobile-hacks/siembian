@@ -5,6 +5,7 @@
 #include <pasic.h>
 #include <D1094XX.h>
 #include "audio_script.h"
+#include "midi_channel.h"
 
 static const TUint16 KPcmFlag[] = { 1 << 8, 1 << 7 };
 static const TUint16 KPcmCommand[] = { 45, 49 };
@@ -12,6 +13,9 @@ static const TUint16 KPcmAddress[] = { 0xd6db, 0xd95b };
 const TUint16 KSharedBase = 0xd000;
 const TUint16 KIdle = 14;
 const TUint8 KPlaySpk = 0;
+const TUint8 KSse160 = 4;
+const TInt KMidiWords = 0x500;
+const TUint16 KMidiAddress = 0x4b6d;
 const TUint8 KPcm0 = 10;
 const TUint8 KSrtDsp = 12;
 const TUint8 KStdHand = 0;
@@ -36,6 +40,7 @@ struct TPcmConfig {
 	TUint16 iThreshold;
 	TInt iGainQ15;
 	TUint8 iRateSelector;
+	TBool iMidi;
 	TBool iPrepared;
 	TBool iStarted;
 	TBool iOpen;
@@ -50,17 +55,46 @@ public:
 	TDfc iDfc;
 	TAudioScript iScript;
 	TAudioOpened iOpened;
+	TAudioOpened iMidiOpened;
 	TBool iOpening;
 	TBool iVolumeChanged;
 };
 
 static TAudioWait* TheWait;
+static const TUint16 KMidiBank[] = {
+#include <el71-midi.inc>
+};
+const TInt KBankWords = sizeof(KMidiBank) / sizeof(TUint16);
+const TInt KMidiTimeoutMs = 100;
+const TUint16 KMidiMailbox = 0xd5db;
+const TUint16 KMidiReady = 0xffff;
+const TUint16 KMidiUpload = 28;
+static volatile TUint16* const TheMailbox = reinterpret_cast<volatile TUint16*>(DSP_RAM_BASE) + (KMidiMailbox - KSharedBase);
+
+class TMidiUpload {
+public:
+	TMidiUpload(TDfcQue* aQueue, TAudioOpened aComplete);
+	TInt Submit();
+	static void Advance(TAny* aSelf);
+	NTimer iTimer;
+	TDfc iDfc;
+	TAudioOpened iComplete;
+	TInt iOffset;
+	TUint16 iLength;
+};
+
+static TMidiUpload* TheUpload;
 static TDfc* ThePlaybackDfc[2];
+static TDfc* TheMidiDfc;
+enum TBankState { EBankEmpty, EBankLoaded, EBankFailed };
+static TBankState TheBankState;
+static TInt TheMidiVolume = -1;
+static TBool TheMidiVoiceGain;
 static TAudioJobs TheJobs;
 static TPcmConfig ThePcm[2];
 static TUint8 TheOutputRate;
 static TBool ThePlaybackOpen;
-enum TPlaybackRoute { ESpeakerPcm, EReceiverPcm, ELocalTone };
+enum TPlaybackRoute { ESpeakerPcm, EReceiverPcm, ELocalTone, EMidi };
 static TPlaybackRoute TheRoute;
 static TToneRoute TheTone;
 static TInt TheSpeakerVolume;
@@ -165,8 +199,12 @@ static TInt ExecuteCommand(TAudioCommand& aCommand) {
 				return DspCommand(2, KPcmCommand[channel], args, 4);
 			if (args[0] != args[2])
 				return KErrCorrupt;
-			if (args[0] > KDspPcmWords || args[1] != KPcmAddress[channel])
+			if (ThePcm[channel].iMidi) {
+				if (args[0] != KMidiWords || args[1] != KMidiAddress || args[3] != 0x3e9)
+					return KErrCorrupt;
+			} else if (!args[0] || args[0] > KDspPcmWords || args[1] != KPcmAddress[channel]) {
 				return KErrCorrupt;
+			}
 			TPcmConfig& config = ThePcm[channel];
 			config.iWords = args[0];
 			config.iAddress = args[1];
@@ -202,18 +240,31 @@ static void NotifyReady(TDfc*& aWaiter, TBool aReady) {
 
 void DspDispatchAudio(TAny* /*aPtr*/) {
 	TUint status = DSP_COM_STATUS;
+	if (TheMidiDfc)
+		NotifyReady(TheMidiDfc, TheUpload ? TheMailbox[0] != TheUpload->iLength : !(status & KDspMidiFlag));
 	for (TUint i = 0; i < 2; ++i)
 		NotifyReady(ThePlaybackDfc[i], !(status & KPcmFlag[i]));
 }
 
-EXPORT_C void Pmb8876Dsp::NotifyPlayback(TUint aChannel, TDfc* aDfc) {
-	if (aChannel >= 2)
-		return;
+TBool DspRecoverMidiIrq() {
 	NKern::Lock();
-	ThePlaybackDfc[aChannel] = aDfc;
+	DspDispatchAudio(NULL);
+	TBool ready = !TheMidiDfc;
+	NKern::Unlock();
+	return ready;
+}
+
+static void ArmNotification(TDfc*& aWaiter, TDfc* aDfc) {
+	NKern::Lock();
+	aWaiter = aDfc;
 	if (aDfc)
 		DspDispatchAudio(NULL);
 	NKern::Unlock();
+}
+
+EXPORT_C void Pmb8876Dsp::NotifyPlayback(TUint aChannel, TDfc* aDfc) {
+	if (aChannel < 2)
+		ArmNotification(ThePlaybackDfc[aChannel], aDfc);
 }
 
 TAudioWait::TAudioWait(TDfcQue* aQueue, TAudioOpened aOpened)
@@ -235,11 +286,17 @@ EXPORT_C TInt Pmb8876Dsp::InitAudio(TDfcQue* aQueue, TAudioOpened aOpened) {
 	TheWait = new TAudioWait(aQueue, aOpened);
 	if (!TheWait)
 		return KErrNoMemory;
-	return KErrNone;
+	TInt r = InstallMidi(aQueue);
+	if (r != KErrNone) {
+		delete TheWait;
+		TheWait = NULL;
+	}
+	return r;
 }
 
 static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TBool aRestorePcm0 = EFalse) {
-	TBool voice = aEntry == TAudioScript::EAdd && script.iSelectors[TAudioScript::ESMVoice] == KFreq8;
+	TBool voice = aEntry == TAudioScript::EAdd && script.iSelectors[TAudioScript::EFormat] == KPcm0 + 1 &&
+		script.iSelectors[TAudioScript::ESMVoice] == KFreq8;
 	TBool handset = script.iSelectors[TAudioScript::EFormat] == KSrtDsp;
 	TInt result = KErrNone;
 	for (;;) {
@@ -313,12 +370,17 @@ static TInt RunScript(TAudioScript::TEntry aEntry, TUint aChannel = 0) {
 
 	script.iSelectors[TAudioScript::EAction] = KPlaySpk;
 	TBool useSrt = TheRoute == ELocalTone || (TheRoute == EReceiverPcm && aEntry == TAudioScript::ESetVolume);
-	script.iSelectors[TAudioScript::EFormat] = useSrt ? KSrtDsp : KPcm0 + aChannel;
+	TBool change = aEntry == TAudioScript::EAdd || aEntry == TAudioScript::ERemove;
+	TBool midi = change ? ThePcm[aChannel].iMidi : TheRoute == EMidi;
+	script.iSelectors[TAudioScript::EFormat] = useSrt ? KSrtDsp : (midi ? KSse160 : KPcm0) + aChannel;
 	script.iSelectors[TAudioScript::EMMiOpt] = TheRoute == EReceiverPcm ? KStdHand : KStdHdsfre;
 	script.iSelectors[TAudioScript::EVolume] = TheRoute == EReceiverPcm ? TheReceiverVolume : TheSpeakerVolume;
-	script.iSelectors[TAudioScript::ESMVoice] = aChannel ? ThePcm[1].iRateSelector : TheOutputRate;
-	script.iSelectors[TAudioScript::ESampleChn] = TheRoute == ESpeakerPcm ? KStereo : KMono;
-	TBool restore = aEntry == TAudioScript::EAdd && !aChannel;
+	if (TheRoute == EMidi && TheMidiVolume >= 0)
+		script.iSelectors[TAudioScript::EVolume] = TheMidiVolume;
+	TUint8 rate = change && TheRoute == ESpeakerPcm ? ThePcm[aChannel].iRateSelector : TheOutputRate;
+	script.iSelectors[TAudioScript::ESMVoice] = midi ? KFreq8 : rate;
+	script.iSelectors[TAudioScript::ESampleChn] = TheRoute == ELocalTone || TheRoute == EReceiverPcm ? KMono : KStereo;
+	TBool restore = TheRoute == ESpeakerPcm && aEntry == TAudioScript::EAdd && !aChannel && !midi && !ThePcm[1].iMidi;
 	TInt r = script.Start(restore ? TAudioScript::EOpen : aEntry);
 	if (r != KErrNone)
 		return r;
@@ -328,6 +390,8 @@ static TInt RunScript(TAudioScript::TEntry aEntry, TUint aChannel = 0) {
 
 static TInt FinishOpen(TInt aResult) {
 	TInt words = TheRoute == EReceiverPcm ? KDspReceiverWords : KDspPcmWords;
+	if (TheRoute == EMidi)
+		words = KMidiWords;
 	if (aResult == KErrNone) {
 		if (TheRoute == ELocalTone) {
 			if (!TheTone.iRate || TheJobs.UpdateSelector(7) < 0)
@@ -354,7 +418,8 @@ void TAudioWait::Resume(TAny* aSelf) {
 	wait.iOpening = EFalse;
 	if (r == KErrNone && wait.iVolumeChanged)
 		r = RunScript(TAudioScript::ESetVolume);
-	wait.iOpened(FinishOpen(r));
+	TAudioOpened opened = TheRoute == EMidi ? wait.iMidiOpened : wait.iOpened;
+	opened(FinishOpen(r));
 }
 
 EXPORT_C TInt Pmb8876Dsp::SetPlaybackVolume(TInt aSpeaker, TInt aReceiver) {
@@ -382,12 +447,18 @@ EXPORT_C TInt Pmb8876Dsp::ClosePlayback() {
 EXPORT_C TInt Pmb8876Dsp::ClosePlayback(TUint aChannel) {
 	if (aChannel >= 2 || !ThePcm[aChannel].iOpen)
 		return KErrNotReady;
+	if (ThePcm[aChannel].iMidi)
+		ArmNotification(TheMidiDfc, NULL);
 	NotifyPlayback(aChannel, NULL);
 	TPcmConfig& config = ThePcm[aChannel];
 	TInt r = config.iStarted ? ConfigurePcm(aChannel, EFalse) : KErrNone;
-	DSP_COM_CLEAR = KPcmFlag[aChannel];
+	DSP_COM_CLEAR = config.iMidi ? KDspMidiFlag : KPcmFlag[aChannel];
 	TBool last = !ThePcm[1 - aChannel].iOpen;
 	TInt close = RunScript(last ? TAudioScript::EClose : TAudioScript::ERemove, last ? 0 : aChannel);
+	if (config.iMidi) {
+		TheMidiVolume = -1;
+		TheMidiVoiceGain = EFalse;
+	}
 	config = TPcmConfig();
 	if (last) {
 		if (TheRoute != EReceiverPcm)
@@ -397,25 +468,28 @@ EXPORT_C TInt Pmb8876Dsp::ClosePlayback(TUint aChannel) {
 	return r == KErrNone ? close : r;
 }
 
-static TInt OpenRoute(TPlaybackRoute aRoute, TUint8 aRate) {
+static TInt OpenRoute(TPlaybackRoute aRoute, TUint8 aRate, TInt aVolume = -1) {
 	TPmb8876DspVersion version;
 	TInt r = Pmb8876Dsp::GetVersion(version);
 	if (r != KErrNone)
 		return r;
 	if (version.iMaskRom != 0x0801 || static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid != KHwidEl71)
 		return KErrNotSupported;
-	if (ThePlaybackOpen)
+	if (ThePlaybackOpen || TheUpload)
 		return KErrInUse;
 	r = DspCommand(0, KIdle, NULL, 0);
 	if (r != KErrNone)
 		return r;
+	TheMidiVolume = aVolume;
+	ThePcm[0].iMidi = aRoute == EMidi;
 	TheRoute = aRoute;
 	TheTone = TToneRoute();
 	if (TheRoute != EReceiverPcm)
 		AcquirePins();
-	DSP_COM_CLEAR = KPcmFlag[0] | KPcmFlag[1];
+	DSP_COM_CLEAR = KPcmFlag[0] | KPcmFlag[1] | KDspMidiFlag;
 	ThePlaybackOpen = ETrue;
 	TheOutputRate = aRate;
+	ThePcm[0].iRateSelector = aRate;
 	ThePcm[0].iOpen = ETrue;
 	ThePcm[0].iGainQ15 = 32768;
 	r = RunScript(TAudioScript::EOpen);
@@ -424,6 +498,46 @@ static TInt OpenRoute(TPlaybackRoute aRoute, TUint8 aRate) {
 
 EXPORT_C TInt Pmb8876Dsp::OpenPlayback() {
 	return OpenPlayback(0, 48000);
+}
+
+EXPORT_C TBool Pmb8876Dsp::IsMidiChannel(TUint aChannel) {
+	return aChannel < 2 && ThePcm[aChannel].iMidi;
+}
+
+static TBool CanAddSource(TBool aMidi) {
+	return (TheRoute == ESpeakerPcm || TheRoute == EMidi) && !(aMidi && TheOutputRate == KFreq44) && !(TheWait && TheWait->iOpening);
+}
+
+static TInt AddSource(TUint aChannel, TBool aMidi, TInt aRateHz = 0) {
+	TPcmConfig& config = ThePcm[aChannel];
+	if (!CanAddSource(aMidi) || config.iOpen || TheUpload)
+		return KErrInUse;
+	config.iRateSelector = TheOutputRate;
+	if (!aMidi && (aChannel || ThePcm[1].iMidi) && TheRoute == ESpeakerPcm) {
+		// Select the 32 kHz add table by conversion ratio for the running sink.
+		config.iRateSelector = aRateHz == 8000 ? KFreq8 : aRateHz == 22050 ? KFreq16 : KFreq32;
+	}
+	config.iOpen = ETrue;
+	config.iGainQ15 = 32768;
+	config.iMidi = aMidi;
+	DSP_COM_CLEAR = aMidi ? KDspMidiFlag : KPcmFlag[aChannel];
+	TInt r = RunScript(TAudioScript::EAdd, aChannel);
+	TInt words = (aRateHz == 22050 || aRateHz == 8000) ? KDspPcmWords / 2 : KDspPcmWords;
+	if (r == KErrNone && config.iWords != (aMidi ? KMidiWords : words))
+		r = KErrNotSupported;
+	if (r == KErrNone && !aMidi && ThePcm[1 - aChannel].iMidi) {
+		TInt volume = TheMidiVolume;
+		TheMidiVolume = -1;
+		if (volume >= 0)
+			r = RunScript(TAudioScript::ESetVolume);
+		if (r == KErrNone)
+			TheMidiVoiceGain = ETrue;
+		else
+			TheMidiVolume = volume;
+	}
+	if (r != KErrNone)
+		Pmb8876Dsp::ClosePlayback(aChannel);
+	return r;
 }
 
 EXPORT_C TInt Pmb8876Dsp::OpenPlayback(TUint aChannel, TInt aRateHz) {
@@ -436,32 +550,13 @@ EXPORT_C TInt Pmb8876Dsp::OpenPlayback(TUint aChannel, TInt aRateHz) {
 			return KErrNotSupported;
 		return OpenRoute(ESpeakerPcm, aRateHz == 44100 ? KFreq44 : KFreq48);
 	}
-	TPcmConfig& config = ThePcm[aChannel];
-	if (TheRoute != ESpeakerPcm || config.iOpen || (TheWait && TheWait->iOpening))
-		return KErrInUse;
 	if (TheOutputRate == KFreq44) {
 		if (aRateHz != (aChannel ? 22050 : 44100))
 			return KErrInUse;
-	} else if (aRateHz != 48000 && !(aChannel && aRateHz == 8000)) {
+	} else if (aRateHz != 48000 && !(aChannel && TheRoute == ESpeakerPcm && aRateHz == 8000)) {
 		return KErrInUse;
 	}
-	// Select the 32 kHz add table by conversion ratio for the running sink.
-	if (aChannel) {
-		if (aRateHz == 8000)
-			config.iRateSelector = KFreq8;
-		else
-			config.iRateSelector = aRateHz == 22050 ? KFreq16 : KFreq32;
-	}
-	config.iOpen = ETrue;
-	config.iGainQ15 = 32768;
-	DSP_COM_CLEAR = KPcmFlag[aChannel];
-	TInt r = RunScript(TAudioScript::EAdd, aChannel);
-	TInt words = aRateHz < 44100 ? KDspPcmWords / 2 : KDspPcmWords;
-	if (r == KErrNone && config.iWords != words)
-		r = KErrNotSupported;
-	if (r != KErrNone)
-		ClosePlayback(aChannel);
-	return r;
+	return AddSource(aChannel, EFalse, aRateHz);
 }
 
 EXPORT_C TInt Pmb8876Dsp::OpenReceiver() {
@@ -474,7 +569,7 @@ EXPORT_C TInt Pmb8876Dsp::SetPlaybackGain(TUint aChannel, TInt aGainQ15) {
 	const TPcmConfig& config = ThePcm[aChannel];
 	if (!config.iOpen || (TheWait && TheWait->iOpening))
 		return KErrNotReady;
-	if (TheRoute != ESpeakerPcm)
+	if (config.iMidi || (TheRoute != ESpeakerPcm && TheRoute != EMidi))
 		return KErrNotSupported;
 	ThePcm[aChannel].iGainQ15 = aGainQ15;
 	return KErrNone;
@@ -502,14 +597,14 @@ EXPORT_C TBool Pmb8876Dsp::PlaybackReady() {
 }
 
 EXPORT_C TBool Pmb8876Dsp::PlaybackReady(TUint aChannel) {
-	return aChannel < 2 && !(DSP_COM_STATUS & KPcmFlag[aChannel]);
+	return aChannel < 2 && !ThePcm[aChannel].iMidi && !(DSP_COM_STATUS & KPcmFlag[aChannel]);
 }
 
 EXPORT_C TInt Pmb8876Dsp::CheckPlaybackProcessed(TUint aChannel) {
 	if (aChannel >= 2)
 		return KErrArgument;
 	const TPcmConfig& config = ThePcm[aChannel];
-	if (!config.iStarted || TheRoute == EReceiverPcm)
+	if (!config.iStarted || config.iMidi || TheRoute == EReceiverPcm)
 		return KErrNotReady;
 	if (!PlaybackReady(aChannel))
 		return KErrInUse;
@@ -534,7 +629,8 @@ EXPORT_C TInt Pmb8876Dsp::WritePlayback(TUint aChannel, const TUint16* aSamples,
 }
 
 EXPORT_C TInt Pmb8876Dsp::PreparePlayback(TUint aChannel, const TUint16* aSamples, TInt aWords) {
-	if (aChannel >= 2 || !ThePcm[aChannel].iOpen || TheRoute == ELocalTone || (TheWait && TheWait->iOpening))
+	if (aChannel >= 2 || !ThePcm[aChannel].iOpen || ThePcm[aChannel].iMidi ||
+		TheRoute == ELocalTone || (TheWait && TheWait->iOpening))
 		return KErrNotReady;
 	TPcmConfig& config = ThePcm[aChannel];
 	if (aWords < 0 || aWords > config.iWords || (TheRoute != EReceiverPcm && (aWords & 1)) || (aWords && !aSamples))
@@ -571,4 +667,160 @@ EXPORT_C TInt Pmb8876Dsp::PublishPlayback(TUint aChannel) {
 	else
 		DSP_COM_CLEAR = KPcmFlag[aChannel];
 	return r;
+}
+
+TInt DspRestartAudio() {
+	if (ThePlaybackOpen || TheUpload)
+		return KErrInUse;
+	TInt r = DspRestart();
+	TheBankState = r == KErrNone ? EBankEmpty : EBankFailed;
+	return r;
+}
+
+TMidiUpload::TMidiUpload(TDfcQue* aQueue, TAudioOpened aComplete)
+	: iDfc(Advance, this, aQueue, 1), iComplete(aComplete), iOffset(0) {
+}
+
+TInt TMidiUpload::Submit() {
+	TInt count = Min(255, KBankWords - iOffset);
+	iLength = count | (iOffset ? 0 : 0x8000);
+	for (TInt i = 0; i < count; ++i)
+		TheMailbox[i + 1] = KMidiBank[iOffset + i];
+	TheMailbox[0] = iLength;
+	TInt r = iTimer.OneShot(NKern::TimerTicks(KMidiTimeoutMs), iDfc);
+	if (r != KErrNone)
+		return r;
+	ArmNotification(TheMidiDfc, &iDfc);
+	r = DspCommand(iOffset ? 1 : 2, KMidiUpload, NULL, 0);
+	if (r != KErrNone) {
+		ArmNotification(TheMidiDfc, NULL);
+		iTimer.Cancel();
+		iDfc.Cancel();
+		return r;
+	}
+	iOffset += count;
+	return KRequestPending;
+}
+
+void TMidiUpload::Advance(TAny* aSelf) {
+	TMidiUpload* upload = static_cast<TMidiUpload*>(aSelf);
+	ArmNotification(TheMidiDfc, NULL);
+	upload->iTimer.Cancel();
+	upload->iDfc.Cancel();
+	TUint16 status = TheMailbox[0];
+	TInt r = KErrNone;
+	if (status != KMidiReady) {
+		Kern::Printf("DSP MIDI bank offset %d status %04x", upload->iOffset, status);
+		r = status == upload->iLength ? KErrTimedOut : KErrCorrupt;
+	} else if (upload->iOffset < KBankWords) {
+		r = upload->Submit();
+		if (r == KRequestPending)
+			return;
+	} else {
+		TheBankState = EBankLoaded;
+	}
+	if (r != KErrNone)
+		TheBankState = EBankFailed;
+	TAudioOpened complete = upload->iComplete;
+	TheUpload = NULL;
+	delete upload;
+	complete(r);
+}
+
+EXPORT_C TInt Pmb8876Dsp::LoadMidiBank(TDfcQue* aQueue, TAudioOpened aComplete) {
+	if (!aQueue || !aComplete)
+		return KErrArgument;
+	if (TheUpload || ThePcm[0].iMidi || ThePcm[1].iMidi || (ThePcm[0].iOpen && ThePcm[1].iOpen))
+		return KErrInUse;
+	if (ThePlaybackOpen && !CanAddSource(ETrue))
+		return KErrInUse;
+	if (TheBankState == EBankLoaded)
+		return KErrNone;
+	if (TheBankState == EBankFailed) {
+		TInt r = DspRestartAudio();
+		if (r != KErrNone)
+			return r;
+	}
+	TPmb8876DspVersion version;
+	TInt r = GetVersion(version);
+	if (r != KErrNone)
+		return r;
+	if (version.iMaskRom != 0x0801)
+		return KErrNotSupported;
+	TheUpload = new TMidiUpload(aQueue, aComplete);
+	if (!TheUpload)
+		return KErrNoMemory;
+	r = TheUpload->Submit();
+	if (r != KRequestPending) {
+		TheBankState = EBankFailed;
+		delete TheUpload;
+		TheUpload = NULL;
+	}
+	return r;
+}
+
+EXPORT_C TInt Pmb8876Dsp::OpenMidi(TAudioOpened aOpened) {
+	return DspOpenMidi(aOpened, -1);
+}
+
+TInt DspSetMidiVolume(TInt aVolume) {
+	if (TheMidiVoiceGain || aVolume == TheMidiVolume)
+		return KErrNone;
+	TInt previous = TheMidiVolume;
+	TheMidiVolume = aVolume;
+	TInt r = RunScript(TAudioScript::ESetVolume);
+	if (r != KErrNone) {
+		TheMidiVolume = previous;
+		RunScript(TAudioScript::ESetVolume);
+	}
+	return r;
+}
+
+TInt DspOpenMidi(void (*aOpened)(TInt), TInt aVolume) {
+	if (!aOpened)
+		return KErrArgument;
+	if (!TheWait || TheBankState != EBankLoaded)
+		return KErrNotReady;
+	if (ThePlaybackOpen) {
+		if (ThePcm[0].iMidi || ThePcm[1].iMidi)
+			return KErrInUse;
+		TInt r = AddSource(ThePcm[0].iOpen ? 1 : 0, ETrue);
+		if (r == KErrNone)
+			TheMidiVoiceGain = ETrue;
+		return r;
+	}
+	TInt r = OpenRoute(EMidi, KFreq48, aVolume);
+	if (r == KRequestPending)
+		TheWait->iMidiOpened = aOpened;
+	return r;
+}
+
+EXPORT_C TInt Pmb8876Dsp::WriteMidi(const TUint16* aFrame, TDfc* aReady) {
+	if (!aFrame)
+		return KErrArgument;
+	TUint channel = ThePcm[1].iMidi ? 1 : 0;
+	if (!ThePcm[channel].iMidi || TheWait->iOpening)
+		return KErrNotReady;
+	if (DSP_COM_STATUS & KDspMidiFlag)
+		return KErrInUse;
+	for (TInt i = 0; i < KDspMidiFrameWords; ++i)
+		TheMailbox[i] = aFrame[i];
+	DSP_COM_SET = KDspMidiFlag;
+	TPcmConfig& config = ThePcm[channel];
+	if (!config.iStarted) {
+		TInt r = ConfigurePcm(channel, ETrue);
+		if (r != KErrNone)
+			return r;
+		config.iStarted = ETrue;
+	}
+	ArmNotification(TheMidiDfc, aReady);
+	return KErrNone;
+}
+
+TBool DspMidiVoiceGain() {
+	return TheMidiVoiceGain;
+}
+
+TBool DspMidiAt48kHz() {
+	return TheRoute == ESpeakerPcm;
 }

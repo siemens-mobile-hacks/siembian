@@ -1,0 +1,10 @@
+target midishared.exe
+targettype exe
+sourcepath .
+source shared.cpp
+library euser.lib
+secureid 0x101f457f
+vendorid 0x101fb657
+capability MultimediaDD CommDD WriteDeviceData PowerMgmt
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

@@ -17,6 +17,10 @@ public:
 	IMPORT_C static TInt GetVersion(TPmb8876DspVersion& aVersion);
 	IMPORT_C static TInt CheckRuntime();
 	IMPORT_C static TInt InitAudio(TDfcQue* aQueue, TAudioOpened aOpened);
+	IMPORT_C static TInt LoadMidiBank(TDfcQue* aQueue, TAudioOpened aComplete);
+	IMPORT_C static TInt OpenMidi(TAudioOpened aOpened);
+	IMPORT_C static TInt WriteMidi(const TUint16* aFrame, TDfc* aReady);
+	IMPORT_C static TBool IsMidiChannel(TUint aChannel);
 	IMPORT_C static void NotifyPlayback(TUint aChannel, TDfc* aDfc);
 	IMPORT_C static TInt OpenTone();
 	IMPORT_C static TInt SetTone(TInt aFirst, TInt aSecond, TInt aThird);
@@ -39,8 +43,11 @@ public:
 
 const TInt KDspPcmWords = 640;
 const TInt KDspReceiverWords = 160;
+const TUint16 KDspMidiFlag = 1 << 10;
+const TInt KDspMidiFrameWords = 256;
 void DspDispatchAudio(TAny* aPtr);
 TInt DspInit();
+TInt DspRestart();
 TInt DspCommand(TInt aPipe, TUint16 aCommand, const TUint16* aParams, TInt aWords);
 TPtrC8 DspUserRom(TUint16 aMask);
 
