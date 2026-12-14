@@ -1,12 +1,16 @@
 #include <e32debug.h>
 #include "../audio_script.h"
 
-static TInt CheckSpeaker(TAudioScript& aScript) {
+static void SelectSpeaker(TAudioScript& aScript) {
 	aScript.iSelectors[TAudioScript::EFormat] = 10;
 	aScript.iSelectors[TAudioScript::EMMiOpt] = 2;
 	aScript.iSelectors[TAudioScript::EVolume] = 7;
 	aScript.iSelectors[TAudioScript::ESMVoice] = 8;
 	aScript.iSelectors[TAudioScript::ESampleChn] = 1;
+}
+
+static TInt CheckSpeaker(TAudioScript& aScript) {
+	SelectSpeaker(aScript);
 	TInt r = aScript.Start(TAudioScript::EOpen);
 	if (r != KErrNone)
 		return r;
@@ -17,6 +21,7 @@ static TInt CheckSpeaker(TAudioScript& aScript) {
 		0x7486, 0x0000, 0x0107, 0x0203, 0x400c, 0x4104, 0x803f
 	};
 	const TInt KJobCount = sizeof(KJobs) / sizeof(TUint16);
+	TAudioJobs installed = TAudioJobs();
 	TInt jobs = 0;
 	TBool pcm = EFalse;
 	TBool gain = EFalse;
@@ -26,6 +31,7 @@ static TInt CheckSpeaker(TAudioScript& aScript) {
 		if (command.iOpcode == EDConfJTab) {
 			if (jobs >= KJobCount || args[0] != command.iCount - 1 || args[1] != KJobs[jobs])
 				return 1;
+			installed.Record(TInt16(args[0]), args[1]);
 			++jobs;
 		} else if (command.iOpcode == EDConfPcmA) {
 			pcm = command.iCount == 4 && args[0] == 640 && args[1] == 0xd6db && args[2] == 640 && args[3] == 0x400;
@@ -36,15 +42,55 @@ static TInt CheckSpeaker(TAudioScript& aScript) {
 	if (r != KErrEof || jobs != KJobCount || !pcm || !gain)
 		return 2;
 
+	if (installed.UpdateSelector(7) != 0x0107 || installed.UpdateSelector(0x6016) != 0x6096)
+		return 20;
+	installed.Record(-2, 0x6016);
+	if (installed.UpdateSelector(0x6006) != 0x7406)
+		return 21;
+	installed.Record(1, 0x6021);
+	if (installed.UpdateSelector(0x6016) != KErrNotReady || installed.UpdateSelector(7) != 0x0107)
+		return 22;
+
 	r = aScript.Start(TAudioScript::EClose);
 	if (r != KErrNone)
 		return r;
 	TBool reset = EFalse;
 	while ((r = aScript.Next(command)) == KErrNone) {
-		if (command.iOpcode == EDConfJTab)
+		if (command.iOpcode == EDConfJTab) {
+			installed.Record(TInt16(command.iArgs[0]), command.iArgs[1]);
 			reset = command.iCount == 2 && command.iArgs[0] == 1 && command.iArgs[1] == 1;
+		}
 	}
-	return r == KErrEof && reset ? KErrNone : 3;
+	return r == KErrEof && reset && installed.UpdateSelector(7) == KErrNotReady ? KErrNone : 3;
+}
+
+static TInt CheckE71Speaker(TAudioScript& aScript) {
+	SelectSpeaker(aScript);
+	TInt r = aScript.Start(TAudioScript::EOpen, TAudioScript::EE71);
+	if (r != KErrNone)
+		return r;
+	TAudioCommand command;
+	TAudioJobs installed = TAudioJobs();
+	TBool input = EFalse;
+	TBool gain = EFalse;
+	TBool compressor = EFalse;
+	while ((r = aScript.Next(command)) == KErrNone) {
+		const TUint16* args = command.iArgs;
+		if (command.iOpcode == EDConfLib) {
+			input = command.iCount == 14 && args[10] == 0;
+		} else if (command.iOpcode == EDConfJTab) {
+			installed.Record(TInt16(args[0]), args[1]);
+			if (args[1] == 0x6ab9)
+				compressor = command.iCount == 14 && args[2] == 0x0bfe && args[3] == 0x3000;
+		} else if (command.iOpcode == EASetAmpG) {
+			gain = command.iCount == 2 && args[0] == 4 && args[1] == 23;
+		}
+	}
+	if (r != KErrEof || !input || !gain || !compressor)
+		return 23;
+	if (installed.UpdateSelector(0x6017) != 0x6697 || installed.UpdateSelector(0x6016) != KErrNotReady)
+		return 24;
+	return KErrNone;
 }
 
 static TInt CheckVolume(TAudioScript& aScript) {
@@ -126,6 +172,8 @@ GLDEF_C TInt E32Main() {
 	TAudioScript script;
 	memclr(script.iSelectors, sizeof(script.iSelectors));
 	TInt r = CheckSpeaker(script);
+	if (r == KErrNone)
+		r = CheckE71Speaker(script);
 	if (r == KErrNone)
 		r = CheckVolume(script);
 	if (r == KErrNone)

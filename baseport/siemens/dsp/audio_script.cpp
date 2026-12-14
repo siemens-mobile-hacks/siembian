@@ -1,25 +1,65 @@
 #include <e32cmn.h>
 #include "audio_script.h"
 
-static const TUint16 KScript[] = {
+static const TUint16 KEl71Script[] = {
 #include <el71-audio.inc>
 };
-const TInt KScriptWords = sizeof(KScript) / sizeof(TUint16);
+static const TUint16 KE71Script[] = {
+#include <e71-audio.inc>
+};
 const TInt KCountMask = 0x3f;
 const TInt KAbsolute = 0x40;
 const TInt KPacked = 0x80;
 
-TInt TAudioScript::Start(TEntry aEntry) {
+void TAudioJobs::Record(TInt16 aCount, TUint16 aSelector) {
+	TInt group = aSelector >> 13;
+	TInt slot = (aSelector >> 8) & 31;
+	TInt job = aSelector & 0x7f;
+	if (aCount > 0) {
+		if (job == 1) {
+			memclr(iSlots, sizeof(iSlots));
+			memclr(iGroupFlags, sizeof(iGroupFlags));
+			iSlots[0][0] = 1;
+		} else if (job == 0x21) {
+			memclr(iSlots[group], sizeof(iSlots[group]));
+			if (!group)
+				iSlots[0][0] = 1;
+		} else {
+			iSlots[group][slot] = job + 1;
+		}
+	}
+	// P:4745 and P:4782..4785 replace the group flag even for a signed update.
+	iGroupFlags[group] = aSelector & 0x80;
+}
+
+TInt TAudioJobs::UpdateSelector(TUint16 aJob) const {
+	TInt group = aJob >> 13;
+	TInt job = aJob & 0x7f;
+	for (TInt slot = 0; slot < 32; ++slot) {
+		if (iSlots[group][slot] == job + 1)
+			return (group << 13) | (slot << 8) | iGroupFlags[group] | job;
+	}
+	return KErrNotReady;
+}
+
+TInt TAudioScript::Start(TEntry aEntry, TModel aModel) {
+	if (aModel == EE71) {
+		iScript = KE71Script;
+		iScriptWords = sizeof(KE71Script) / sizeof(TUint16);
+	} else {
+		iScript = KEl71Script;
+		iScriptWords = sizeof(KEl71Script) / sizeof(TUint16);
+	}
 	iDepth = 0;
 	iBank = 0;
 	memclr(iIndices, sizeof(iIndices));
-	return Enter(KScript[aEntry]);
+	return Enter(iScript[aEntry]);
 }
 
 TInt TAudioScript::Enter(TInt aPc) {
-	if (iDepth == KMaxDepth || aPc >= KScriptWords)
+	if (iDepth == KMaxDepth || aPc >= iScriptWords)
 		return KErrCorrupt;
-	TUint16 header = KScript[aPc++];
+	TUint16 header = iScript[aPc++];
 	TInt selector = header >> 9;
 	if (selector >= 16)
 		return KErrNotSupported;
@@ -27,29 +67,29 @@ TInt TAudioScript::Enter(TInt aPc) {
 	if (selector && value >= (header & KCountMask))
 		return KErrNotSupported;
 	for (TInt i = 0; i < value; ++i) {
-		if (aPc >= KScriptWords)
+		if (aPc >= iScriptWords)
 			return KErrCorrupt;
-		TUint16 branch = KScript[aPc];
+		TUint16 branch = iScript[aPc];
 		aPc += (branch >> 10) ? (branch & 0x3ff) : 1;
 	}
-	if (aPc >= KScriptWords)
+	if (aPc >= iScriptWords)
 		return KErrCorrupt;
 	TFrame& frame = iStack[iDepth++];
-	frame.iRemaining = KScript[aPc] >> 10;
+	frame.iRemaining = iScript[aPc] >> 10;
 	frame.iPc = aPc + 1;
 	return KErrNone;
 }
 
 TInt TAudioScript::Decode(TFrame& aFrame, TAudioCommand& aCommand) {
 	TInt& pc = aFrame.iPc;
-	if (pc >= KScriptWords)
+	if (pc >= iScriptWords)
 		return KErrCorrupt;
-	TUint16 word = KScript[pc++];
+	TUint16 word = iScript[pc++];
 	TBool packed = word & KPacked;
 	TInt count = word & KCountMask;
 	TInt words = packed ? (count + 1) / 2 : count;
 	TInt fixed = pc;
-	if (pc + words > KScriptWords)
+	if (pc + words > iScriptWords)
 		return KErrCorrupt;
 	pc += words;
 	TInt variable = fixed + 1;
@@ -57,11 +97,11 @@ TInt TAudioScript::Decode(TFrame& aFrame, TAudioCommand& aCommand) {
 	if ((word >> 9) == ECallFunT) {
 		if (!words)
 			return KErrCorrupt;
-		fixed = KScript[fixed];
-		if (fixed + 3 > KScriptWords)
+		fixed = iScript[fixed];
+		if (fixed + 3 > iScriptWords)
 			return KErrCorrupt;
-		mask = (TUint32(KScript[fixed]) << 16) | KScript[fixed + 1];
-		word = KScript[fixed + 2];
+		mask = (TUint32(iScript[fixed]) << 16) | iScript[fixed + 1];
+		word = iScript[fixed + 2];
 		fixed += 3;
 		count = word & KCountMask;
 	}
@@ -73,9 +113,9 @@ TInt TAudioScript::Decode(TFrame& aFrame, TAudioCommand& aCommand) {
 	for (TInt i = 0; i < count; ++i) {
 		TBool overrideArg = mask & (1u << i);
 		TInt& source = overrideArg ? variable : fixed;
-		if (source >= KScriptWords || (overrideArg && source >= pc))
+		if (source >= iScriptWords || (overrideArg && source >= pc))
 			return KErrCorrupt;
-		TUint16 data = KScript[source];
+		TUint16 data = iScript[source];
 		if (packed) {
 			args[i] = (i & 1) ? (data & 0xff) : (data >> 8);
 			if (i & 1)
@@ -90,8 +130,8 @@ TInt TAudioScript::Decode(TFrame& aFrame, TAudioCommand& aCommand) {
 			if (count != 1 || args[0] > 1)
 				return KErrCorrupt;
 			TInt index = 4 + args[0] * 6;
-			args[0] = KScript[index];
-			args[1] = KScript[index + 1];
+			args[0] = iScript[index];
+			args[1] = iScript[index + 1];
 			aCommand.iCount = 2;
 			break;
 		}

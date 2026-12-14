@@ -1,5 +1,5 @@
 include_dir := $(subst \,/,$(EPOCROOT))epoc32/include
-headers := $(include_dir)/siemens-dsp-0800.inc $(include_dir)/siemens-dsp-0801.inc $(include_dir)/el71-audio.inc
+headers := $(include_dir)/siemens-dsp-0800.inc $(include_dir)/siemens-dsp-0801.inc $(include_dir)/el71-audio.inc $(include_dir)/e71-audio.inc
 
 MAKMAKE: $(headers)
 
@@ -7,7 +7,7 @@ $(include_dir)/siemens-dsp-%.inc: pmb8876-%.bin
 	xxd -i < $< > $@.tmp
 	mv $@.tmp $@
 
-$(include_dir)/el71-audio.inc: el71-audio.bin
+$(include_dir)/%-audio.inc: %-audio.bin
 	od -An -v -tu2 --endian=little $< | sed 's/ *$$//; s/  */, /g; s/^, //; s/$$/,/' > $@.tmp
 	mv $@.tmp $@
 
