@@ -19,7 +19,7 @@ def run_guest(directory, mode):
 	cmd = ["tools/run.sh", directory / "test.bin", serial, "--rw"]
 	wav = directory / "test.wav"
 	capture = mode in ("click", "tails", "underrun")
-	if mode == "click":
+	if mode in ("click", "tails"):
 		cmd.extend(["--trace-io", "PMIC"])
 	if capture:
 		cmd.extend(["--", "-audio", f"wav,path={wav},out.frequency=48000", "-monitor", "stdio"])
@@ -49,9 +49,13 @@ def run_guest(directory, mode):
 		counts = re.findall(r"Mdaif: (\d+) writes, \d+ ticks, (\d+) silence blocks, close 0", output)
 		if counts != [("85", "3"), ("24", "3")]:
 			raise ValueError(f"Unexpected underrun counts: {counts}")
-	if mode == "click":
+	if mode in ("click", "tails"):
 		trace = (directory / "emu.log").read_text(errors="replace")
 		mono = re.findall(r"WRITE\[1\] 42: (..)", trace)
+	if mode == "tails":
+		if mono != ["02", "00"] * 8:
+			raise ValueError(f"Expected one speaker enable and disable per stream, got {mono}")
+	elif mode == "click":
 		triggers = [value for value in mono if int(value, 16) & 8]
 		expected = ["08"] * 2
 		if triggers != expected:

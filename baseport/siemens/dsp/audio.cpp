@@ -357,12 +357,6 @@ static TInt OpenPcm(TBool aReceiver) {
 	if (!TheReceiver)
 		AcquirePins();
 	DSP_COM_CLEAR = KPcmFlag;
-	r = RunScript(TAudioScript::EClose);
-	if (r != KErrNone) {
-		if (!TheReceiver)
-			ReleasePins();
-		return r;
-	}
 	ThePlaybackOpen = ETrue;
 	ThePcm = TPcmConfig();
 	r = RunScript(TAudioScript::EOpen);
