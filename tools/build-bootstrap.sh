@@ -34,7 +34,7 @@ for source in "$EKA/kernel/arm/bootmain.s" "$EKA/kernel/arm/bootcpu.s" "$EKA/ker
 	objects="$objects $OUT/$name.o"
 done
 
-for source in "$ASSP/bootstrap/pmb8876_init.cpp" "$BOOTSTRAP/$VARIANT"_init.cpp; do
+for source in "$ASSP/bootstrap/pmb8876_init.cpp" "$BOOTSTRAP/$VARIANT"_init.cpp "$BOOTSTRAP/bootcore.cpp"; do
 	name="$(basename "$source" .cpp)"
 	arm-none-eabi-g++ -mcpu=arm926ej-s -marm -O2 -std=c++17 -Wall -Wextra -Werror -ffreestanding -fpic \
 		-fno-exceptions -fno-rtti -fno-builtin -I"$ASSP/bootstrap" -I"$ASSP/inc" -I"$PMB887X_DEV" -I"$PMB887X_DEV/gen" \

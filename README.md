@@ -25,6 +25,18 @@ tools/build-rom.sh
 
 TextShell output is `build/simba-sg2-16m.bin`.
 
+The SG2 bootstrap reserves the first 64 KiB of the ROM. Its Siemens
+v2.0 table provides the read-only BKEY callback for EL71 and E71.
+Bootcore handles authorization. The write service remains unavailable.
+Run `tools/test-bootcore-arm.sh` with qemu-arm installed to exercise
+the linked callback against synthetic EELITE records.
+Run `python3 tools/test-bootcore.py build/simba-sg2-16m.bin`
+to check the entry point, table and directory placement in a fullflash.
+The same check accepts SG2 hybrid images and EL71 firmware slices
+starting at 0xA0080000. A layout pass does not establish that the phone
+can be reflashed. If your recovery procedure depends on the firmware
+BKEY service, keep the stock firmware installed.
+
 On 64 MiB phones the Symbian ROM overlaps the stock file systems. When the
 remaining C: area contains only recognized FFS_0, FFS_1, FFS_2 blocks or fully erased blocks,
 mkflash.py erases the stock blocks in the output image so Symbian can format
