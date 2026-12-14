@@ -2,24 +2,7 @@
 #include <e32svr.h>
 #include <u32hal.h>
 #include "../../isi/test/isc.h"
-
-class RMdaifTest : public RBusLogicalChannel {
-public:
-	using RBusLogicalChannel::DoControl;
-	using RBusLogicalChannel::DoRequest;
-
-	TInt Open(TInt aMajor = 1) {
-		_LIT(KName, "MdaifDriver");
-		return DoCreate(KName, TVersion(aMajor, 0, 1), KNullUnit, NULL, NULL, EOwnerProcess);
-	}
-};
-
-struct TMap {
-	TUint32 iAddress;
-	TUint32 iSize;
-	TUint8** iResult;
-	TUint32 iWritable;
-};
+#include "mdaif_test.h"
 
 static TInt CheckRate(RIscTest& aIsc, const TDesC8& aWrite, const TDesC8& aDone, TInt aDurationMs, TInt aPeriod) {
 	TBuf8<24> wrap(aWrite);
@@ -157,9 +140,7 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 	_LIT8(KDone, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\x35\x00\x00\x00\x00\x0f\x00");
 	_LIT8(KRejected, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\xf0\x01\x34\x00\x00\x00\x00");
 
-	const TDesC8* start = &KStart();
-	const TDesC8* stop = &KStop();
-	if (aIsc.DoControl(17, &start) != KErrNone || aIsc.DoControl(17, &stop) != KErrNone ||
+	if (aIsc.Send(KStart) != KErrNone || aIsc.Send(KStop) != KErrNone ||
 		aIsc.Receive(KStarted) != KErrNone || aIsc.Receive(KStopped) != KErrNone) {
 		return 40;
 	}
@@ -191,8 +172,7 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 		return 20;
 
 	wrap[14] = 0;
-	const TDesC8* frame = &wrap;
-	if (aIsc.DoControl(17, &frame) != KErrNone || aIsc.Exchange(KStop, KStopped) != KErrNone)
+	if (aIsc.Send(wrap) != KErrNone || aIsc.Exchange(KStop, KStopped) != KErrNone)
 		return 21;
 	User::After(40000);
 	if (aIsc.Exchange(KWrite, KRejected) != KErrNone)

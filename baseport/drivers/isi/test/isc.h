@@ -30,9 +30,13 @@ public:
 		return status.Int();
 	}
 
-	TInt Exchange(const TDesC8& aRequest, const TDesC8& aExpected) {
+	TInt Send(const TDesC8& aRequest) {
 		const TDesC8* frame = &aRequest;
-		TInt r = DoControl(17, &frame);
+		return DoControl(17, &frame);
+	}
+
+	TInt Exchange(const TDesC8& aRequest, const TDesC8& aExpected) {
+		TInt r = Send(aRequest);
 		if (r != KErrNone)
 			return r;
 		return Receive(aExpected);
@@ -40,16 +44,21 @@ public:
 
 	TInt Receive(const TDesC8& aExpected) {
 		TBuf8<64> reply;
+		TInt r = ReceiveFrame(reply);
+		if (r != KErrNone)
+			return r;
+		return reply == aExpected ? KErrNone : KErrCorrupt;
+	}
+
+	TInt ReceiveFrame(TDes8& aReply) {
 		TPckgBuf<TUint16> needed;
 		TRequestStatus status = KRequestPending;
-		TAny* args[] = {&status, &reply, &needed};
+		TAny* args[] = {&status, &aReply, &needed};
 		TInt r = DoControl(4, args);
 		if (r != KErrNone)
 			return r;
 		User::WaitForRequest(status);
-		if (status != KErrNone)
-			return status.Int();
-		return reply == aExpected ? KErrNone : KErrCorrupt;
+		return status.Int();
 	}
 };
 

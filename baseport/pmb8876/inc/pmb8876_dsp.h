@@ -21,6 +21,8 @@ public:
 	IMPORT_C static TInt OpenPlayback();
 	IMPORT_C static TInt OpenReceiver();
 	IMPORT_C static TInt SetPlaybackVolume(TInt aSpeaker, TInt aReceiver);
+	IMPORT_C static TInt PreparePlayback(TUint aChannel, const TUint16* aSamples, TInt aWords);
+	IMPORT_C static TInt PublishPlayback(TUint aChannel);
 	IMPORT_C static TInt WritePlayback(const TUint16* aSamples, TInt aWords);
 	IMPORT_C static TBool PlaybackReady();
 	IMPORT_C static TInt ClosePlayback();

@@ -28,6 +28,7 @@ struct TPcmConfig {
 	TUint16 iWords;
 	TUint16 iAddress;
 	TUint16 iActive;
+	TBool iPrepared;
 	TUint16 iMode;
 };
 
@@ -381,11 +382,18 @@ EXPORT_C TBool Pmb8876Dsp::PlaybackReady() {
 }
 
 EXPORT_C TInt Pmb8876Dsp::WritePlayback(const TUint16* aSamples, TInt aWords) {
-	if (!ThePlaybackOpen || (TheWait && TheWait->iOpening))
+	TInt r = PreparePlayback(0, aSamples, aWords);
+	if (r != KErrNone)
+		return r;
+	return PublishPlayback(0);
+}
+
+EXPORT_C TInt Pmb8876Dsp::PreparePlayback(TUint aChannel, const TUint16* aSamples, TInt aWords) {
+	if (aChannel || !ThePlaybackOpen || (TheWait && TheWait->iOpening))
 		return KErrNotReady;
 	if (aWords < 0 || aWords > ThePcm.iWords || (!TheReceiver && (aWords & 1)) || (aWords && !aSamples))
 		return KErrArgument;
-	if (!PlaybackReady())
+	if (ThePcm.iPrepared || !PlaybackReady())
 		return KErrInUse;
 	volatile TUint16* pcm = reinterpret_cast<volatile TUint16*>(DSP_RAM_BASE) + (ThePcm.iAddress - KSharedBase);
 	TInt i = 0;
@@ -399,6 +407,14 @@ EXPORT_C TInt Pmb8876Dsp::WritePlayback(const TUint16* aSamples, TInt aWords) {
 	}
 	for (; i < ThePcm.iWords; ++i)
 		pcm[i] = 0;
+	ThePcm.iPrepared = ETrue;
+	return KErrNone;
+}
+
+EXPORT_C TInt Pmb8876Dsp::PublishPlayback(TUint aChannel) {
+	if (aChannel || !ThePlaybackOpen || !ThePcm.iPrepared)
+		return KErrNotReady;
+	ThePcm.iPrepared = EFalse;
 	DSP_COM_SET = KPcmFlag;
 	if (ThePcmStarted)
 		return KErrNone;

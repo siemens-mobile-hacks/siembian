@@ -35,8 +35,16 @@ const TUint16 KMdaifRate8000 = 0x0002;
 const TUint16 KMdaifRate48000 = 0x0200;
 const TInt KMdaifTimeoutMs = 100;
 const TInt KMdaifRefillMs = 7;
+const TInt KReceiverDrainBlocks = 3;
+const TInt KSpeakerPrimeWords = KMdaifBufferSize / sizeof(TInt32);
+const TInt KSpeakerPrimeMs = 24;
 const TInt KMdaifReceiverBytes = KDspReceiverWords * sizeof(TInt16);
 const TInt KMdaifQueueWords = 12 * KDspPcmWords;
+
+const TInt KMdaifRingWords = KMdaifQueueWords + KSpeakerPrimeWords;
+__ASSERT_COMPILE(KMdaifRingWords % KDspPcmWords == 0);
+__ASSERT_COMPILE(KMdaifRingWords % (2 * KMdaifChannelSamples) == 0);
+__ASSERT_COMPILE(KMdaifVoiceBytes == 2 * KMdaifReceiverBytes);
 
 class TMdaifPlayback {
 public:
@@ -56,6 +64,8 @@ private:
 	static void CheckOwner(TAny* aSelf);
 	void CancelRefill();
 	TInt WaitForBuffer();
+	void CompleteWrite();
+	TInt PumpReceiver();
 	TInt Pump();
 	TBool HasOwner();
 	TTone iTone;
@@ -80,10 +90,11 @@ private:
 	TUint32 iSubmitted;
 	TInt iOffset;
 	TUint32 iStarted;
+	TInt iConsecutiveSilence;
 	TInt iSilenceBlocks;
 	TInt iWrites;
 	TInt iWords;
-	TUint16 iSamples[KMdaifBufferSize / sizeof(TInt32) + KMdaifQueueWords];
+	TUint16 iSamples[KMdaifRingWords];
 	TIsiFrame iRequest;
 };
 
@@ -289,6 +300,7 @@ TInt TMdaifPlayback::Start(const TIsiFrame& aRequest) {
 	iReceiver = receiver;
 	iStarted = NKern::TickCount();
 	iSubmitted = iStarted;
+	iConsecutiveSilence = 0;
 	iSilenceBlocks = 0;
 	iWrites = 0;
 	if (r == KRequestPending) {
@@ -339,6 +351,10 @@ void TMdaifPlayback::AudioOpened(TInt aResult) {
 	ReplyStream(stream.iRequest, aResult == KErrNone);
 }
 
+static TInt16 PlanarToPcm16(TInt32 aSample) {
+	return Max(-32768, Min(32767, aSample >> 8));
+}
+
 TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 	const TUint8* data = aRequest.iData + EIsiData;
 	if (GetUint16(data) != iSlot || iOpening || iPending)
@@ -355,34 +371,37 @@ TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 	if (position >= size || position % blockBytes)
 		return EFalse;
 
-	NKern::FMWait(&iLock);
-	if (!iAttached) {
-		NKern::FMSignal(&iLock);
-		return EFalse;
-	}
-	const TUint8* buffer = reinterpret_cast<const TUint8*>(iBuffers[iSlot]) + iSlot * KMdaifBufferSize;
-	do {
-		if (iReceiver) {
-			memcpy(iSamples + iWords, buffer + iPosition, blockBytes);
-			iWords += KDspReceiverWords;
-		} else {
+	TBool priming = iWords && iConsecutiveSilence;
+	if (!iReceiver) {
+		NKern::FMWait(&iLock);
+		if (!iAttached) {
+			NKern::FMSignal(&iLock);
+			return EFalse;
+		}
+		const TUint8* buffer = reinterpret_cast<const TUint8*>(iBuffers[iSlot]) + iSlot * KMdaifBufferSize;
+		TInt tail = (iOffset + iWords) % KMdaifRingWords;
+		do {
 			const TInt32* block = reinterpret_cast<const TInt32*>(buffer + iPosition);
 			for (TInt i = 0; i < KMdaifChannelSamples; ++i) {
-				iSamples[iWords++] = block[i] >> 8;
-				iSamples[iWords++] = block[i + KMdaifChannelSamples] >> 8;
+				iSamples[tail++] = PlanarToPcm16(block[i]);
+				iSamples[tail++] = PlanarToPcm16(block[i + KMdaifChannelSamples]);
 			}
-		}
-		iPosition += blockBytes;
-		if (iPosition == size)
-			iPosition = 0;
-	} while (iPosition != position);
-	NKern::FMSignal(&iLock);
+			iWords += 2 * KMdaifChannelSamples;
+			if (tail == KMdaifRingWords)
+				tail = 0;
+			iPosition += blockBytes;
+			if (iPosition == size)
+				iPosition = 0;
+		} while (iPosition != position);
+		NKern::FMSignal(&iLock);
+	}
 	++iWrites;
 	iRequest.iSenderSession = aRequest.iSenderSession;
 	memcpy(iRequest.iData, aRequest.iData, KIsiHeaderSize + 6);
 	iPending = ETrue;
 	CancelRefill();
-	iSubmitted = NKern::TickCount();
+	if (!priming)
+		iSubmitted = NKern::TickCount();
 	if (Pump() == KErrNone)
 		return ETrue;
 	Stop(iSlot);
@@ -455,21 +474,68 @@ TInt TMdaifPlayback::WaitForBuffer() {
 	return r;
 }
 
+void TMdaifPlayback::CompleteWrite() {
+	iPending = EFalse;
+	TPtrC8 response(iRequest.iData + EIsiData, 6);
+	IsiRouter::Reply(iRequest, EMdaifWriteResp, response);
+}
+
+TInt TMdaifPlayback::PumpReceiver() {
+	if (!Pmb8876Dsp::PlaybackReady())
+		return WaitForBuffer();
+	if (!iPending) {
+		TInt r = Pmb8876Dsp::WritePlayback(NULL, 0);
+		if (r != KErrNone)
+			return r;
+		++iSilenceBlocks;
+		if (++iConsecutiveSilence == KReceiverDrainBlocks)
+			return KErrNone;
+		iSubmitted = NKern::TickCount();
+		return WaitForBuffer();
+	}
+
+	NKern::FMWait(&iLock);
+	if (!iAttached) {
+		NKern::FMSignal(&iLock);
+		return KErrCancel;
+	}
+	const TUint16* input = reinterpret_cast<const TUint16*>(iBuffers[iSlot] + iSlot * KMdaifBufferSize + iPosition);
+	TInt r = Pmb8876Dsp::PreparePlayback(0, input, iReceiverMuted ? 0 : KDspReceiverWords);
+	NKern::FMSignal(&iLock);
+	if (r != KErrNone)
+		return r;
+	iConsecutiveSilence = 0;
+	iPosition = (iPosition + KMdaifReceiverBytes) % KMdaifVoiceBytes;
+	r = Pmb8876Dsp::PublishPlayback(0);
+	if (r != KErrNone)
+		return r;
+	iSubmitted = NKern::TickCount();
+	r = WaitForBuffer();
+	if (r == KErrNone && iPosition == GetUint16(iRequest.iData + EIsiData + 4))
+		CompleteWrite();
+	return r;
+}
+
 TInt TMdaifPlayback::Pump() {
-	TInt blockWords = iReceiver ? KDspReceiverWords : KDspPcmWords;
-	TInt queueWords = iReceiver ? KDspReceiverWords : KMdaifQueueWords;
-	TInt remaining = iWords - iOffset;
-	if (remaining >= blockWords || !iPending) {
+	if (iReceiver)
+		return PumpReceiver();
+	if (iConsecutiveSilence && iPending && iWords <= KSpeakerPrimeWords && !iTone.IsActive()) {
+		TUint32 elapsed = NKern::TickCount() - iSubmitted;
+		TUint32 timeout = NKern::TimerTicks(KSpeakerPrimeMs);
+		if (elapsed < timeout) {
+			TInt r = iTimer.OneShot(timeout - elapsed, iDfc);
+			if (r == KErrNone)
+				CompleteWrite();
+			return r;
+		}
+	}
+	if (iWords >= KDspPcmWords || !iPending) {
 		if (!Pmb8876Dsp::PlaybackReady())
 			return WaitForBuffer();
 
-		TInt words = Min(remaining, blockWords);
+		TInt words = Min(iWords, KDspPcmWords);
 		TUint16* buffer = iSamples + iOffset;
-		if (iReceiverMuted) {
-			memclr(buffer, words * sizeof(TUint16));
-		} else if (!iReceiver) {
-			iEqualizer.Process(buffer, words);
-		}
+		iEqualizer.Process(buffer, words);
 		TInt output = words;
 		if (iTone.IsActive()) {
 			output = KDspPcmWords;
@@ -483,26 +549,23 @@ TInt TMdaifPlayback::Pump() {
 			return r;
 		if (!output) {
 			++iSilenceBlocks;
+			++iConsecutiveSilence;
 			return KErrNone;
 		}
 
+		iConsecutiveSilence = 0;
 		iSubmitted = NKern::TickCount();
+		iWords -= words;
 		iOffset += words;
-		remaining -= words;
-		if (remaining >= queueWords || (!iPending && (remaining >= blockWords || iTone.IsActive())))
+		if (!iWords || iOffset == KMdaifRingWords)
+			iOffset = 0;
+		if (iWords >= KMdaifQueueWords || !iPending)
 			return WaitForBuffer();
 	}
 
-	if (remaining)
-		memmove(iSamples, iSamples + iOffset, remaining * sizeof(TUint16));
-	iWords = remaining;
-	iOffset = 0;
-	TInt r = remaining >= blockWords ? WaitForBuffer() : iTimer.OneShot(NKern::TimerTicks(KMdaifRefillMs), iDfc);
-	if (r == KErrNone && iPending) {
-		iPending = EFalse;
-		TPtrC8 response(iRequest.iData + EIsiData, 6);
-		IsiRouter::Reply(iRequest, EMdaifWriteResp, response);
-	}
+	TInt r = iWords >= KDspPcmWords ? WaitForBuffer() : iTimer.OneShot(NKern::TimerTicks(KMdaifRefillMs), iDfc);
+	if (r == KErrNone && iPending)
+		CompleteWrite();
 	return r;
 }
 

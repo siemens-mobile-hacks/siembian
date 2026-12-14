@@ -10,3 +10,5 @@ EXPORTS
 	_ZN10Pmb8876Dsp12OpenReceiverEv @ 9 NONAME
 	_ZN10Pmb8876Dsp14NotifyPlaybackEjP4TDfc @ 10 NONAME
 	_ZN10Pmb8876Dsp9InitAudioEP7TDfcQuePFviE @ 11 NONAME
+	_ZN10Pmb8876Dsp15PreparePlaybackEjPKti @ 12 NONAME
+	_ZN10Pmb8876Dsp15PublishPlaybackEj @ 13 NONAME
