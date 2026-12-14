@@ -57,7 +57,7 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 					continue;
 				}
 				TInt sample = KWave[i % 12] * ((i / 12) & 1 ? -256 : 256);
-				*left = trial ? 0 : sample;
+				*left = trial ? 0 : KWave[(2 * i) % 12] * ((i / 6) & 1 ? -256 : 256);
 				left[240] = i < active * 240 ? sample : 0;
 			}
 			TInt position = 0;

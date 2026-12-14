@@ -135,7 +135,9 @@ def check_tails(wav):
 	start = next((i for i in range(cursor, len(right)) if abs(samples[2 * i]) > 10), None)
 	if start is None or start + 240 * 48 > len(right):
 		raise ValueError("Missing PCM saturation trial")
-	if max(map(abs, samples[:cursor * 2:2])) > 2:
+	# The cancelled write carries 4 kHz on the left. PASIC mixes both sides into the loudspeaker.
+	left = samples[:cursor * 2:2]
+	if any(amplitude(left[i:i + 144], 4000) > 0.1 * initial for i in range(0, cursor - 144, 48)):
 		raise ValueError("Cancelled left channel leaked after restart")
 	if max(map(abs, right[cursor:start - 48]), default=0) > 10:
 		raise ValueError("Unexpected PCM after the final tail")
