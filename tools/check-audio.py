@@ -11,7 +11,7 @@ import time
 
 def run_guest(directory, mode):
 	result = {
-		"bank": "MIDI playback", "irq": "Audio IRQ", "recovery": "MIDI recovery", "shared": "MIDI shared",
+		"bank": "MIDI playback", "player": "MIDI client", "irq": "Audio IRQ", "recovery": "MIDI recovery", "shared": "MIDI shared",
 		"click": "Key click", "script": "Audio script", "startup": "Mdaif startup", "mixer": "Mdaif startup", "rates": "PCM rate",
 		"oscillators": "DSP oscillator", "isi": "ISI audio", "tails": "PCM tails", "underrun": "PCM underrun",
 	}[mode]
@@ -20,7 +20,7 @@ def run_guest(directory, mode):
 	serial.unlink(missing_ok=True)
 	cmd = ["tools/run.sh", directory / "test.bin", serial, "--rw"]
 	wav = directory / "test.wav"
-	capture = mode in ("bank", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators")
+	capture = mode in ("bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators")
 	if mode in ("click", "isi", "mixer", "tails"):
 		cmd.extend(["--trace-io", "PMIC"])
 	if capture:
@@ -77,6 +77,11 @@ def check_capture(wav, mode):
 		raise ValueError("Expected 48 kHz stereo S16LE capture")
 	if mode == "bank":
 		check_bank(wav)
+	elif mode == "player":
+		check_release(wav, 900, 1300, 1700)
+		end = (len(wav) - 44) // 192
+		check_notes(wav, [(150, 879, 1046), (500, 1046, 879), (1700, 1046, 879),
+			(end - 1150, 1046, 879), (end - 750, 879, 1046), (end - 350, 1046, 879)])
 	elif mode == "irq":
 		check_irq(wav)
 	elif mode == "shared":
@@ -235,6 +240,10 @@ def check_bank(wav):
 		if level < 3 * max(1, amplitude(side, 879)):
 			raise ValueError(f"Missing live -50 cent shift on channel {channel}")
 		print(f"2450 ms: channel {channel} 854 Hz amplitude {level:.1f}")
+	check_notes(wav, notes)
+
+
+def check_notes(wav, notes):
 	for start, expected, other in notes:
 		samples = struct.unpack_from("<9600h", wav, 44 + start * 48 * 4)[::2]
 		level = amplitude(samples, expected)

@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 : "${SIMBA_BASE_FULLFLASH:?Set SIMBA_BASE_FULLFLASH to the v45 fullflash for BOARD}"
 case "${1:-}" in
 	bank|recovery) mmp="$VARIANT_DIR/dsp/test/$1.mmp"; exe=eshell ;;
+	player) mmp="$VARIANT_DIR/dsp/test/player.mmp"; exe=midiplayer ;;
 	shared) mmp="$VARIANT_DIR/dsp/test/shared.mmp"; exe=midishared ;;
 	irq) mmp="$VARIANT_DIR/dsp/test/irq.mmp"; exe=audioirq ;;
 	rates|oscillators) mmp="$VARIANT_DIR/dsp/test/$1.mmp"; exe=eshell ;;
@@ -14,7 +15,7 @@ case "${1:-}" in
 	startup|mixer) mmp=baseport/drivers/s60mdaif/test/startup.mmp; exe=mdaifstartup ;;
 	isi) mmp=baseport/drivers/isi/test/audio.mmp; exe=isiaudiotest ;;
 	click) mmp=baseport/drivers/isi/test/click.mmp; exe=keyclick ;;
-	*) echo "usage: tools/test-audio.sh bank|irq|shared|recovery|rates|oscillators|script|click|mixer|startup|isi|tails|underrun" >&2; exit 1 ;;
+	*) echo "usage: tools/test-audio.sh bank|player|irq|shared|recovery|rates|oscillators|script|click|mixer|startup|isi|tails|underrun" >&2; exit 1 ;;
 esac
 testdir=$(mktemp -d build/audio-"$BOARD"-"$1".XXXXXX)
 echo "$testdir"

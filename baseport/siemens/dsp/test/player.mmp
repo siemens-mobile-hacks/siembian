@@ -1,0 +1,10 @@
+target midiplayer.exe
+targettype exe
+sourcepath .
+source player.cpp
+sourcepath ..
+source midi_file.cpp
+library euser.lib
+capability MultimediaDD WriteDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
