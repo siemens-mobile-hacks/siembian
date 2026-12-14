@@ -4,12 +4,11 @@ set -eu
 cd "$(dirname "$0")/.."
 . tools/board.sh
 : "${SIMBA_BASE_FULLFLASH:?Set SIMBA_BASE_FULLFLASH to the v45 fullflash for BOARD}"
-if [ "${1:-}" != script ]; then
-	echo "usage: tools/test-audio.sh script" >&2
-	exit 1
-fi
-mmp="$VARIANT_DIR/dsp/test/script.mmp"
-exe=audioscript
+case "${1:-}" in
+	script) mmp="$VARIANT_DIR/dsp/test/script.mmp"; exe=audioscript ;;
+	click) mmp=baseport/drivers/isi/test/click.mmp; exe=keyclick ;;
+	*) echo "usage: tools/test-audio.sh script|click" >&2; exit 1 ;;
+esac
 testdir=$(mktemp -d build/audio-"$BOARD"-"$1".XXXXXX)
 echo "$testdir"
 rom="$VARIANT_DIR/rom"
@@ -22,4 +21,4 @@ build/hosttools/rombuild -logfile="$testdir/rombuild.log" "$testdir/test.oby" > 
 	{ tail -20 "$testdir/rom.log"; exit 1; }
 python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$testdir/test.img" "$testdir/test.bin" \
 	--flash-size "$FLASH_SIZE" --rom-size "$ROM_SIZE"
-python3 tools/check-audio.py "$testdir"
+python3 tools/check-audio.py "$testdir" "$1"

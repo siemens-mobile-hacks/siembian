@@ -144,7 +144,7 @@ EXPORT_C TInt Pmb8876Dsp::CheckRuntime() {
 	return word == KResult ? KErrNone : KErrCorrupt;
 }
 
-DECLARE_STANDARD_EXTENSION() {
+TInt DspInit() {
 	TInt irq = NKern::DisableAllInterrupts();
 	CGU_OSC |= CGU_OSC_PHASE1_POWER_UP | CGU_OSC_PHASE1_BYPASS_N;
 	Kern::NanoWait(1000);

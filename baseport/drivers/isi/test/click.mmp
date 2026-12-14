@@ -1,0 +1,8 @@
+target keyclick.exe
+targettype exe
+sourcepath .
+source click.cpp
+library euser.lib
+capability WriteDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

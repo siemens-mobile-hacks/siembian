@@ -23,6 +23,7 @@ public:
 
 const TInt KDspPcmWords = 640;
 const TInt KDspReceiverWords = 160;
+TInt DspInit();
 TInt DspCommand(TInt aPipe, TUint16 aCommand, const TUint16* aParams, TInt aWords);
 TPtrC8 DspUserRom(TUint16 aMask);
 

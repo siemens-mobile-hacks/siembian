@@ -11,7 +11,7 @@ SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			dsp
 source				user_rom.cpp
-source				audio.cpp audio_script.cpp
+source				audio.cpp audio_script.cpp sound_hal.cpp
 sourcepath			../pmb8876/specific
 source				dsp.cpp
 
