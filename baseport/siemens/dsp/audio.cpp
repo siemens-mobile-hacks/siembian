@@ -31,6 +31,22 @@ struct TPcmConfig {
 	TUint16 iMode;
 };
 
+class TAudioWait {
+public:
+	TAudioWait(TDfcQue* aQueue, TAudioOpened aOpened);
+	static void Resume(TAny* aSelf);
+	void Cancel();
+	NTimer iTimer;
+	TDfc iDfc;
+	TAudioScript iScript;
+	TAudioOpened iOpened;
+	TBool iOpening;
+	TBool iVolumeChanged;
+};
+
+static TAudioWait* TheWait;
+static TDfc* ThePlaybackDfc;
+static TAudioJobs TheJobs;
 static TPcmConfig ThePcm;
 static TBool ThePcmStarted;
 static TBool ThePlaybackOpen;
@@ -62,6 +78,13 @@ static void ReleasePins() {
 static TInt ConfigurePcm(TBool aActive) {
 	TUint16 params[] = { ThePcm.iWords, ThePcm.iAddress, TUint16(aActive ? ThePcm.iActive : 0), ThePcm.iMode };
 	return DspCommand(2, EDConfPcmA, params, 4);
+}
+
+TInt DspConfigureAudioJob(const TUint16* aArgs, TInt aWords) {
+	TInt r = DspCommand(1, EDConfJTab, aArgs, aWords);
+	if (r == KErrNone)
+		TheJobs.Record(TInt16(aArgs[0]), aArgs[1]);
+	return r;
 }
 
 static TInt ExecuteCommand(TAudioCommand& aCommand) {
@@ -116,9 +139,10 @@ static TInt ExecuteCommand(TAudioCommand& aCommand) {
 		case EDSetVol:
 		case EDSetScal:
 		case EDSetMicM:
-		case EDConfJTab:
 		case EDConfLib:
 			return DspCommand(1, aCommand.iOpcode, args, aCommand.iCount);
+		case EDConfJTab:
+			return DspConfigureAudioJob(args, aCommand.iCount);
 		case EDConfPcmA:
 			if (args[0] == 0 || args[0] > 0x500 || args[1] < KSharedBase + 0x600 ||
 					args[1] + args[0] > KSharedBase + DSP_RAM_SIZE / sizeof(TUint16))
@@ -144,28 +168,66 @@ static TInt ExecuteCommand(TAudioCommand& aCommand) {
 	}
 }
 
-static TInt RunScript(TAudioScript::TEntry aEntry) {
-	TAudioScript script;
-	memclr(script.iSelectors, sizeof(script.iSelectors));
-	script.iSelectors[TAudioScript::EAction] = KPlaySpk;
-	TBool handset = TheReceiver && aEntry == TAudioScript::ESetVolume;
-	script.iSelectors[TAudioScript::EFormat] = handset ? KSrtDsp : KPcm0;
-	script.iSelectors[TAudioScript::EMMiOpt] = TheReceiver ? KStdHand : KStdHdsfre;
-	script.iSelectors[TAudioScript::EVolume] = TheReceiver ? TheReceiverVolume : TheSpeakerVolume;
-	script.iSelectors[TAudioScript::ESMVoice] = TheReceiver ? KFreq8 : KFreq48;
-	script.iSelectors[TAudioScript::ESampleChn] = TheReceiver ? KMono : KStereo;
-	TInt r = script.Start(aEntry);
-	if (r != KErrNone)
-		return r;
+void DspDispatchAudio(TAny* /*aPtr*/) {
+	if (ThePlaybackDfc && Pmb8876Dsp::PlaybackReady()) {
+		ThePlaybackDfc->DoEnque();
+		ThePlaybackDfc = NULL;
+	}
+}
+
+EXPORT_C void Pmb8876Dsp::NotifyPlayback(TUint aChannel, TDfc* aDfc) {
+	if (aChannel)
+		return;
+	NKern::Lock();
+	ThePlaybackDfc = aDfc;
+	if (aDfc)
+		DspDispatchAudio(NULL);
+	NKern::Unlock();
+}
+
+TAudioWait::TAudioWait(TDfcQue* aQueue, TAudioOpened aOpened)
+	: iDfc(Resume, this, aQueue, 1), iOpened(aOpened), iOpening(EFalse), iVolumeChanged(EFalse) {
+}
+
+void TAudioWait::Cancel() {
+	iTimer.Cancel();
+	iDfc.Cancel();
+	iOpening = EFalse;
+	iVolumeChanged = EFalse;
+}
+
+EXPORT_C TInt Pmb8876Dsp::InitAudio(TDfcQue* aQueue, TAudioOpened aOpened) {
+	if (!aQueue || !aOpened)
+		return KErrArgument;
+	if (TheWait)
+		return KErrAlreadyExists;
+	TheWait = new TAudioWait(aQueue, aOpened);
+	if (!TheWait)
+		return KErrNoMemory;
+	return KErrNone;
+}
+
+static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry) {
+	TBool handset = script.iSelectors[TAudioScript::EFormat] == KSrtDsp;
 	TInt result = KErrNone;
 	for (;;) {
 		TAudioCommand command = {};
-		r = script.Next(command);
+		TInt r = script.Next(command);
 		if (r == KErrEof)
 			return result;
 		if (r != KErrNone) {
 			Kern::Printf("Audio script %x decode failed %d", aEntry, r);
 			return r;
+		}
+		if (command.iOpcode == EWaitMs && TheWait &&
+			(aEntry == TAudioScript::EOpen || aEntry == TAudioScript::ESetVolume)) {
+			if (&script != &TheWait->iScript)
+				TheWait->iScript = script;
+			r = TheWait->iTimer.OneShot(NKern::TimerTicks(command.iArgs[0]), TheWait->iDfc);
+			if (r != KErrNone)
+				return r;
+			TheWait->iOpening = aEntry == TAudioScript::EOpen;
+			return KRequestPending;
 		}
 		if (TheReceiver && aEntry == TAudioScript::EOpen) {
 			if (handset) {
@@ -196,6 +258,54 @@ static TInt RunScript(TAudioScript::TEntry aEntry) {
 	}
 }
 
+static TInt RunScript(TAudioScript::TEntry aEntry) {
+	if (TheWait && aEntry == TAudioScript::ESetVolume && TheWait->iOpening) {
+		TheWait->iVolumeChanged = ETrue;
+		return KErrNone;
+	}
+	if (TheWait && (aEntry == TAudioScript::ESetVolume || aEntry == TAudioScript::EClose))
+		TheWait->Cancel();
+	TAudioScript script = TAudioScript();
+
+	script.iSelectors[TAudioScript::EAction] = KPlaySpk;
+	TBool handset = TheReceiver && aEntry == TAudioScript::ESetVolume;
+	script.iSelectors[TAudioScript::EFormat] = handset ? KSrtDsp : KPcm0;
+	script.iSelectors[TAudioScript::EMMiOpt] = TheReceiver ? KStdHand : KStdHdsfre;
+	script.iSelectors[TAudioScript::EVolume] = TheReceiver ? TheReceiverVolume : TheSpeakerVolume;
+	script.iSelectors[TAudioScript::ESMVoice] = TheReceiver ? KFreq8 : KFreq48;
+	script.iSelectors[TAudioScript::ESampleChn] = TheReceiver ? KMono : KStereo;
+	TInt r = script.Start(aEntry);
+	if (r != KErrNone)
+		return r;
+	r = ExecuteScript(script, aEntry);
+	return r == KRequestPending && aEntry == TAudioScript::ESetVolume ? KErrNone : r;
+}
+
+static TInt FinishOpen(TInt aResult) {
+	TInt words = TheReceiver ? KDspReceiverWords : KDspPcmWords;
+	if (aResult == KErrNone && (ThePcm.iWords != words || ThePcm.iActive != words))
+		aResult = KErrNotSupported;
+	if (aResult != KErrNone)
+		Pmb8876Dsp::ClosePlayback();
+	return aResult;
+}
+
+void TAudioWait::Resume(TAny* aSelf) {
+	TAudioWait& wait = *static_cast<TAudioWait*>(aSelf);
+	TInt r = ExecuteScript(wait.iScript, wait.iOpening ? TAudioScript::EOpen : TAudioScript::ESetVolume);
+	if (r == KRequestPending)
+		return;
+	if (!wait.iOpening) {
+		if (r != KErrNone)
+			Kern::Printf("Delayed volume update failed %d", r);
+		return;
+	}
+	wait.iOpening = EFalse;
+	if (r == KErrNone && wait.iVolumeChanged)
+		r = RunScript(TAudioScript::ESetVolume);
+	wait.iOpened(FinishOpen(r));
+}
+
 EXPORT_C TInt Pmb8876Dsp::SetPlaybackVolume(TInt aSpeaker, TInt aReceiver) {
 	if (aSpeaker < 0 || aSpeaker > KMaxVolumeStep || aReceiver < 0 || aReceiver > KMaxVolumeStep)
 		return KErrArgument;
@@ -218,6 +328,7 @@ EXPORT_C TInt Pmb8876Dsp::ClosePlayback() {
 	if (!ThePlaybackOpen)
 		return KErrNotReady;
 	TInt r = KErrNone;
+	NotifyPlayback(0, NULL);
 	if (ThePcmStarted)
 		r = ConfigurePcm(EFalse);
 	ThePcmStarted = EFalse;
@@ -254,12 +365,7 @@ static TInt OpenPcm(TBool aReceiver) {
 	ThePlaybackOpen = ETrue;
 	ThePcm = TPcmConfig();
 	r = RunScript(TAudioScript::EOpen);
-	TInt words = TheReceiver ? KDspReceiverWords : KDspPcmWords;
-	if (r == KErrNone && (ThePcm.iWords != words || ThePcm.iActive != words))
-		r = KErrNotSupported;
-	if (r != KErrNone)
-		Pmb8876Dsp::ClosePlayback();
-	return r;
+	return r == KRequestPending ? r : FinishOpen(r);
 }
 
 EXPORT_C TInt Pmb8876Dsp::OpenPlayback() {
@@ -275,7 +381,7 @@ EXPORT_C TBool Pmb8876Dsp::PlaybackReady() {
 }
 
 EXPORT_C TInt Pmb8876Dsp::WritePlayback(const TUint16* aSamples, TInt aWords) {
-	if (!ThePlaybackOpen)
+	if (!ThePlaybackOpen || (TheWait && TheWait->iOpening))
 		return KErrNotReady;
 	if (aWords < 0 || aWords > ThePcm.iWords || (!TheReceiver && (aWords & 1)) || (aWords && !aSamples))
 		return KErrArgument;

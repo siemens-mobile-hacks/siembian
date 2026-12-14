@@ -46,6 +46,8 @@ struct TAudioCommand {
 	TUint16 iArgs[27];
 };
 
+TInt DspConfigureAudioJob(const TUint16* aArgs, TInt aWords);
+
 class TAudioJobs {
 public:
 	void Record(TInt16 aCount, TUint16 aSelector);

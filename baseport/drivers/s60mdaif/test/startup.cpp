@@ -157,6 +157,12 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 	_LIT8(KDone, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\x35\x00\x00\x00\x00\x0f\x00");
 	_LIT8(KRejected, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\xf0\x01\x34\x00\x00\x00\x00");
 
+	const TDesC8* start = &KStart();
+	const TDesC8* stop = &KStop();
+	if (aIsc.DoControl(17, &start) != KErrNone || aIsc.DoControl(17, &stop) != KErrNone ||
+		aIsc.Receive(KStarted) != KErrNone || aIsc.Receive(KStopped) != KErrNone) {
+		return 40;
+	}
 	if (aIsc.Exchange(KStart, KStarted) != KErrNone)
 		return 16;
 	if (SetVolume(aIsc) != KErrNone)

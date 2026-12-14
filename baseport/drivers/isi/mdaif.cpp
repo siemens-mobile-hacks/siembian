@@ -46,13 +46,16 @@ public:
 	void HandleTone(const TIsiFrame& aRequest);
 	TBool SetReceiverGain(const TUint8* aData, TInt aLength);
 	TBool SetRoutes(const TUint8* aData, TInt aLength);
-	TBool Start(const TUint8* aData);
+	TInt Start(const TIsiFrame& aRequest);
+	static void AudioOpened(TInt aResult);
 	TBool Write(const TIsiFrame& aRequest);
 	TInt Map(TInt aSlot, TLinAddr aBase);
 	void Unmap(TLinAddr aBase);
 private:
-	static void Poll(TAny* aSelf);
+	static void Refill(TAny* aSelf);
 	static void CheckOwner(TAny* aSelf);
+	void CancelRefill();
+	TInt WaitForBuffer();
 	TInt Pump();
 	TBool HasOwner();
 	TTone iTone;
@@ -71,6 +74,7 @@ private:
 	TBool iReceiver;
 	TBool iReceiverMuted;
 	TBool iAttached;
+	TBool iOpening;
 	TBool iPending;
 	TUint32 iPosition;
 	TUint32 iSubmitted;
@@ -125,7 +129,7 @@ static void PutUint32(TUint8* aData, TUint32 aValue) {
 }
 
 TMdaifPlayback::TMdaifPlayback()
-	: iDfc(Poll, this, IsiRouter::DfcQ(), 1), iCloseDfc(CheckOwner, this, IsiRouter::DfcQ(), 1), iSlot(-1) {
+	: iDfc(Refill, this, IsiRouter::DfcQ(), 1), iCloseDfc(CheckOwner, this, IsiRouter::DfcQ(), 1), iSlot(-1) {
 }
 
 TInt TMdaifPlayback::Map(TInt aSlot, TLinAddr aBase) {
@@ -170,11 +174,24 @@ void TMdaifPlayback::CheckOwner(TAny* aSelf) {
 		stream.Stop(stream.iSlot);
 }
 
+static void ReplyStream(const TIsiFrame& aRequest, TBool aSuccess) {
+	const TUint8* data = aRequest.iData + EIsiData;
+	TBuf8<6> reply;
+	reply.Append(data, 2);
+	reply.Append(0);
+	reply.Append(aSuccess ? 0 : 1);
+	reply.Append(data + 8, 2);
+	IsiRouter::Reply(aRequest, EMdaifStreamResp, reply);
+}
+
 TInt TMdaifPlayback::Stop(TInt aSlot) {
 	if (iSlot < 0 || aSlot != iSlot)
 		return KErrNone;
-	iTimer.Cancel();
-	iDfc.Cancel();
+	if (iOpening) {
+		iOpening = EFalse;
+		ReplyStream(iRequest, EFalse);
+	}
+	CancelRefill();
 	iPending = EFalse;
 	iPosition = 0;
 	iWords = 0;
@@ -233,19 +250,22 @@ TBool TMdaifPlayback::SetRoutes(const TUint8* aData, TInt aLength) {
 	return EFalse;
 }
 
-TBool TMdaifPlayback::Start(const TUint8* aData) {
+TInt TMdaifPlayback::Start(const TIsiFrame& aRequest) {
+	if (iOpening)
+		return KErrInUse;
+	const TUint8* data = aRequest.iData + EIsiData;
 	TBool receiver = iRoute == EReceiver;
-	if (receiver && (GetUint16(aData + 4) != 0 || GetUint16(aData + 8) != KMdaifRate8000))
-		return EFalse;
-	if (!receiver && (GetUint16(aData + 4) != 1 || GetUint16(aData + 8) != KMdaifRate48000))
-		return EFalse;
-	TInt slot = GetUint16(aData);
+	if (receiver && (GetUint16(data + 4) != 0 || GetUint16(data + 8) != KMdaifRate8000))
+		return KErrArgument;
+	if (!receiver && (GetUint16(data + 4) != 1 || GetUint16(data + 8) != KMdaifRate48000))
+		return KErrArgument;
+	TInt slot = GetUint16(data);
 	if (receiver != (slot == KMdaifVoiceSlot))
-		return EFalse;
+		return KErrArgument;
 	if (iSlot >= 0 && iSlot != slot)
-		return EFalse;
+		return KErrArgument;
 	if (Stop(slot) != KErrNone)
-		return EFalse;
+		return KErrArgument;
 	NKern::FMWait(&iLock);
 	if (iBuffers[slot]) {
 		iSlot = slot;
@@ -253,12 +273,11 @@ TBool TMdaifPlayback::Start(const TUint8* aData) {
 	}
 	NKern::FMSignal(&iLock);
 	if (iSlot < 0)
-		return EFalse;
+		return KErrArgument;
 	TInt r = KErrNone;
 	if (receiver) {
 		if (iTone.IsActive()) {
-			iTimer.Cancel();
-			iDfc.Cancel();
+			CancelRefill();
 			iTone.Stop(ETrue);
 			r = Pmb8876Dsp::ClosePlayback();
 		}
@@ -267,23 +286,62 @@ TBool TMdaifPlayback::Start(const TUint8* aData) {
 	} else if (!iTone.IsActive()) {
 		r = Pmb8876Dsp::OpenPlayback();
 	}
-	iReceiver = receiver && r == KErrNone;
+	iReceiver = receiver;
 	iStarted = NKern::TickCount();
 	iSubmitted = iStarted;
 	iSilenceBlocks = 0;
 	iWrites = 0;
+	if (r == KRequestPending) {
+		iOpening = ETrue;
+		iRequest = aRequest;
+		return r;
+	}
 	if (r == KErrNone)
-		return ETrue;
+		return r;
+	iReceiver = EFalse;
 	NKern::FMWait(&iLock);
 	iAttached = EFalse;
 	iSlot = -1;
 	NKern::FMSignal(&iLock);
-	return EFalse;
+	return r;
+}
+
+void TMdaifPlayback::AudioOpened(TInt aResult) {
+	TMdaifPlayback& stream = TheMdaifServer->iPlayback;
+	stream.iOpening = EFalse;
+	if (stream.iSlot < 0) {
+		TBuf8<2> data;
+		data.FillZ(2);
+		if (aResult == KErrNone && IsiRouter::IsAttached(stream.iRequest)) {
+			stream.iSubmitted = NKern::TickCount();
+			stream.iDfc.Enque();
+		} else {
+			if (aResult == KErrNone)
+				Pmb8876Dsp::ClosePlayback();
+			stream.iTone.Stop(EFalse);
+			data[0] = 1;
+		}
+		IsiRouter::Reply(stream.iRequest, ETonePlayResp, data);
+		return;
+	}
+	if (!stream.HasOwner() || !IsiRouter::IsAttached(stream.iRequest)) {
+		if (aResult == KErrNone)
+			Pmb8876Dsp::ClosePlayback();
+		aResult = KErrCancel;
+	}
+	if (aResult != KErrNone) {
+		stream.iReceiver = EFalse;
+		NKern::FMWait(&stream.iLock);
+		stream.iAttached = EFalse;
+		stream.iSlot = -1;
+		NKern::FMSignal(&stream.iLock);
+	}
+	ReplyStream(stream.iRequest, aResult == KErrNone);
 }
 
 TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 	const TUint8* data = aRequest.iData + EIsiData;
-	if (GetUint16(data) != iSlot || iPending)
+	if (GetUint16(data) != iSlot || iOpening || iPending)
 		return EFalse;
 	if (GetUint16(data + 2))
 		return EFalse;
@@ -323,8 +381,7 @@ TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 	iRequest.iSenderSession = aRequest.iSenderSession;
 	memcpy(iRequest.iData, aRequest.iData, KIsiHeaderSize + 6);
 	iPending = ETrue;
-	iTimer.Cancel();
-	iDfc.Cancel();
+	CancelRefill();
 	iSubmitted = NKern::TickCount();
 	if (Pump() == KErrNone)
 		return ETrue;
@@ -337,14 +394,21 @@ void TMdaifPlayback::HandleTone(const TIsiFrame& aRequest) {
 	data.FillZ(2);
 	switch (aRequest.iData[EIsiMessage]) {
 		case ETonePlayReq: {
-			TBool accepted = !iReceiver && iTone.Start(aRequest);
-			if (accepted && iSlot < 0 && Pmb8876Dsp::OpenPlayback() != KErrNone) {
-				iTone.Stop(EFalse);
-				accepted = EFalse;
+			TBool accepted = !iOpening && !iReceiver && iTone.Start(aRequest);
+			if (accepted && iSlot < 0) {
+				TInt r = Pmb8876Dsp::OpenPlayback();
+				if (r == KRequestPending) {
+					iOpening = ETrue;
+					iRequest = aRequest;
+					return;
+				}
+				if (r != KErrNone) {
+					iTone.Stop(EFalse);
+					accepted = EFalse;
+				}
 			}
 			if (accepted) {
-				iTimer.Cancel();
-				iDfc.Cancel();
+				CancelRefill();
 				iSubmitted = NKern::TickCount();
 				iDfc.Enque();
 			}
@@ -356,8 +420,13 @@ void TMdaifPlayback::HandleTone(const TIsiFrame& aRequest) {
 			if (aRequest.iLength != KIsiHeaderSize + 2)
 				break;
 			if (iTone.IsOwner(aRequest) && iSlot < 0) {
-				iTimer.Cancel();
-				iDfc.Cancel();
+				CancelRefill();
+				if (iOpening) {
+					iOpening = EFalse;
+					data[0] = 1;
+					IsiRouter::Reply(iRequest, ETonePlayResp, data);
+					data[0] = 0;
+				}
 				if (Pmb8876Dsp::ClosePlayback() != KErrNone)
 					data[0] = 1;
 			}
@@ -369,16 +438,30 @@ void TMdaifPlayback::HandleTone(const TIsiFrame& aRequest) {
 	IsiRouter::NotIdentified(aRequest);
 }
 
+void TMdaifPlayback::CancelRefill() {
+	Pmb8876Dsp::NotifyPlayback(0, NULL);
+	iTimer.Cancel();
+	iDfc.Cancel();
+}
+
+TInt TMdaifPlayback::WaitForBuffer() {
+	TUint32 elapsed = NKern::TickCount() - iSubmitted;
+	TUint32 timeout = NKern::TimerTicks(KMdaifTimeoutMs);
+	if (elapsed >= timeout)
+		return KErrTimedOut;
+	TInt r = iTimer.OneShot(timeout - elapsed, iDfc);
+	if (r == KErrNone)
+		Pmb8876Dsp::NotifyPlayback(0, &iDfc);
+	return r;
+}
+
 TInt TMdaifPlayback::Pump() {
 	TInt blockWords = iReceiver ? KDspReceiverWords : KDspPcmWords;
 	TInt queueWords = iReceiver ? KDspReceiverWords : KMdaifQueueWords;
 	TInt remaining = iWords - iOffset;
 	if (remaining >= blockWords || !iPending) {
-		if (!Pmb8876Dsp::PlaybackReady()) {
-			if (NKern::TickCount() - iSubmitted >= TUint32(NKern::TimerTicks(KMdaifTimeoutMs)))
-				return KErrTimedOut;
-			return iTimer.OneShot(1, iDfc);
-		}
+		if (!Pmb8876Dsp::PlaybackReady())
+			return WaitForBuffer();
 
 		TInt words = Min(remaining, blockWords);
 		TUint16* buffer = iSamples + iOffset;
@@ -407,14 +490,14 @@ TInt TMdaifPlayback::Pump() {
 		iOffset += words;
 		remaining -= words;
 		if (remaining >= queueWords || (!iPending && (remaining >= blockWords || iTone.IsActive())))
-			return iTimer.OneShot(1, iDfc);
+			return WaitForBuffer();
 	}
 
 	if (remaining)
 		memmove(iSamples, iSamples + iOffset, remaining * sizeof(TUint16));
 	iWords = remaining;
 	iOffset = 0;
-	TInt r = iTimer.OneShot(remaining >= blockWords ? 1 : NKern::TimerTicks(KMdaifRefillMs), iDfc);
+	TInt r = remaining >= blockWords ? WaitForBuffer() : iTimer.OneShot(NKern::TimerTicks(KMdaifRefillMs), iDfc);
 	if (r == KErrNone && iPending) {
 		iPending = EFalse;
 		TPtrC8 response(iRequest.iData + EIsiData, 6);
@@ -423,8 +506,9 @@ TInt TMdaifPlayback::Pump() {
 	return r;
 }
 
-void TMdaifPlayback::Poll(TAny* aSelf) {
+void TMdaifPlayback::Refill(TAny* aSelf) {
 	TMdaifPlayback& stream = *static_cast<TMdaifPlayback*>(aSelf);
+	stream.CancelRefill();
 	if (stream.iSlot >= 0 && !stream.HasOwner()) {
 		stream.Stop(stream.iSlot);
 		return;
@@ -474,17 +558,15 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 			if (slot >= KMdaifBufferCount)
 				break;
 			TUint16 operation = GetUint16(data + 2);
-			reply.Append(data, 2);
-			reply.Append(0);
 			if (operation == EMdaifStop) {
-				reply.Append(iPlayback.Stop(slot) == KErrNone ? 0 : 1);
+				ReplyStream(aRequest, iPlayback.Stop(slot) == KErrNone);
 			} else if (operation == EMdaifStart) {
-				reply.Append(iPlayback.Start(data) ? 0 : 1);
+				TInt r = iPlayback.Start(aRequest);
+				if (r != KRequestPending)
+					ReplyStream(aRequest, r == KErrNone);
 			} else {
 				break;
 			}
-			reply.Append(data + 8, 2);
-			IsiRouter::Reply(aRequest, EMdaifStreamResp, reply);
 			return;
 		}
 		case EMdaifWriteReq: {
@@ -537,6 +619,12 @@ TInt MdaifStart() {
 	TheMdaifServer = new DMdaifServer;
 	if (TheMdaifServer == NULL)
 		return KErrNoMemory;
+	TInt r = Pmb8876Dsp::InitAudio(IsiRouter::DfcQ(), TMdaifPlayback::AudioOpened);
+	if (r != KErrNone) {
+		delete TheMdaifServer;
+		TheMdaifServer = NULL;
+		return r;
+	}
 	IsiRouter::Register(KResourceMdaif, TheMdaifServer);
 	IsiRouter::Register(KResourceTone, TheMdaifServer);
 	return KErrNone;

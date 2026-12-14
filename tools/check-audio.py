@@ -8,7 +8,7 @@ import time
 
 
 def run_guest(directory, mode):
-	result = "Key click" if mode == "click" else "Audio script"
+	result = {"click": "Key click", "script": "Audio script", "startup": "Mdaif startup", "isi": "ISI audio"}[mode]
 	result += " regression result "
 	serial = directory / "boot.log"
 	cmd = ["tools/run.sh", directory / "test.bin", serial, "--rw"]

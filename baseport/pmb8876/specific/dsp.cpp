@@ -1,4 +1,5 @@
-#include <kernel/kernel.h>
+#include <kernel/kern_priv.h>
+#include <assp.h>
 #include <pmb8876.h>
 #include <pmb8876_dsp.h>
 
@@ -14,6 +15,29 @@ static volatile TUint16* const TheDspShared = reinterpret_cast<volatile TUint16*
 static DMutex* TheDspLock;
 static TBool TheDspReady;
 static TPmb8876DspVersion TheDspVersion;
+
+static void PlaybackIsr(TAny* aPtr) {
+	SCU_DSP_SRC(1) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	static_cast<TDfc*>(aPtr)->Add();
+}
+
+static TInt BindPlaybackInterrupt() {
+	TDfc* dispatch = new TDfc(DspDispatchAudio, NULL);
+	if (!dispatch)
+		return KErrNoMemory;
+	TInt r = Interrupt::Bind(VIC_SCU_DSP1_IRQ, PlaybackIsr, dispatch);
+	if (r == KErrNone) {
+		SCU_DSP_SRC(1) = MOD_SRC_CLRR | MOD_SRC_SRE;
+		r = Interrupt::Enable(VIC_SCU_DSP1_IRQ);
+		if (r == KErrNone)
+			return r;
+		SCU_DSP_SRC(1) = MOD_SRC_CLRR;
+		Interrupt::Unbind(VIC_SCU_DSP1_IRQ);
+		dispatch->Cancel();
+	}
+	delete dispatch;
+	return r;
+}
 
 static TInt Submit(TUint aFlag = 1) {
 	DSP_COM_SET = aFlag;
@@ -191,6 +215,8 @@ TInt DspInit() {
 		return r;
 	TheDspReady = ETrue;
 	r = Pmb8876Dsp::CheckRuntime();
+	if (r == KErrNone)
+		r = BindPlaybackInterrupt();
 	Kern::Printf("DSP mask %04x, User ROM %d bytes, READ_DSP %d", mask, rom.Length(), r);
 	if (r != KErrNone) {
 		TheDspReady = EFalse;

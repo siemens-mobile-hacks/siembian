@@ -6,8 +6,10 @@ cd "$(dirname "$0")/.."
 : "${SIMBA_BASE_FULLFLASH:?Set SIMBA_BASE_FULLFLASH to the v45 fullflash for BOARD}"
 case "${1:-}" in
 	script) mmp="$VARIANT_DIR/dsp/test/script.mmp"; exe=audioscript ;;
+	startup) mmp=baseport/drivers/s60mdaif/test/startup.mmp; exe=mdaifstartup ;;
+	isi) mmp=baseport/drivers/isi/test/audio.mmp; exe=isiaudiotest ;;
 	click) mmp=baseport/drivers/isi/test/click.mmp; exe=keyclick ;;
-	*) echo "usage: tools/test-audio.sh script|click" >&2; exit 1 ;;
+	*) echo "usage: tools/test-audio.sh script|click|startup|isi" >&2; exit 1 ;;
 esac
 testdir=$(mktemp -d build/audio-"$BOARD"-"$1".XXXXXX)
 echo "$testdir"
@@ -17,6 +19,12 @@ python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$mmp" > "$testdir/build.log" 
 sed -e "s/^romsize=.*/romsize=$ROM_SIZE/" -e "s@/eshell.exe@/$exe.exe@" \
 	-e "s|^romname=.*|romname=$testdir/test.img|" "$rom/textshell.oby" > "$testdir/test.oby"
 cat "$rom/system.oby" >> "$testdir/test.oby"
+if [ "$1" = startup ] || [ "$1" = isi ]; then
+	grep "_sg2_isi.dll" "$rom/hybrid.oby" >> "$testdir/test.oby"
+fi
+if [ "$1" = startup ]; then
+	grep aamdaifdriver.ldd "$rom/rm170.oby" >> "$testdir/test.oby"
+fi
 build/hosttools/rombuild -logfile="$testdir/rombuild.log" "$testdir/test.oby" > "$testdir/rom.log" 2>&1 ||
 	{ tail -20 "$testdir/rom.log"; exit 1; }
 python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$testdir/test.img" "$testdir/test.bin" \

@@ -3,6 +3,10 @@
 
 #include <e32cmn.h>
 
+class TDfc;
+class TDfcQue;
+typedef void (*TAudioOpened)(TInt aResult);
+
 struct TPmb8876DspVersion {
 	TUint16 iMaskRom;
 	TUint16 iSubsystem;
@@ -12,6 +16,8 @@ class Pmb8876Dsp {
 public:
 	IMPORT_C static TInt GetVersion(TPmb8876DspVersion& aVersion);
 	IMPORT_C static TInt CheckRuntime();
+	IMPORT_C static TInt InitAudio(TDfcQue* aQueue, TAudioOpened aOpened);
+	IMPORT_C static void NotifyPlayback(TUint aChannel, TDfc* aDfc);
 	IMPORT_C static TInt OpenPlayback();
 	IMPORT_C static TInt OpenReceiver();
 	IMPORT_C static TInt SetPlaybackVolume(TInt aSpeaker, TInt aReceiver);
@@ -23,6 +29,7 @@ public:
 
 const TInt KDspPcmWords = 640;
 const TInt KDspReceiverWords = 160;
+void DspDispatchAudio(TAny* aPtr);
 TInt DspInit();
 TInt DspCommand(TInt aPipe, TUint16 aCommand, const TUint16* aParams, TInt aWords);
 TPtrC8 DspUserRom(TUint16 aMask);
