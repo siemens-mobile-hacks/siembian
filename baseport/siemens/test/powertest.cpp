@@ -53,17 +53,35 @@ static void CheckModemPowerOffL() {
 	_LIT8(KSync, "\x00\x00\x6c\x15\x06\x00\x00\x07\x02\x12\x00\x00");
 	_LIT8(KRejected, "\x00\x6c\x00\x15\x06\x00\x07\x00\x02\x75\x02\x00");
 	_LIT8(KReady, "\x00\x6c\x00\x15\x06\x00\x07\x00\x02\x75\x00\x00");
+	_LIT8(KNormal, "\x00\x00\x6c\x15\x06\x00\x00\x08\x03\x01\x01\x00");
+	_LIT8(KBusy, "\x00\x6c\x00\x15\x06\x00\x08\x00\x03\x64\x02\x00");
+	_LIT8(KChanged, "\x00\x6c\x00\x15\x06\x00\x08\x00\x03\x64\x00\x00");
 
 	RIscTest channel;
 	User::LeaveIfError(channel.Open(7));
 	CleanupClosePushL(channel);
 	User::LeaveIfError(channel.Exchange(KPowerOff, KAccepted));
+	RIscTest other;
+	User::LeaveIfError(other.Open(8));
+	CleanupClosePushL(other);
+	User::LeaveIfError(other.Exchange(KNormal, KBusy));
 	User::LeaveIfError(channel.DoControl(15));
+	User::LeaveIfError(other.Exchange(KNormal, KChanged));
 	User::LeaveIfError(channel.Attach(7));
 	User::LeaveIfError(channel.Exchange(KSync, KRejected));
 	User::LeaveIfError(Power::EnableWakeupEvents(EPwStandby));
 	User::LeaveIfError(Power::PowerDown());
 
+	User::LeaveIfError(channel.Exchange(KPowerOff, KAccepted));
+	User::LeaveIfError(channel.Exchange(KSync, KReady));
+	User::LeaveIfError(other.Exchange(KNormal, KBusy));
+	User::LeaveIfError(channel.DoControl(15));
+	User::LeaveIfError(Power::EnableWakeupEvents(EPwStandby));
+	User::LeaveIfError(Power::PowerDown());
+	User::LeaveIfError(other.Exchange(KNormal, KChanged));
+	CleanupStack::PopAndDestroy(&other);
+
+	User::LeaveIfError(channel.Attach(7));
 	User::LeaveIfError(channel.Exchange(KPowerOff, KAccepted));
 	User::LeaveIfError(channel.Exchange(KSync, KReady));
 	User::LeaveIfError(Power::EnableWakeupEvents(EPwStandby));

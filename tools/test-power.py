@@ -90,12 +90,12 @@ def boot(flash, card, cold):
 	boots = 1 if cold else 2
 	if output.count("Power test SD OK") != (boots if card else 0):
 		raise RuntimeError("Unexpected SD mount or data mismatch")
+	if sum("(SCU_RST_CON)" in line for line in events) != (0 if cold else 1):
+		raise RuntimeError("Unexpected guest SCU reset count")
 	if cold:
 		if output.count("Power test MTC shutdown") != 1 or output.count("Power test cold boot OK") != 1:
 			raise RuntimeError(output[-1024:])
 		return
-	if sum("(SCU_RST_CON)" in line for line in events) != 1:
-		raise RuntimeError("Expected one guest SCU reset")
 	reset = next(i for i, line in enumerate(events) if "(SCU_RST_CON)" in line)
 	watchdog = [line for line in events[:reset] if "(GPIO_PIN62_" in line]
 	if not watchdog or "DATA(LOW)" not in watchdog[-1]:

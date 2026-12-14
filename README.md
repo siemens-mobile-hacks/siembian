@@ -139,8 +139,11 @@ It checks PM_WADOG, the flash bus reset sequence, the SCU reset cause, the
 seven-byte EL71 reset record in SRAM and file contents on C: and the optional
 E: after restart. The runner uses the default pmb887x-emu clock and
 requires HDRST. On cold boot it checks the saved data, rejects MTC sync
-after reopening the channel, cancels a confirmed transition and verifies
-that ordinary standby returns. A fresh POWER_OFF and SHUTDOWN_SYNC pair
+after reopening the channel and checks that another session cannot change
+the radio state during shutdown. Closing the owner before the kernel
+transition cancels the pending shutdown. Ordinary standby must return
+both after that close and after explicit wakeup cancellation. A fresh
+POWER_OFF and SHUTDOWN_SYNC pair
 must turn the final standby request into a PMIC power-off.
 
 The emulated PMIC records the power-off

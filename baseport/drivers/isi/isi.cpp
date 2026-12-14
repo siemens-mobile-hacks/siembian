@@ -145,6 +145,13 @@ void DIsiRouter::Detach(MIsiEndpoint* aEndpoint) {
 	Lock();
 	for (TInt i = 0; i < KIsiMaxEndpoints; ++i) {
 		if (iEndpoints[i].iEndpoint == aEndpoint) {
+			TUint session = iEndpoints[i].iSession;
+			if (session) {
+				for (TInt resource = 0; resource < KIsiResources; ++resource) {
+					if (iServers[resource])
+						iServers[resource]->SessionClosed(session);
+				}
+			}
 			iEndpoints[i].iEndpoint = NULL;
 			iEndpoints[i].iSession = 0;
 			iEndpoints[i].iServed.Zero();

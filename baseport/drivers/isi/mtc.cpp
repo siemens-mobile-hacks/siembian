@@ -31,11 +31,16 @@ const TUint8 KMtcReady = 0x04;
 class DMtcServer : public DBase, public MIsiServer {
 public:
 	virtual void HandleRequest(const TIsiFrame& aRequest);
-private:
-	TUint iPowerOffSession;
+	virtual void SessionClosed(TUint aSession);
 };
 
-static TMtcState TheMtcState = EMtcNormal;
+static TMtcState RadioState = EMtcNormal;
+static TUint32 PowerOffSession;
+static TBool ShutdownConfirmed;
+
+static TMtcState MtcState() {
+	return ShutdownConfirmed && __e32_atomic_load_acq32(&PowerOffSession) ? EMtcPowerOff : RadioState;
+}
 
 TBool MtcAccessAllowed(TUint8 aResource, TUint8 aMessage) {
 	if (aResource == KResourceMtc && (aMessage == EMtcPowerOffReq || aMessage == EMtcShutdownSyncReq))
@@ -44,15 +49,35 @@ TBool MtcAccessAllowed(TUint8 aResource, TUint8 aMessage) {
 }
 
 TBool MtcIsRfActive() {
-	return TheMtcState == EMtcNormal;
+	return MtcState() == EMtcNormal;
+}
+
+static void CancelShutdown() {
+	if (ShutdownConfirmed)
+		SystemPower::SetPowerOffPending(EFalse);
+	__e32_atomic_store_rel32(&PowerOffSession, 0);
+}
+
+void DMtcServer::SessionClosed(TUint aSession) {
+	if (PowerOffSession == aSession)
+		CancelShutdown();
 }
 
 static void CommitState(const TIsiFrame& aRequest) {
-	if (aRequest.iData[EIsiMessage] == EMtcShutdownSyncReq)
-		TheMtcState = EMtcPowerOff;
+	TUint8 message = aRequest.iData[EIsiMessage];
+	if (message == EMtcShutdownSyncReq) {
+		ShutdownConfirmed = ETrue;
+		SystemPower::SetPowerOffPending(ETrue);
+		return;
+	}
+
+	if (PowerOffSession)
+		CancelShutdown();
+	ShutdownConfirmed = EFalse;
+	if (message == EMtcPowerOffReq)
+		__e32_atomic_store_rel32(&PowerOffSession, aRequest.iSenderSession);
 	else
-		TheMtcState = static_cast<TMtcState>(aRequest.iData[EIsiData]);
-	SystemPower::SetPowerOffPending(TheMtcState == EMtcPowerOff);
+		RadioState = static_cast<TMtcState>(aRequest.iData[EIsiData]);
 }
 
 void DMtcServer::HandleRequest(const TIsiFrame& aRequest) {
@@ -66,11 +91,13 @@ void DMtcServer::HandleRequest(const TIsiFrame& aRequest) {
 	TBuf8<2> data;
 	data.SetLength(data.MaxLength());
 	data.FillZ();
+	TUint owner = __e32_atomic_load_acq32(&PowerOffSession);
+	TBool busy = owner && owner != aRequest.iSenderSession;
 	switch (message) {
 		case EMtcStateReq: {
 			TUint8 target = aRequest.iData[EIsiData];
-			if (target != EMtcNormal && target != EMtcRfInactive) {
-				data[0] = EMtcNotSupported;
+			if (busy || (target != EMtcNormal && target != EMtcRfInactive)) {
+				data[0] = busy ? EMtcNotAllowed : EMtcNotSupported;
 				IsiRouter::Reply(aRequest, EMtcStateResp, data);
 				return;
 			}
@@ -79,11 +106,15 @@ void DMtcServer::HandleRequest(const TIsiFrame& aRequest) {
 			break;
 		}
 		case EMtcPowerOffReq:
-			if (IsiRouter::Reply(aRequest, EMtcPowerOffResp, data))
-				iPowerOffSession = aRequest.iSenderSession;
+			if (busy) {
+				data[0] = EMtcNotAllowed;
+				IsiRouter::Reply(aRequest, EMtcPowerOffResp, data);
+				return;
+			}
+			IsiRouter::Reply(aRequest, EMtcPowerOffResp, data, CommitState);
 			return;
 		case EMtcShutdownSyncReq:
-			if (iPowerOffSession != aRequest.iSenderSession) {
+			if (owner != aRequest.iSenderSession || ShutdownConfirmed) {
 				data[0] = EMtcNotAllowed;
 				IsiRouter::Reply(aRequest, EMtcShutdownSyncResp, data);
 				return;
@@ -92,8 +123,8 @@ void DMtcServer::HandleRequest(const TIsiFrame& aRequest) {
 				return;
 			break;
 		case EMtcStateQueryReq:
-			data[0] = TheMtcState;
-			data[1] = TheMtcState;
+			data[0] = MtcState();
+			data[1] = data[0];
 			IsiRouter::Reply(aRequest, EMtcStateQueryResp, data);
 			return;
 		default:
@@ -101,8 +132,7 @@ void DMtcServer::HandleRequest(const TIsiFrame& aRequest) {
 			return;
 	}
 
-	iPowerOffSession = 0;
-	data[0] = TheMtcState;
+	data[0] = MtcState();
 	data[1] = KMtcReady;
 	IsiRouter::Indicate(KResourceMtc, EMtcStateInfoInd, data);
 }

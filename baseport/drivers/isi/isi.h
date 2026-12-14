@@ -40,6 +40,8 @@ public:
 class MIsiServer {
 public:
 	virtual void HandleRequest(const TIsiFrame& aRequest) = 0;
+	// Runs on the closing thread under the router mutex, serialized with reply commits.
+	virtual void SessionClosed(TUint /*aSession*/) {}
 };
 
 typedef void (*TIsiCommit)(const TIsiFrame& aRequest);
