@@ -12,7 +12,11 @@ public:
 		CActiveScheduler::Stop();
 	}
 	virtual void Tempo(TInt) {}
-	virtual void Volume(TInt, TReal32) {}
+	virtual void Volume(TInt aChannel, TReal32 aLevel) {
+		++iVolumeEvents;
+		iVolumeChannel = aChannel;
+		Mem::Copy(&iVolumeBits, &aLevel, sizeof(iVolumeBits));
+	}
 	virtual void Mute(TInt, TBool) {}
 	virtual void Sync(const TTimeIntervalMicroSeconds&, TInt64) {}
 	virtual void MetaData(TInt, const TTimeIntervalMicroSeconds&) {}
@@ -21,6 +25,9 @@ public:
 	virtual void Instrument(TInt, TInt, TInt) {}
 	TInt iError;
 	TInt iState;
+	TInt iVolumeEvents = 0;
+	TInt iVolumeChannel;
+	TUint32 iVolumeBits;
 };
 
 typedef CBase* (*TNewClient)(TMidiObserver&, TInt, TInt);
@@ -155,6 +162,8 @@ static void CheckMessagesL(RLibrary& aDll, TOpenDes aOpen, TPlay aPlay, TSetTime
 	User::LeaveIfError(observer.iError);
 	if (state(client) != 6 || observer.iState != 6)
 		User::Leave(KErrCorrupt);
+	if (observer.iVolumeEvents != 1 || observer.iVolumeChannel != 0 || observer.iVolumeBits != 0)
+		User::Leave(KErrCorrupt);
 	TInt paused = aPosition(client).Int64();
 	aPlay(client);
 	CActiveScheduler::Start();
@@ -178,6 +187,8 @@ static void CheckMessagesL(RLibrary& aDll, TOpenDes aOpen, TPlay aPlay, TSetTime
 	if (state(client) != 6 || observer.iState != 6)
 		User::Leave(KErrCorrupt);
 	CheckLevelL(volume, client, 0, 0xc084de67);
+	if (observer.iVolumeEvents != 2 || observer.iVolumeChannel != 0 || observer.iVolumeBits != 0xff7fffff)
+		User::Leave(KErrCorrupt);
 	RDebug::Print(_L("MMF MIDI short messages passed"));
 	CleanupStack::PopAndDestroy(client);
 }
@@ -531,6 +542,16 @@ static void CheckL() {
 	RDebug::Print(_L("MMF MIDI two passes in %d and %d us"), elapsed[0], elapsed[1]);
 	if (elapsed[0] < 1000000 || Abs(elapsed[1] - elapsed[0] - 305000) > 40000)
 		User::Leave(KErrTimedOut);
+	close(client);
+	CActiveScheduler::Start();
+	User::LeaveIfError(observer.iError);
+	if (observer.iState != 5)
+		User::Leave(KErrCorrupt);
+	stop(client, TTimeIntervalMicroSeconds(0));
+	CActiveScheduler::Start();
+	User::LeaveIfError(observer.iError);
+	if (observer.iState != 0)
+		User::Leave(KErrCorrupt);
 	CleanupStack::PopAndDestroy(2);
 }
 

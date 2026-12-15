@@ -14,7 +14,8 @@ enum TMidiNotification {
 	EOpened = 0x101f8f85,
 	EStarted = 0x101f8f86,
 	EFinished = 0x101f8f89,
-	EClosedEvent = 0x101f8f8b
+	EClosedEvent = 0x101f8f8b,
+	EVolumeChanged = 0x101f8f8e
 };
 
 enum TMidiCommand {
@@ -434,6 +435,18 @@ TInt CMidiPlayback::Send(const TMidiEvent& aEvent) {
 	return KErrNone;
 }
 
+static TInt ChannelDecibels(TInt aLevel, TReal32& aDecibels) {
+	if (!aLevel) {
+		aDecibels = -KMaxTReal32;
+		return KErrNone;
+	}
+	TReal gain;
+	TInt r = Math::Log(gain, aLevel / 127.0);
+	if (r == KErrNone)
+		aDecibels = TReal32(40 * gain);
+	return r;
+}
+
 TInt CMidiPlayback::ChannelCommand(TInt aCommand, TMidiConfig2& aConfig, const RArray<TMidiEvent>& aEvents, TUint32 aSlot) {
 	TInt channel = aConfig.iChannel;
 	if (TUint(channel) >= 16)
@@ -468,20 +481,10 @@ TInt CMidiPlayback::ChannelCommand(TInt aCommand, TMidiConfig2& aConfig, const R
 	}
 	if (last && last->IsPattern())
 		last = NULL;
-	if (volume) {
-		TInt level = last ? last->iSecond : 100;
-		aConfig.iChannelVolume = -KMaxTReal32;
-		if (level) {
-			TReal gain;
-			TInt r = Math::Log(gain, level / 127.0);
-			if (r != KErrNone)
-				return r;
-			aConfig.iChannelVolume = TReal32(40 * gain);
-		}
-	} else {
-		aConfig.iInstrumentId = last ? last->iFirst : 0;
-		aConfig.iBankId = last && last->iSecond ? 0 : standard;
-	}
+	if (volume)
+		return ChannelDecibels(last ? last->iSecond : 100, aConfig.iChannelVolume);
+	aConfig.iInstrumentId = last ? last->iFirst : 0;
+	aConfig.iBankId = last && last->iSecond ? 0 : standard;
 	return KErrNone;
 }
 
@@ -1002,9 +1005,25 @@ TInt CMidiController::SendMessage(TControllerMessage& aMessage) {
 		case 0xd0:
 			return KErrNotSupported;
 	}
+	TBool volume = (status & 0xf0) == 0xb0 && event.iFirst == 7;
+	TMidiNotificationData change = {};
+	if (volume) {
+		change.iType = EVolumeChanged;
+		change.iChannel = status & 15;
+		r = ChannelDecibels(event.iSecond, change.iLevel);
+		if (r != KErrNone)
+			return r;
+		r = iQueue.Reserve(iQueue.Count() + 1);
+		if (r != KErrNone)
+			return r;
+	}
 	r = iPlayback->Send(event);
 	if (r != KErrNone)
 		return r;
+	if (volume) {
+		iQueue.Append(change);
+		Deliver();
+	}
 	config().iBytesProcessed = bytes;
 	return aMessage.iMessage.Write(3, config);
 }
@@ -1176,7 +1195,10 @@ void CMidiController::CustomCommand(TControllerMessage& aMessage) {
 						break;
 					r = KErrNone;
 				}
-				StopL();
+				if (iState == EClosedEngaged)
+					Notify(EFinished, EClosed, KErrNone);
+				else
+					StopL();
 				break;
 			}
 			r = SetVolume(config().iVolume);
