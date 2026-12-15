@@ -13,7 +13,7 @@ import time
 def run_guest(directory, mode):
 	result = {
 		"mmf": "MMF MIDI", "smf": "Audio MIDI",
-		"equalizer": "EQ", "drain": "PCM drain",
+		"equalizer": "EQ", "drain": "PCM drain", "drain-short": "PCM drain",
 		"bank": "MIDI playback", "player": "MIDI client", "irq": "Audio IRQ", "recovery": "MIDI recovery", "shared": "MIDI shared",
 		"click": "Key click", "script": "Audio script", "startup": "Mdaif startup", "mixer": "Mdaif startup", "rates": "PCM rate",
 		"oscillators": "DSP oscillator", "isi": "ISI audio", "tails": "PCM tails", "underrun": "PCM underrun",
@@ -23,7 +23,7 @@ def run_guest(directory, mode):
 	serial.unlink(missing_ok=True)
 	cmd = ["tools/run.sh", directory / "test.bin", serial, "--rw"]
 	wav = directory / "test.wav"
-	capture = mode in ("equalizer", "drain", "mmf", "smf", "bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators")
+	capture = mode in ("equalizer", "drain", "drain-short", "mmf", "smf", "bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators")
 	if mode in ("click", "isi", "mixer", "tails"):
 		cmd.extend(["--trace-io", "PMIC"])
 	if capture:
@@ -51,6 +51,14 @@ def run_guest(directory, mode):
 	if results != [result + "0"] or "FAULT:" in output:
 		raise RuntimeError(output[-1024:])
 	print(results[0])
+	if mode == "drain-short":
+		trials = re.findall(r"Drain (\d+) Hz queued (\d+) consumed (\d+)", output)
+		if [int(rate) for rate, _, _ in trials] != [48000, 44100, 48000]:
+			raise ValueError(f"Missing DSP output cursor measurements: {trials}")
+		for rate, queued, consumed in trials:
+			if not 0 < int(queued) <= int(consumed):
+				raise ValueError(f"Undrained DSP output at {rate} Hz: {queued} queued, {consumed} consumed")
+			print(f"Drain {rate} Hz queued {queued} consumed {consumed} words")
 	if mode == "underrun":
 		counts = re.findall(r"Mdaif: (\d+) writes, \d+ ticks, (\d+) silence blocks, close 0", output)
 		if counts != [("85", "3"), ("84", "2"), ("24", "3")]:
@@ -245,7 +253,7 @@ def check_e71_pair(samples, rate, frequencies, minimum, low_pass=False):
 		raise ValueError(f"E71 speaker response at {frequencies} Hz, filter-corrected levels {levels}")
 
 
-def check_reopened_filter(samples, starts):
+def check_reopened_filter(samples, starts, e71):
 	for trial, rate in enumerate((48000, 44100, 48000)):
 		def response(start):
 			tones = []
@@ -255,12 +263,15 @@ def check_reopened_filter(samples, starts):
 				tones.append(sum(v * cmath.exp(step * i) for i, v in enumerate(values)))
 			return tones
 
-		control = trial + 6 if trial < 2 else 0
+		control = trial + 3 if trial < 2 else 0
 		for offset in (480, 6240):
-			left, right = response(starts[trial + 9] + offset)
+			left, right = response(starts[trial + 6] + offset)
 			ref_left, ref_right = response(starts[control] + offset)
-			if min(map(abs, (left, right, ref_left, ref_right))) < 5 * 2400:
-				raise ValueError(f"Missing EQ reopen tone at {rate} Hz")
+			for channel, pair in enumerate(((left, ref_left), (right, ref_right))):
+				hz = rate * (channel + 1) / 20
+				gain = e71_speaker_gain(rate, hz) if e71 else 1
+				if min(map(abs, pair)) < 5 * 2400 * gain:
+					raise ValueError(f"Missing EQ reopen tone at {hz} Hz")
 			gains = left / ref_left, right / ref_right
 			# The right tone is an octave higher, so this cancels any common onset offset.
 			phase = cmath.phase(gains[1] / gains[0] ** 2)
@@ -270,39 +281,63 @@ def check_reopened_filter(samples, starts):
 			print(f"EQ reopen trial {trial} at {rate} Hz, offset {offset}, gain error {error:.4f}, stereo phase error {phase:.4f} rad")
 
 
-def check_drain(wav):
+def check_drain(wav, short=False):
+	e71 = os.environ.get("BOARD") == "siemens-e71"
+	# Separate the weaker high tone from the low tone in the E71 mono sum.
+	window = [1 - math.cos(2 * math.pi * i / 96) for i in range(96)]
+
+	def block_level(block, hz):
+		if e71:
+			block = [value * weight for value, weight in zip(block, window)]
+		return amplitude(block, hz)
+
 	samples = struct.unpack_from(f"<{(len(wav) - 44) // 2}h", wav, 44)
 	starts = []
-	rates = (48000, 44100, 48000) * 4
+	rates = (48000, 44100, 48000)
+	if not short:
+		rates *= 4
+
+	def quiet_from(side, offset):
+		for i in range(offset, len(side) - 95, 48):
+			if max(map(abs, side[i:i + 96])) < 4:
+				return i
+		raise ValueError(f"Missing quiet interval after frame {offset}")
+
 	for channel in range(2):
 		side = samples[channel::2]
 		cursor = 0
 		for trial, rate in enumerate(rates):
-			route = ("PCM0 only", "PCM1 open", "Software EQ", "DSP EQ")[trial // 3]
-			quiet = next((i for i in range(cursor, len(side) - 96, 48) if max(map(abs, side[i:i + 96])) < 4), None)
-			if quiet is None:
-				raise ValueError(f"Missing quiet interval before {rate} Hz on channel {channel}")
+			route = ("PCM0 only", "Software EQ", "DSP EQ", "PCM1 open")[trial // 3]
+			quiet = quiet_from(side, cursor)
 			start = next((i for i in range(quiet + 96, len(side)) if abs(side[i]) > 5), None)
 			if start is None:
 				raise ValueError(f"Missing {rate} Hz drain trial on channel {channel}")
 			hz = rate * (channel + 1) / 20
 			end = start + round(36 * 320 * 48000 / rate)
-			if end + 504 > len(side):
+			tail = end + 504
+			if short:
+				# The backend omits idle time between streams. Check the recorded tail up to the next quiet interval.
+				tail = quiet_from(side, end + 24) + 96 if trial + 1 < len(rates) else len(side)
+			if tail > len(side) or tail < end + 24 + 96:
 				raise ValueError(f"Short capture at {rate} Hz on channel {channel}")
 			level = amplitude(side[start + 480:start + 1440], hz)
 			if channel == 0:
 				starts.append(start)
-			if level < 5:
+			if e71:
+				low_pass = trial in (3, 4, 6, 7)
+				check_e71_pair(side[start + 480:start + 1440], rate, (rate / 20, rate / 10), 40, low_pass)
+			elif level < 5:
 				raise ValueError(f"Missing {hz} Hz reference on channel {channel}")
 			for i in range(end - 96, start - 1, -96):
-				if amplitude(side[i:i + 96], hz) < 0.8 * level:
+				if block_level(side[i:i + 96], hz) < 0.8 * level:
 					raise ValueError(f"Truncated {hz} Hz tone at frame {i} on channel {channel}")
-			for i in range(end + 24, end + 504, 96):
-				if amplitude(side[i:i + 96], hz) > 0.1 * level:
+			for i in range(end + 24, tail - 95, 96):
+				if block_level(side[i:i + 96], hz) > 0.1 * level:
 					raise ValueError(f"Repeated {hz} Hz tone at frame {i} on channel {channel}")
-			cursor = end + 504
+			cursor = tail - 96 if short else tail
 			print(f"{route} {rate} Hz channel {channel} tone duration matches 11520 input frames")
-	check_reopened_filter(samples, starts)
+	if not short:
+		check_reopened_filter(samples, starts, e71)
 
 
 def check_equalizer(wav):
@@ -748,8 +783,8 @@ def check_capture(wav, mode):
 		check_profiles(wav)
 		check_eq_rate_change(wav)
 		return
-	if mode == "drain":
-		check_drain(wav)
+	if mode in ("drain", "drain-short"):
+		check_drain(wav, mode == "drain-short")
 		return
 	if mode == "smf":
 		for start in (80, 455, (len(wav) - 44) // 192 - 105):

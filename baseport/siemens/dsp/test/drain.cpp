@@ -8,8 +8,15 @@ static TUint16 ThePcm[KDspPcmWords];
 static TUint16 TheReference[KDspPcmWords];
 static TInt TheBlock;
 static TInt TheTrial;
+static TInt TheCursor;
+static TInt TheQueued;
+static TInt TheLength;
 const TInt KAudioBlocks = 36;
+#ifdef SHORT_DRAIN
+const TInt KDrainBlocks = 2;
+#else
 const TInt KDrainBlocks = 12;
+#endif
 
 enum TFilter { EBypass, ESoftware, EDsp };
 
@@ -21,9 +28,12 @@ struct TTrial {
 
 static const TTrial KTrials[] = {
 	{ 48000, 0, EBypass }, { 44100, 0, EBypass }, { 48000, 0, EBypass },
-	{ 48000, 48000, EBypass }, { 44100, 22050, EBypass }, { 48000, 48000, EBypass },
+#ifndef SHORT_DRAIN
+	// Compare EQ before the longer dual-input runs change the retained E71 speaker gain.
 	{ 48000, 0, ESoftware }, { 44100, 0, ESoftware }, { 48000, 0, EBypass },
-	{ 48000, 0, EDsp }, { 44100, 0, EDsp }, { 48000, 0, EBypass }
+	{ 48000, 0, EDsp }, { 44100, 0, EDsp }, { 48000, 0, EBypass },
+	{ 48000, 48000, EBypass }, { 44100, 22050, EBypass }, { 48000, 48000, EBypass }
+#endif
 };
 
 static void Start(TAny*);
@@ -41,6 +51,35 @@ static void NextTrial(TInt aResult) {
 
 static void ClosePeer(TAny*) {
 	NextTrial(Pmb8876Dsp::ClosePlayback(1));
+}
+
+static void CloseDrained(TAny*) {
+	TUint16 cursor = 0;
+	TInt r = Pmb8876Dsp::ReadData(0x7dca, &cursor, 1);
+	TInt close = Pmb8876Dsp::ClosePlayback(0);
+	if (r == KErrNone) {
+		TInt consumed = (cursor + TheLength - TheCursor) % TheLength;
+		Kern::Printf("Drain %d Hz queued %d consumed %d", KTrials[TheTrial].iRate, TheQueued, consumed);
+		r = consumed >= TheQueued ? close : KErrUnderflow;
+	}
+	NextTrial(r);
+}
+
+static TInt WaitForOutput() {
+	// DSP 0801 D:7DCA..7DD0 holds the read cursor, ring size and PCM0 write cursor in stereo words.
+	TUint16 ring[7];
+	TInt r = Pmb8876Dsp::ReadData(0x7dca, ring, 7);
+	if (r != KErrNone)
+		return r;
+	TheLength = ring[1];
+	if (!TheLength || ring[0] == ring[6])
+		return KErrCorrupt;
+	TheCursor = ring[0];
+	TheQueued = (ring[6] + TheLength - TheCursor) % TheLength;
+	TInt rate = KTrials[TheTrial].iRate;
+	TInt ms = (TheQueued * 500 + rate - 1) / rate;
+	TheReady->SetFunction(CloseDrained);
+	return ThePause.OneShot(NKern::TimerTicks(ms) + 1, *TheReady);
 }
 
 static void Send(TAny*) {
@@ -68,6 +107,11 @@ static void Send(TAny*) {
 			Pmb8876Dsp::NotifyPlayback(0, TheReady);
 			return;
 		}
+		Pmb8876Dsp::ClosePlayback(0);
+	} else if (!peer && KDrainBlocks == 2) {
+		r = WaitForOutput();
+		if (r == KErrNone)
+			return;
 		Pmb8876Dsp::ClosePlayback(0);
 	} else {
 		r = Pmb8876Dsp::ClosePlayback(0);

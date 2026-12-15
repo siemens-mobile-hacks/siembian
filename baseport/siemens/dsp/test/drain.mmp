@@ -1,6 +1,11 @@
 #include <variant.mmh>
 #include "kernel/kern_ext.mmh"
+#ifdef SHORT_DRAIN_TARGET
+target drain-short.dll
+macro SHORT_DRAIN
+#else
 target drain.dll
+#endif
 targettype kext
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 sourcepath .
