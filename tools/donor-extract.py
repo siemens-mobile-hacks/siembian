@@ -149,6 +149,16 @@ def write_rofs(image: bytes, out: str) -> int:
 	return count
 
 
+def fix_sip_push_start(core: bytearray) -> None:
+	"""Register for rendezvous before resuming the RM-170 v07.36 MIDP2SipPush server thread."""
+	offset = 0x130F1F6
+	original = bytes.fromhex("47a8 00f060ec 03a9 47a8 0496 00f04cec")
+	if core[offset:offset + len(original)] != original:
+		raise SystemExit("unexpected RM-170 MIDP2SipPush.dll startup sequence")
+	# The original Resume can run the child past its only signal. Keep both BLX targets at their original veneers.
+	core[offset:offset + len(original)] = bytes.fromhex("03a9 47a8 0496 00f04eec 47a8 00f05cec")
+
+
 def extract_rm170(package: Path, out: Path) -> None:
 	"""RM-170 v07.36 has uncompressed XIP at NOR offset 0x381000 and ROFS/ROFx on the second flash."""
 	nor = bytearray()
@@ -189,6 +199,7 @@ def extract_rm170(package: Path, out: Path) -> None:
 		struct.pack_into("<I", volume, extension + entry + 20, len(content))
 		volume[extension + offset:extension + offset + len(content)] = content
 
+	fix_sip_push_start(core)
 	(out / "core.rom").write_bytes(core)
 	(out / "rofs.img").write_bytes(volume)
 
