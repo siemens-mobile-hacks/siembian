@@ -5,6 +5,7 @@ const TInt KMdaifBufferCount = 4;
 const TInt KMdaifChannelSamples = 240;
 const TInt KMdaifBlockBytes = KMdaifChannelSamples * 2 * sizeof(TInt32);
 const TUint32 KMdaifBufferSize = 4 * KMdaifBlockBytes;
+const TInt KMdaifMediaSlot = 0;
 const TInt KMdaifVoiceSlot = 2;
 const TUint32 KMdaifVoiceBytes = 8000 * 40 / 1000 * sizeof(TInt16);
 const TUint32 KMdaifBufferBase = 0x10000000;

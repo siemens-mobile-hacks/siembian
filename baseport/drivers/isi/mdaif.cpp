@@ -350,7 +350,7 @@ TInt TMdaifPlayback::Start(const TIsiFrame& aRequest) {
 	if (!receiver && (GetUint16(data + 4) != 1 || GetUint16(data + 8) != KMdaifRate48000))
 		return KErrArgument;
 	TInt slot = GetUint16(data);
-	if (receiver != (slot == KMdaifVoiceSlot))
+	if (slot != (receiver ? KMdaifVoiceSlot : KMdaifMediaSlot))
 		return KErrArgument;
 	if (iSlot >= 0 && iSlot != slot)
 		return KErrArgument;

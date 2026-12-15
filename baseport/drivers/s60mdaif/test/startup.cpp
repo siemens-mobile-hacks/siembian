@@ -176,6 +176,40 @@ _LIT8(KDigit, "\x00\x00\x6c\x77\x32\x00\x00\x25\x00\x01\x00\x02\x00\x00\x00\x14"
 	"\x06\x06\x00\x00\x00\xff\x00\x00\x00\x80\x00\x03\xfe\x00\x00\x00"
 	"\x01\x00\x00\x14\x00\x0c\x01\x00\x11\x01\x0f\x04\x31\x00\x04\x00\x64\x10\x0b\x00\x00\x00\x00\x00");
 
+static TInt CheckCaptureSlots(RMdaifTest& aDriver, RIscTest& aIsc) {
+	_LIT8(KStream, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x01\x32\x00\x00\x00\x02\x00\x01\x00\x03\x02\x00\x00\x02\x00\x00");
+	_LIT8(KReply, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x01\x33\x00\x00\x00\x00\x02\x00");
+	_LIT8(KWrite, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x03\x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x02\x00\x00\x00");
+	_LIT8(KRejected, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\xf0\x01\x34\x00\x00\x00\x00");
+	for (TInt slot = 1; slot <= 3; slot += 2) {
+		TUint8* address = NULL;
+		TMap map = { 0x10000000u + slot * 7680u, 7680, &address, 1 };
+		if (aDriver.DoControl(2, &map) != KErrNone)
+			return 64;
+		TBuf8<24> stream(KStream);
+		TBuf8<16> reply(KReply);
+		TBuf8<24> write(KWrite);
+		stream[11] = reply[11] = write[11] = slot;
+		reply[13] = 1;
+		if (aIsc.Exchange(stream, reply) != KErrNone)
+			return 65;
+		if (aIsc.Exchange(write, KRejected) != KErrNone)
+			return 66;
+		stream[15] = stream[17] = 0;
+		if (slot == 3) {
+			stream[18] = reply[14] = 0;
+			stream[19] = reply[15] = 2;
+		}
+		if (aIsc.Exchange(stream, reply) != KErrNone)
+			return 67;
+		stream[13] = 1;
+		reply[13] = 0;
+		if (aIsc.Exchange(stream, reply) != KErrNone)
+			return 68;
+	}
+	return KErrNone;
+}
+
 static TInt CheckMixer(RIscTest& aIsc, RIscTest& aTone, TInt aPeriod) {
 	TBuf8<56> digits(KDigit);
 	digits[41] = 2;
@@ -283,6 +317,9 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 			sequence.Replace(43, KNotes().Length(), KNotes);
 			if (aIsc.Exchange(sequence, KPlaying) != KErrNone)
 				return 52;
+			TInt capture = CheckCaptureSlots(aDriver, aIsc);
+			if (capture != KErrNone)
+				return capture;
 		}
 		TInt r = CheckRate(aIsc, KWrite, KDone, duration, aPeriod);
 		if (r != KErrNone)
@@ -373,6 +410,9 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 	if (aDriver.DoControl(2, &map) != KErrNone || address != buffers[0])
 		return 9;
 
+	r = CheckCaptureSlots(aDriver, aIsc);
+	if (r != KErrNone)
+		return r;
 	TRequestStatus request;
 	aDriver.DoRequest(0, request);
 	aDriver.Close();
