@@ -5,7 +5,7 @@
 #include "irq.h"
 
 static TInt AudioFault(TAny*, TInt aFunction, TAny*, TAny*) {
-	const TUint pair = (1 << 8) | (1 << 7);
+	const TUint pair = KDspMidiFlag | (1 << 7);
 	switch (aFunction) {
 		case EMaskAudio:
 			return Interrupt::Disable(VIC_SCU_DSP1_IRQ);

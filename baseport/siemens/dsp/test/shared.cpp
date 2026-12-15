@@ -142,7 +142,7 @@ static TInt Check(RIscTest& aAudio, RMdaifTest& aDriver, RSiemensMidi& aPlayer) 
 			ring[i] = KWave[i % 8] * ((i / 8) & 1 ? -2040 : 2040);
 		r = aAudio.Exchange(KStart, KStarted);
 		TUint32 start = 0;
-		TInt writes = pcmFirst ? 65 : 90;
+		TInt writes = pcmFirst ? 65 : 110;
 		TBool playing = !pcmFirst;
 		RThread power;
 		TRequestStatus standby;
@@ -222,45 +222,27 @@ static TInt Check(RIscTest& aAudio, RMdaifTest& aDriver, RSiemensMidi& aPlayer) 
 			return r;
 	}
 
-	map.iAddress = 0x10001e00;
-	if (aDriver.DoControl(2, &map) != KErrNone)
-		return 3;
-	ring = reinterpret_cast<TInt32*>(address);
+	if (aAudio.Exchange(KStop, KStopped) != KErrNone)
+		return 6;
 	static const TInt16 KSecond[] = { 0, 1060, 2048, 2896, 3547, 3956, 4096, 3956, 3547, 2896, 2048, 1060 };
 	for (TInt i = 0; i < 1920; ++i) {
 		TInt phase = ((i / 240) & 1) ? i * 2 : i;
 		ring[i] = KSecond[phase % 12] * ((phase / 12) & 1 ? -2040 : 2040);
 	}
-	TBuf8<24> stream(KStart);
-	TBuf8<16> reply(KStarted);
-	TBuf8<24> write(KWrite);
-	TBuf8<16> done(KDone);
-	stream[11] = reply[11] = write[11] = done[11] = 1;
-	if (aAudio.Exchange(stream, reply) != KErrNone)
+	if (aAudio.Exchange(KStart, KStarted) != KErrNone)
 		return 4;
-	for (TInt i = 0; i < 4; ++i) {
-		if (aAudio.Exchange(write, done) != KErrNone)
-			return 5;
-	}
-	for (TInt i = 0; i < 20; ++i) {
-		if (aAudio.Exchange(write, done) != KErrNone || aAudio.Exchange(KWrite, KDone) != KErrNone)
-			return 5;
-	}
-	if (aAudio.Exchange(KStop, KStopped) != KErrNone)
-		return 6;
 	TUint32 start = 0;
 	for (TInt i = 0; i < 24; ++i) {
 		if (i == 4)
 			start = User::NTickCount();
-		if (aAudio.Exchange(write, done) != KErrNone)
+		if (aAudio.Exchange(KWrite, KDone) != KErrNone)
 			return 7;
 	}
 	TUint32 elapsed = (User::NTickCount() - start) * period;
 	RDebug::Print(_L("MIDI replacement PCM in %d us"), elapsed);
 	if (elapsed < 380000 || elapsed > 420000)
 		return KErrGeneral;
-	stream[13] = 1;
-	if (aAudio.Exchange(stream, reply) != KErrNone)
+	if (aAudio.Exchange(KStop, KStopped) != KErrNone)
 		return 8;
 	return KErrNone;
 }

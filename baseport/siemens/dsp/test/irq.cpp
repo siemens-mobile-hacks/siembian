@@ -127,38 +127,38 @@ static TInt Check(RIscTest& aAudio, RMdaifTest& aDriver, RSiemensMidi& aPlayer) 
 		if (aAudio.Exchange(KWrite, KDone) != KErrNone)
 			return 7;
 	}
-	map.iAddress = 0x10001e00;
-	if (aDriver.DoControl(2, &map) != KErrNone)
+	if (aAudio.Exchange(KStop, KStopped) != KErrNone)
 		return 17;
-	Mem::Copy(address, ring, 7680);
-	TBuf8<24> second(KStart);
-	TBuf8<16> started(KStarted);
-	TBuf8<24> write(KWrite);
-	TBuf8<16> done(KDone);
-	second[11] = started[11] = write[11] = done[11] = 1;
-	if (aAudio.Exchange(second, started) != KErrNone)
-		return 18;
-	for (TInt i = 0; i < 4; ++i) {
-		if (aAudio.Exchange(write, done) != KErrNone)
-			return 19;
+	const TMidiEvent notes[] = { { 0, 0x90, 69, 120, 0 }, { 500, 0xff, 0x2f, 0, 0 } };
+	TPtrC8 song(reinterpret_cast<const TUint8*>(notes), sizeof(notes));
+	TRequestStatus play;
+	aPlayer.Play(play, song);
+	User::After(250000);
+	if (play != KRequestPending || aAudio.Exchange(KStart, KStarted) != KErrNone)
+		r = 18;
+	for (TInt i = 0; r == KErrNone && i < 16; ++i) {
+		if (aAudio.Exchange(KWrite, KDone) != KErrNone)
+			r = 19;
 	}
-	for (TInt i = 0; i < 12; ++i) {
-		if (aAudio.Exchange(write, done) != KErrNone || aAudio.Exchange(KWrite, KDone) != KErrNone)
-			return 19;
+	if (r == KErrNone)
+		r = UserSvr::HalFunction(EHalGroupSound, EMaskAudio, NULL, NULL);
+	if (r == KErrNone) {
+		User::After(40000);
+		r = UserSvr::HalFunction(EHalGroupSound, EReleasedPair, NULL, NULL);
+		restore = UserSvr::HalFunction(EHalGroupSound, ERestoreAudio, NULL, NULL);
+		if (r != KErrNone || restore != KErrNone)
+			r = 20;
 	}
-	r = UserSvr::HalFunction(EHalGroupSound, EMaskAudio, NULL, NULL);
+	if (r == KErrNone) {
+		User::After(15000);
+		if (UserSvr::HalFunction(EHalGroupSound, ERefilledPair, NULL, NULL) != KErrNone)
+			r = 21;
+	}
+	aPlayer.Stop();
+	User::WaitForRequest(play);
 	if (r != KErrNone)
 		return r;
-	User::After(40000);
-	r = UserSvr::HalFunction(EHalGroupSound, EReleasedPair, NULL, NULL);
-	restore = UserSvr::HalFunction(EHalGroupSound, ERestoreAudio, NULL, NULL);
-	if (r != KErrNone || restore != KErrNone)
-		return 20;
-	User::After(15000);
-	if (UserSvr::HalFunction(EHalGroupSound, ERefilledPair, NULL, NULL) != KErrNone)
-		return 21;
-	second[13] = 1;
-	if (aAudio.Exchange(second, started) != KErrNone || aAudio.Exchange(KStop, KStopped) != KErrNone)
+	if (play != KErrCancel || aAudio.Exchange(KStop, KStopped) != KErrNone)
 		return 8;
 	return CheckMidi(aPlayer, period);
 }

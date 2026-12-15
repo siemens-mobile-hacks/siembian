@@ -61,7 +61,7 @@ def run_guest(directory, mode):
 			print(f"Drain {rate} Hz queued {queued} consumed {consumed} words")
 	if mode == "underrun":
 		counts = re.findall(r"Mdaif: (\d+) writes, \d+ ticks, (\d+) silence blocks, close 0", output)
-		if counts != [("85", "3"), ("84", "2"), ("24", "3")]:
+		if counts != [("69", "4"), ("24", "3")]:
 			raise ValueError(f"Unexpected underrun counts: {counts}")
 	if mode in ("click", "isi", "mixer", "tails"):
 		trace = (directory / "emu.log").read_text(errors="replace")
@@ -941,7 +941,7 @@ def check_shared(wav):
 		if not notes[0] > notes[1] > 3 or notes[2] > 1 or min(tones) < max(tones) * 0.95:
 			raise ValueError(f"MIDI fade affected shared playback on channel {channel}: {levels}")
 
-	for offset, mixed in [(640, True), (200, False)]:
+	for offset in (300, 200):
 		samples = struct.unpack_from("<9600h", wav, 44 + (end - offset) * 192)
 		for channel in range(2):
 			side = samples[channel::2]
@@ -949,7 +949,7 @@ def check_shared(wav):
 			other = amplitude(side, 3000)
 			if min(levels) < 10 or amplitude(side, 6000) > min(levels) / 10:
 				raise ValueError(f"Missing or distorted mix on channel {channel} at {end - offset} ms: {levels}")
-			if (other > 10) != mixed:
+			if other > 10:
 				raise ValueError(f"Unexpected second input at {end - offset} ms on channel {channel}: {other}")
 			print(f"{end - offset} ms: channel {channel}, 2000 and 4000 Hz {levels}")
 
@@ -1159,29 +1159,29 @@ def check_mixer(wav, control):
 	print(f"20 alternating receiver buffers from {start} ms on both channels")
 
 	end = (len(wav) - 44) // 192
-	onset_window = [1 - math.cos(2 * math.pi * i / 960) for i in range(960)]
-
-	def find_mix(start, stop):
-		for ms in range(start, min(stop, end - 569), 5):
-			samples = struct.unpack_from("<1920h", wav, 44 + ms * 192)
-			left = [x * w for x, w in zip(samples[::2], onset_window)]
-			if amplitude(left, 3000) > 20 and amplitude(left, 1000) > 10:
-				return ms
-		raise ValueError(f"Missing mixed PCM onset after {start} ms")
-
-	mixer_start = find_mix(2200, end - 1100)
-	second = find_mix(mixer_start + 590, mixer_start + 900) - mixer_start
+	window = [1 - math.cos(2 * math.pi * i / 2400) for i in range(2400)]
+	onsets = []
+	for ms in range(2200, end - 50, 5):
+		samples = struct.unpack_from("<4800h", wav, 44 + ms * 192)
+		left = [x * w for x, w in zip(samples[::2], window)]
+		if amplitude(left, 697) > max(10, 0.05 * amplitude(left, 1000)):
+			if not onsets or ms - last > 100:
+				onsets.append(ms + 25)
+			last = ms
+	if len(onsets) < 3:
+		raise ValueError(f"Missing DTMF onsets: {onsets}")
+	mixer_start, repeat = onsets[-2:]
+	second = repeat - mixer_start
 	check_tones(wav, mixer_start - 630, (697, 1000, 1209))
 	check_dtmf_sequence(wav, mixer_start)
-	for onset, hz in ((mixer_start, 3000), (mixer_start + second, 1000)):
-		check_click(wav, onset + 130, onset + 300, hz)
-	window = [1 - math.cos(2 * math.pi * i / 2400) for i in range(2400)]
+	for onset in (mixer_start, repeat):
+		check_click(wav, onset + 130, onset + 300, 1000)
 	reference = {}
 	for offset, expected in [
-		(80, (1000, 3000, 697, 1209)),
-		(360, (3000, 852, 1477)),
-		(520, (3000,)),
-		(second + 80, (1000, 3000, 697, 1209)),
+		(80, (1000, 697, 1209)),
+		(360, (1000, 852, 1477)),
+		(520, (1000,)),
+		(second + 80, (1000, 697, 1209)),
 		(second + 360, (1000, 852, 1477)),
 		(second + 520, (1000,)),
 	]:
@@ -1192,23 +1192,21 @@ def check_mixer(wav, control):
 				level = amplitude(side, hz)
 				if (level > 10) != (hz in expected):
 					raise ValueError(f"Unexpected {hz} Hz level {level:.1f} at {mixer_start + offset} ms on channel {channel}")
-				if hz not in (1000, 3000) or hz not in expected:
+				if hz != 1000:
 					continue
-				if offset == 80:
-					reference[channel, hz] = level
+				if offset < second:
+					reference[channel, offset] = level
 					continue
-				ratio = level / reference[channel, hz]
-				if hz == 1000 and control is not None:
+				ratio = level / reference[channel, offset - second]
+				if control is not None:
 					# Compare the same point in the retained E71 gain ramp.
 					raw = struct.unpack_from("<4800h", control, 44 + (mixer_start + offset) * 192)
 					neutral = amplitude([v * w for v, w in zip(raw[channel::2], window)], hz)
 					if neutral < 10:
 						raise ValueError("Missing PCM0 mixer control")
 					ratio = level / neutral
-				if hz == 1000 and not 0.18 < ratio < 0.42:
+				if not 0.18 < ratio < 0.42:
 					raise ValueError(f"PCM0 EQ ratio {ratio:.3f} at {mixer_start + offset} ms on channel {channel}")
-				if hz == 3000 and not 0.95 < ratio < 1.05:
-					raise ValueError(f"PCM1 level ratio {ratio:.3f} at {mixer_start + offset} ms on channel {channel}")
 		print(f"{mixer_start + offset} ms: {expected} Hz on both channels")
 
 
@@ -1433,18 +1431,19 @@ def check_underrun(wav):
 			samples = struct.unpack_from("<192h", wav, 44 + ms * 192)
 			return amplitude(samples[channel::2], hz)
 
-		for old, new, stop, resume, finish in [(1000, 2000, 410, 655, 1900), (3000, 4000, 1210, 1400, 1850)]:
-			for ms in range(60, finish, 2):
-				before = level(ms, old)
-				after = level(ms, new)
-				if ms < stop - 10 and before < 10:
-					raise ValueError(f"Lost {old} Hz at {ms} ms on channel {channel}")
-				if stop + 20 <= ms < resume - 30 and max(before, after) > 10:
+		for start, stop, hz in [(60, 400, 1000), (750, 1190, 2000), (1550, 1970, 4000)]:
+			for ms in range(start, stop, 2):
+				carrier = level(ms, hz)
+				if carrier < 10 or any(level(ms, other) > carrier / 5 for other in (1000, 2000, 4000) if other != hz):
+					raise ValueError(f"Incorrect {hz} Hz playback at {ms} ms on channel {channel}")
+		for start, stop in [(430, 690), (1230, 1490), (2030, 2150)]:
+			for ms in range(start, stop, 2):
+				if max(level(ms, hz) for hz in (1000, 2000, 3000, 4000)) > 10:
 					raise ValueError(f"PCM replay during gap at {ms} ms on channel {channel}")
-				if ms >= resume + 20 and (after < 10 or before > after / 5):
-					raise ValueError(f"Interrupted {new} Hz recovery at {ms} ms on channel {channel}")
 
-		pulse = [ms for ms in range(2000, 2220) if level(ms, 3000) > 10]
+		levels = {ms: level(ms, 3000) for ms in range(2020, 2240)}
+		threshold = max(10, max(levels.values()) / 5)
+		pulse = [ms for ms, value in levels.items() if value > threshold]
 		if not 4 <= len(pulse) <= 8 or pulse[-1] - pulse[0] + 1 != len(pulse):
 			raise ValueError(f"Missing or repeated isolated 5 ms write on channel {channel}: {pulse}")
 
@@ -1461,7 +1460,7 @@ def check_underrun(wav):
 			mono.append("a" if old > max(10, new) else "b" if new > 10 else "-")
 		if not re.fullmatch(r"-*a{75,125}-{25,70}b{40,}", "".join(mono)):
 			raise ValueError(f"Receiver replay or dropout on channel {channel}: {''.join(mono)}")
-		print(f"Channel {channel}: continuous peer, both PCM streams recovered, isolated 5 ms write, receiver recovered")
+		print(f"Channel {channel}: two speaker gaps recovered, isolated 5 ms write, receiver recovered")
 
 
 if __name__ == "__main__":

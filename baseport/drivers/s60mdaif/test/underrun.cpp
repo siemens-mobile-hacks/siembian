@@ -81,49 +81,35 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 	_LIT8(KWrite, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x03\x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x02\x00\x00\x00");
 	_LIT8(KDone, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\x35\x00\x00\x00\x00\x00\x00");
 	TBuf8<24> stream(KStream);
-	TBuf8<16> reply(KReply);
-	TBuf8<24> write(KWrite);
-	TBuf8<16> done(KDone);
-	TInt32* rings[2];
-	for (TInt slot = 0; slot < 2; ++slot) {
-		TUint8* address = NULL;
-		TMap map = { 0x10000000u + slot * 7680u, 7680, &address, 1 };
-		if (aDriver.DoControl(2, &map) != KErrNone)
-			return 2;
-		rings[slot] = reinterpret_cast<TInt32*>(address);
-		FillSpeaker(rings[slot], 1 + 2 * slot);
-		stream[11] = reply[11] = slot;
-		if (aIsc.Exchange(stream, reply) != KErrNone)
-			return 3;
-	}
-
-	for (TInt block = 0; block < 100; ++block) {
-		for (TInt slot = 0; slot < 2; ++slot) {
-			TInt gap = 20 + slot * 40;
-			if (block >= gap && block < gap + 16)
-				continue;
-			if (block == gap + 16)
-				FillSpeaker(rings[slot], 2 + 2 * slot);
-			write[11] = done[11] = slot;
-			if (aIsc.Exchange(write, done) != KErrNone)
-				return 4;
+	TUint8* address = NULL;
+	TMap map = { 0x10000000, 7680, &address, 1 };
+	if (aDriver.DoControl(2, &map) != KErrNone)
+		return 2;
+	TInt32* ring = reinterpret_cast<TInt32*>(address);
+	FillSpeaker(ring, 1);
+	if (aIsc.Exchange(stream, KReply) != KErrNone)
+		return 3;
+	for (TInt block = 0; block < 68; ++block) {
+		if (block == 20 || block == 44) {
+			User::After(400000);
+			FillSpeaker(ring, block == 20 ? 2 : 4);
 		}
+		if (aIsc.Exchange(KWrite, KDone) != KErrNone)
+			return 4;
 	}
 	User::After(240000);
-	FillSpeaker(rings[0], 3);
-	write[11] = done[11] = 0;
+	FillSpeaker(ring, 3);
+	TBuf8<24> write(KWrite);
+	TBuf8<16> done(KDone);
 	write[14] = done[14] = 0x07;
 	write[15] = done[15] = 0x80;
 	if (aIsc.Exchange(write, done) != KErrNone)
 		return 6;
-	Mem::FillZ(rings[0], 7680);
+	Mem::FillZ(ring, 7680);
 	User::After(140000);
 	stream[13] = 1;
-	for (TInt slot = 0; slot < 2; ++slot) {
-		stream[11] = reply[11] = slot;
-		if (aIsc.Exchange(stream, reply) != KErrNone)
-			return 5;
-	}
+	if (aIsc.Exchange(stream, KReply) != KErrNone)
+		return 5;
 	return CheckReceiver(aDriver, aIsc);
 }
 

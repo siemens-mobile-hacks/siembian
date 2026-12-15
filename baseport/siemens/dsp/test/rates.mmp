@@ -7,6 +7,7 @@ SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 sourcepath .
 source rates.cpp
 library VariantTarget(dsp,lib)
+library VariantTarget(kapmb8876,lib)
 nostrictdef
 epocallowdlldata
 uid 0x1000008d 0x100039e8

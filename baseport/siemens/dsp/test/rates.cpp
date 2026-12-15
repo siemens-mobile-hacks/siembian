@@ -1,4 +1,5 @@
 #include <kernel/kern_priv.h>
+#include <assp.h>
 #include <pmb8876.h>
 #include <pmb8876_dsp.h>
 #include <siemens_board.h>
@@ -25,6 +26,29 @@ static TUint32 TheFirstUs[2];
 static TInt TheElapsedUs[2];
 
 static void Start(TAny*);
+
+static TInt CheckPairedIrq() {
+	TInt r = Interrupt::Disable(VIC_SCU_DSP1_IRQ);
+	if (r != KErrNone)
+		return r;
+	NKern::Sleep(NKern::TimerTicks(40));
+	r = Pmb8876Dsp::WritePlayback(0, NULL, 0);
+	if (r == KErrNone)
+		r = Pmb8876Dsp::WritePlayback(1, NULL, 0);
+	if (r == KErrNone) {
+		Pmb8876Dsp::NotifyPlayback(0, TheReady);
+		Pmb8876Dsp::NotifyPlayback(1, TheVoice);
+		NKern::Sleep(NKern::TimerTicks(40));
+		if (!(SCU_DSP_SRC(1) & MOD_SRC_SRR) || (DSP_COM_STATUS & ((1 << 8) | (1 << 7))) ||
+			TheReady->Queued() || TheVoice->Queued())
+			r = KErrNotReady;
+	}
+	TInt restore = Interrupt::Enable(VIC_SCU_DSP1_IRQ);
+	if (r != KErrNone || restore != KErrNone)
+		return r == KErrNone ? restore : r;
+	NKern::Sleep(NKern::TimerTicks(15));
+	return TheReady->Queued() && TheVoice->Queued() ? KErrNone : KErrNotReady;
+}
 
 static void SendVoice(TAny* aBuffer) {
 	TUint16* samples = static_cast<TUint16*>(aBuffer);
@@ -63,6 +87,7 @@ static void SendVoice(TAny* aBuffer) {
 			Pmb8876Dsp::NotifyPlayback(i, ready);
 		if (TheBlocks[0] < KTotalBlocks[0] || TheBlocks[1] < KTotalBlocks[1])
 			return;
+		r = CheckPairedIrq();
 	}
 	TheRateChange.Cancel();
 	TInt closeB = Pmb8876Dsp::ClosePlayback(1);
@@ -95,7 +120,8 @@ static void Send(TAny*) {
 		r = Pmb8876Dsp::OpenPlayback(1, TheRate == 44100 ? 22050 : 48000);
 		if (TheRate == 44100 && r == KErrNone && Pmb8876Dsp::WritePlayback(1, TheLeft, KDspPcmWords) != KErrArgument)
 			r = KErrCorrupt;
-		if (r == KErrNone && (Pmb8876Dsp::OpenPlayback(1, 48000) != KErrInUse ||
+		if (r == KErrNone && (Pmb8876Dsp::OpenPlayback(0, TheRate) != KErrInUse ||
+			Pmb8876Dsp::OpenPlayback(1, 48000) != KErrInUse ||
 			Pmb8876Dsp::OpenPlayback(2, 48000) != KErrArgument))
 			r = KErrCorrupt;
 		TheStartUs = STM_TIM0;

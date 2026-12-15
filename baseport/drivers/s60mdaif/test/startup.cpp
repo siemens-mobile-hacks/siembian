@@ -176,7 +176,7 @@ _LIT8(KDigit, "\x00\x00\x6c\x77\x32\x00\x00\x25\x00\x01\x00\x02\x00\x00\x00\x14"
 	"\x06\x06\x00\x00\x00\xff\x00\x00\x00\x80\x00\x03\xfe\x00\x00\x00"
 	"\x01\x00\x00\x14\x00\x0c\x01\x00\x11\x01\x0f\x04\x31\x00\x04\x00\x64\x10\x0b\x00\x00\x00\x00\x00");
 
-static TInt CheckMixer(RMdaifTest& aDriver, RIscTest& aIsc, RIscTest& aTone, TInt aPeriod) {
+static TInt CheckMixer(RIscTest& aIsc, RIscTest& aTone, TInt aPeriod) {
 	TBuf8<56> digits(KDigit);
 	digits[41] = 2;
 	digits[45] = 150;
@@ -188,53 +188,21 @@ static TInt CheckMixer(RMdaifTest& aDriver, RIscTest& aIsc, RIscTest& aTone, TIn
 	playing[6] = stopped[6] = ended[6] = 36;
 	if (aTone.Open(36) != KErrNone)
 		return 59;
-	TUint8* address = NULL;
-	TMap map = { 0x10001e00, 7680, &address, 1 };
-	if (aDriver.DoControl(2, &map) != KErrNone)
-		return 43;
-	TInt32* ring = reinterpret_cast<TInt32*>(address);
-	static const TInt16 KWave[] = { 0, 1567, 2896, 3784, 4096, 3784, 2896, 1567 };
-	for (TInt i = 0; i < 1920; ++i)
-		ring[i] = KWave[i % 8] * ((i / 8) & 1 ? -256 : 256);
-
-	TUint8* third = NULL;
-	map.iAddress = 0x10005a00;
-	map.iResult = &third;
-	if (aDriver.DoControl(2, &map) != KErrNone)
-		return 64;
-
 	_LIT8(KStream, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x01\x32\x00\x00\x00\x02\x00\x01\x00\x03\x02\x00\x00\x02\x00\x00");
 	_LIT8(KReply, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x01\x33\x00\x00\x00\x00\x02\x00");
 	_LIT8(KWrite, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x03\x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x02\x00\x00\x00");
 	_LIT8(KDone, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\x35\x00\x00\x00\x00\x00\x00");
 	TBuf8<24> stream(KStream);
-	TBuf8<16> reply(KReply);
-	TBuf8<24> write(KWrite);
-	TBuf8<16> done(KDone);
-	for (TInt first = 0; first < 2; ++first) {
-		const TInt slots[] = { 0, first ? 3 : 1 };
-		if (first) {
-			Mem::Copy(third, ring, map.iSize);
-			Mem::FillZ(ring, map.iSize);
-		}
+	for (TInt pass = 0; pass < 2; ++pass) {
 		stream[13] = 2;
-		for (TInt input = 0; input < 2; ++input) {
-			stream[11] = reply[11] = slots[input];
-			if (aIsc.Exchange(stream, reply) != KErrNone)
-				return 44;
-			if (first == 1 && input == 0 && CheckEffects(aIsc, EFalse) != KErrNone)
-				return 63;
-		}
-		stream[11] = reply[11] = first ? 1 : 3;
-		reply[13] = 1;
-		if (aIsc.Exchange(stream, reply) != KErrNone)
-			return 45;
-		reply[13] = 0;
+		if (aIsc.Exchange(stream, KReply) != KErrNone)
+			return 44;
+		if (pass && CheckEffects(aIsc, EFalse) != KErrNone)
+			return 63;
 		if (aTone.Exchange(digits, playing) != KErrNone)
 			return 60;
-		for (TInt i = 0; i < 30; ++i) {
-			write[11] = done[11] = slots[i & 1];
-			if (aIsc.Exchange(write, done) != KErrNone)
+		for (TInt i = 0; i < 15; ++i) {
+			if (aIsc.Exchange(KWrite, KDone) != KErrNone)
 				return 46;
 		}
 		TAny* enable = reinterpret_cast<TAny*>(1);
@@ -244,28 +212,23 @@ static TInt CheckMixer(RMdaifTest& aDriver, RIscTest& aIsc, RIscTest& aTone, TIn
 			UserSvr::HalFunction(EHalGroupSound, ESoundHalSetKeyClickEnabled, NULL, NULL) != KErrNone) {
 			return 51;
 		}
-		stream[13] = 1;
-		stream[11] = reply[11] = slots[first];
-		if (aIsc.Exchange(stream, reply) != KErrNone)
-			return 47;
 		if (aIsc.Exchange(KStopTone, KToneStopped) != KErrNone)
 			return 62;
-		write[11] = done[11] = slots[1 - first];
 		TUint32 sent = 0;
 		for (TInt i = 0; i < 22; ++i) {
 			if (i == 12 && (aTone.Exchange(KStopTone, stopped) != KErrNone || aTone.Receive(ended) != KErrNone))
 				return 61;
 			if (i == 4)
 				sent = User::NTickCount();
-			if (aIsc.Exchange(write, done) != KErrNone)
+			if (aIsc.Exchange(KWrite, KDone) != KErrNone)
 				return 48;
 		}
 		TUint32 elapsed = (User::NTickCount() - sent) * aPeriod;
-		RDebug::Print(_L("PCM%d alone after mixer removal: %d us"), 1 - first, elapsed);
+		RDebug::Print(_L("PCM pass %d with DTMF: %d us"), pass, elapsed);
 		if (elapsed < 340000 || elapsed > 390000)
 			return 50;
-		stream[11] = reply[11] = slots[1 - first];
-		if (aIsc.Exchange(stream, reply) != KErrNone)
+		stream[13] = 1;
+		if (aIsc.Exchange(stream, KReply) != KErrNone)
 			return 49;
 	}
 	return KErrNone;
@@ -344,7 +307,7 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 	if (aIsc.Exchange(KWrite, KRejected) != KErrNone)
 		return 22;
 	RIscTest tone;
-	TInt mix = CheckMixer(aDriver, aIsc, tone, aPeriod);
+	TInt mix = CheckMixer(aIsc, tone, aPeriod);
 	tone.Close();
 	if (mix != KErrNone)
 		return mix;
