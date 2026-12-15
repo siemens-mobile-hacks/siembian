@@ -27,22 +27,47 @@ static TInt TheElapsedUs[2];
 
 static void Start(TAny*);
 
+static TInt CheckMaskedPair() {
+	const TUint pair = (1 << 8) | (1 << 7);
+	for (TInt attempt = 0; attempt < 3; ++attempt) {
+		TInt r = Pmb8876Dsp::PreparePlayback(0, NULL, 0);
+		if (r == KErrNone)
+			r = Pmb8876Dsp::PreparePlayback(1, NULL, 0);
+		if (r != KErrNone)
+			return r;
+
+		SCU_DSP_SRC(1) = MOD_SRC_CLRR | MOD_SRC_SRE;
+		r = Pmb8876Dsp::PublishPlayback(0);
+		if (r == KErrNone)
+			r = Pmb8876Dsp::PublishPlayback(1);
+		if (r != KErrNone)
+			return r;
+
+		Pmb8876Dsp::NotifyPlayback(0, TheReady);
+		Pmb8876Dsp::NotifyPlayback(1, TheVoice);
+		if ((DSP_COM_STATUS & pair) == pair) {
+			NKern::Sleep(NKern::TimerTicks(40));
+			if (!(SCU_DSP_SRC(1) & MOD_SRC_SRR) || (DSP_COM_STATUS & pair) ||
+				TheReady->Queued() || TheVoice->Queued())
+				return KErrNotReady;
+			return KErrNone;
+		}
+
+		Pmb8876Dsp::NotifyPlayback(0, NULL);
+		Pmb8876Dsp::NotifyPlayback(1, NULL);
+		TheReady->Cancel();
+		TheVoice->Cancel();
+		NKern::Sleep(NKern::TimerTicks(10));
+	}
+	return KErrTimedOut;
+}
+
 static TInt CheckPairedIrq() {
 	TInt r = Interrupt::Disable(VIC_SCU_DSP1_IRQ);
 	if (r != KErrNone)
 		return r;
 	NKern::Sleep(NKern::TimerTicks(40));
-	r = Pmb8876Dsp::WritePlayback(0, NULL, 0);
-	if (r == KErrNone)
-		r = Pmb8876Dsp::WritePlayback(1, NULL, 0);
-	if (r == KErrNone) {
-		Pmb8876Dsp::NotifyPlayback(0, TheReady);
-		Pmb8876Dsp::NotifyPlayback(1, TheVoice);
-		NKern::Sleep(NKern::TimerTicks(40));
-		if (!(SCU_DSP_SRC(1) & MOD_SRC_SRR) || (DSP_COM_STATUS & ((1 << 8) | (1 << 7))) ||
-			TheReady->Queued() || TheVoice->Queued())
-			r = KErrNotReady;
-	}
+	r = CheckMaskedPair();
 	TInt restore = Interrupt::Enable(VIC_SCU_DSP1_IRQ);
 	if (r != KErrNone || restore != KErrNone)
 		return r == KErrNone ? restore : r;
