@@ -1286,6 +1286,12 @@ def check_rates(wav):
 		raise ValueError(f"PCM1 rendered {len(cycles)} of 1600 cycles at 800 Hz")
 	print("PCM1 rendered 1600 cycles at 800 Hz before reopening at 48 kHz")
 
+	for start, shifted in [(550, 1378.125), (3000, 1500)]:
+		block = side[start * 48:(start + 100) * 48]
+		windowed = [sample * (1 - math.cos(2 * math.pi * i / 4800)) for i, sample in enumerate(block)]
+		if amplitude(windowed, 1000) < max(100, 10 * amplitude(windowed, shifted)):
+			raise ValueError(f"Incorrect oscillator rate with PCM1 active at {start} ms")
+
 	for hz, begin, end in [
 		(2205, 100, 1400), (1102.5, 500, 2050), (2205, 1950, 2380),
 		(2400, 2600, 3750), (4800, 2900, 4380), (2400, 4280, 6870), (800, 4800, 6550),

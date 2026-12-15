@@ -125,6 +125,10 @@ static void Send(TAny*) {
 			Pmb8876Dsp::OpenPlayback(2, 48000) != KErrArgument))
 			r = KErrCorrupt;
 		TheStartUs = STM_TIM0;
+	} else if (TheBlock == 60) {
+		r = Pmb8876Dsp::SetTone(1000, 0, 0);
+	} else if (TheBlock == 95) {
+		r = Pmb8876Dsp::SetTone(0, 0, 0);
 	} else if (TheBlock == 100) {
 		r = Pmb8876Dsp::SetPlaybackGain(1, 16384);
 	} else if (TheBlock == 150) {
