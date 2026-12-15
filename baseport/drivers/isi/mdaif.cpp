@@ -265,7 +265,7 @@ TInt TMdaifPlayback::Stop(TInt aSlot) {
 	iPosition = 0;
 	iWords = 0;
 	iOffset = 0;
-	if (!iChannel) {
+	if (iSlot == KMdaifMediaSlot) {
 		iServer.iEqualizer.Reset();
 		iServer.iFilter = DMdaifServer::EBypass;
 	}
@@ -333,6 +333,8 @@ void TMdaifPlayback::FinishPlaybackOpen(TInt aResult) {
 		Detach();
 		return;
 	}
+	if (iSlot == KMdaifMediaSlot && iChannel)
+		iServer.iFilter = DMdaifServer::ESoftware;
 	iStarted = NKern::TickCount();
 	iSubmitted = iStarted;
 	iSilenceBlocks = 0;
@@ -740,7 +742,7 @@ TInt TMdaifPlayback::Pump() {
 
 		TInt words = Min(iWords, KDspPcmWords);
 		TUint16* buffer = iSamples + iOffset;
-		if (!iChannel && iSlot >= 0) {
+		if (iSlot == KMdaifMediaSlot) {
 			TInt result = iServer.ProcessEffects(buffer, words);
 			if (result == KErrInUse) {
 				TUint32 timeout = NKern::TimerTicks(KMdaifTimeoutMs);

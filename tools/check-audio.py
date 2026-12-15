@@ -918,10 +918,22 @@ def check_shared(wav):
 			for channel in range(2):
 				if amplitude(samples[channel::2], 3000) < 100:
 					raise ValueError(f"PCM dropout across standby at {ms} ms on channel {channel}")
+	window = [1 - math.cos(2 * math.pi * i / 1920) for i in range(1920)]
+	for order, starts in [("PCM first", (240, 340, 720)), ("MIDI first", (end - 2260, end - 2160, end - 1740))]:
+		for channel in range(2):
+			levels = []
+			for ms in starts:
+				side = struct.unpack_from("<3840h", wav, 44 + ms * 192)[channel::2]
+				levels.append(amplitude([v * w for v, w in zip(side, window)], 3000))
+			before, filtered, restored = levels
+			if not 0.35 * before < filtered < 0.7 * before or abs(restored - before) > 0.05 * before:
+				raise ValueError(f"{order}: incorrect live EQ on channel {channel}: {levels}")
+		print(f"{order}: 3 kHz EQ gain {filtered / before:.3f}, bypass restored")
+
 	windows = [
 		(350, True, True), (600, False, True), (950, True, True), (1350, True, False),
 		(1540, True, True), (1700, False, True), (1900, False, True),
-		(end - 2240, True, True), (end - 1850, False, True), (end - 1490, True, True), (end - 1050, False, True),
+		(end - 2240, True, True), (end - 1930, False, True), (end - 1490, True, True), (end - 1050, False, True),
 	]
 	for start, midi, pcm in windows:
 		samples = struct.unpack_from("<9600h", wav, 44 + start * 192)

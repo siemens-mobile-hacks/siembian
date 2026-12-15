@@ -15,6 +15,24 @@ _LIT8(KStopped, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x02\x33\x00\x00\x00\x00\x02\x0
 _LIT8(KWrite, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x03\x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x02\x00\x00\x00");
 _LIT8(KDone, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\x35\x00\x00\x00\x00\x00\x00");
 
+static TInt SetMediaEq(RIscTest& aAudio, TBool aEnable) {
+	_LIT8(KHeader, "\x00\x00\x6c\xf3\xba\x01\x00\x25\x04\x51\x00\x00\x00\x03\x00\x02\x00\x32\x01\x94");
+	_LIT8(KBypass, "\x00\x00\x6c\xf3\x0e\x00\x00\x25\x04\x51\x00\x00\x00\x03\x00\x00\x00\x00\x00\x00");
+	_LIT8(KApplied, "\x00\x6c\x00\xf3\x06\x00\x25\x00\x04\x52\x00\x00");
+	if (!aEnable)
+		return aAudio.Exchange(KBypass, KApplied);
+	TBuf8<448> effects(KHeader);
+	effects.AppendFill(0, effects.MaxLength() - effects.Length());
+	for (TInt band = 0; band < 5; ++band) {
+		effects[310 + 24 * band] = 0x3f;
+		effects[311 + 24 * band] = 0x80;
+	}
+	effects[382] = 0x3e;
+	effects[421] = 0x33;
+	effects[423] = 0x44;
+	return aAudio.Exchange(effects, KApplied);
+}
+
 static TInt CheckRange(RIscTest& aAudio, RSiemensMidi& aPlayer, TInt32* aRing) {
 	const TMidiEvent range[] = {
 		{ 360, 0xc0, 0, 0, 0 },
@@ -150,6 +168,11 @@ static TInt Check(RIscTest& aAudio, RMdaifTest& aDriver, RSiemensMidi& aPlayer) 
 			if (pcmFirst && i == 15) {
 				aPlayer.Play(play, song);
 				playing = ETrue;
+			}
+			if (i == 19 || i == 39) {
+				r = SetMediaEq(aAudio, i == 19);
+				if (r != KErrNone)
+					break;
 			}
 			if (i == 28 || i == 43) {
 				r = aPlayer.SetVolume(i == 28 ? 0 : 15);
