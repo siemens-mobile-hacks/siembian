@@ -2,6 +2,7 @@
 
 Build with a CLDC 1.1 and MIDP 2.0 API tree that includes MMAPI, Eclipse
 ECJ with Java 1.3 source support and ProGuard with microedition support.
+Use API stubs that declare InterruptedException on Thread.join().
 
 ~~~sh
 MIDP_API=/path/to/classes ECJ=/path/to/ecj.jar PROGUARD=/path/to/proguard.jar \
@@ -21,5 +22,11 @@ plays expect A4 (440 Hz) and C5 (523 Hz) together for about 900 ms,
 then C5 alone for about 600 ms, then silence. C5 must remain audible
 while channel 0 is muted. Verify that Exit returns to Installations.
 The built-in speaker sums the two panned inputs. The form checks
-channel levels and checks program readback only when the VM advertises
-bank queries. The capture checks the audible result.
+that the second channel retains its original positive volume and checks
+program readback only when the VM advertises bank queries. The capture
+checks the audible result.
+
+During a third play, select Exit while both notes sound. Verify that
+Installations returns without a lingering note. For a pause/resume check,
+suspend the MIDlet during playback and resume immediately. A single
+fresh playback should start after the previous player has closed.

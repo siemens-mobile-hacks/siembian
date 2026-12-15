@@ -19,6 +19,7 @@ public final class MidiTest extends MIDlet implements CommandListener, Runnable 
 	private final Command replay = new Command("Replay", Command.OK, 1);
 	private final Command exit = new Command("Exit", Command.EXIT, 2);
 	private Thread worker;
+	private boolean destroyed;
 
 	public MidiTest() {
 		form.addCommand(exit);
@@ -27,8 +28,10 @@ public final class MidiTest extends MIDlet implements CommandListener, Runnable 
 	}
 
 	public synchronized void startApp() {
+		if (destroyed)
+			return;
 		Display.getDisplay(this).setCurrent(form);
-		if (worker == null) {
+		if (worker == null || !worker.isAlive()) {
 			form.deleteAll();
 			worker = new Thread(this);
 			worker.start();
@@ -36,11 +39,20 @@ public final class MidiTest extends MIDlet implements CommandListener, Runnable 
 	}
 
 	public synchronized void pauseApp() {
-		if (worker != null)
-			worker.interrupt();
+		if (worker == null)
+			return;
+		worker.interrupt();
+		while (worker.isAlive()) {
+			try {
+				worker.join();
+			} catch (InterruptedException interrupted) {
+				continue;
+			}
+		}
 	}
 
-	public void destroyApp(boolean unconditional) {
+	public synchronized void destroyApp(boolean unconditional) {
+		destroyed = true;
 		pauseApp();
 	}
 
@@ -78,12 +90,15 @@ public final class MidiTest extends MIDlet implements CommandListener, Runnable 
 			form.append("Channel 0 volume " + level + "\n");
 			if (level != 127)
 				throw new Exception("Volume mismatch");
+			int peerLevel = midi.getChannelVolume(1);
+			if (peerLevel <= 0 || peerLevel > 127)
+				throw new Exception("Invalid channel 1 volume");
 			midi.shortMidiEvent(0x90, 69, 110);
 			midi.shortMidiEvent(0x91, 72, 110);
 			Thread.sleep(900);
 			midi.setChannelVolume(0, 0);
 			Thread.sleep(600);
-			if (midi.getChannelVolume(0) != 0 || midi.getChannelVolume(1) == 0)
+			if (midi.getChannelVolume(0) != 0 || midi.getChannelVolume(1) != peerLevel)
 				throw new Exception("Channel isolation failed");
 			midi.shortMidiEvent(0x81, 72, 0);
 			midi.shortMidiEvent(0x80, 69, 0);
@@ -96,9 +111,6 @@ public final class MidiTest extends MIDlet implements CommandListener, Runnable 
 		} finally {
 			if (player != null)
 				player.close();
-			synchronized (this) {
-				worker = null;
-			}
 		}
 	}
 }
