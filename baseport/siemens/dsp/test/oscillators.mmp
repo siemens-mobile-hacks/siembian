@@ -1,6 +1,11 @@
 #include <variant.mmh>
 #include "kernel/kern_ext.mmh"
+#ifdef AUDIO_CONTROL_TARGET
+target oscillators-control.dll
+macro AUDIO_CONTROL
+#else
 target oscillators.dll
+#endif
 targettype kext
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 sourcepath .

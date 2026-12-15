@@ -63,8 +63,19 @@ fi
 if [ "$1" = irq ] || [ "$1" = shared ] || [ "$1" = mixer ] || [ "$1" = startup ] || [ "$1" = tails ] || [ "$1" = underrun ]; then
 	grep aamdaifdriver.ldd "$rom/rm170.oby" >> "$testdir/test.oby"
 fi
-build/hosttools/rombuild -logfile="$testdir/rombuild.log" "$testdir/test.oby" > "$testdir/rom.log" 2>&1 ||
-	{ tail -20 "$testdir/rom.log"; exit 1; }
-python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$testdir/test.img" "$testdir/test.bin" \
-	--flash-size "$FLASH_SIZE" --rom-size "$ROM_SIZE"
+control=
+if [ "$BOARD" = siemens-e71 ] && { [ "$1" = mixer ] || [ "$1" = oscillators ]; }; then
+	control="$testdir/control"
+	mkdir "$control"
+	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "${mmp%.mmp}-control.mmp" > "$control/build.log" 2>&1 ||
+		{ tail -30 "$control/build.log"; exit 1; }
+	sed -e "s|^romname=.*|romname=$control/test.img|" -e 's/mdaifstartup.exe/mdaifstartup-control.exe/g' \
+		-e 's/oscillators.dll/oscillators-control.dll/g' "$testdir/test.oby" > "$control/test.oby"
+fi
+for dir in "$testdir" ${control:+"$control"}; do
+	build/hosttools/rombuild -logfile="$dir/rombuild.log" "$dir/test.oby" > "$dir/rom.log" 2>&1 ||
+		{ tail -20 "$dir/rom.log"; exit 1; }
+	python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$dir/test.img" "$dir/test.bin" \
+		--flash-size "$FLASH_SIZE" --rom-size "$ROM_SIZE"
+done
 python3 tools/check-audio.py "$testdir" "$1"

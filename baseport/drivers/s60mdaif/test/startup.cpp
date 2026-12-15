@@ -148,8 +148,16 @@ static TInt CheckEffects(RIscTest& aIsc, TBool aBoost) {
 		effects[310 + 24 * band] = 0x3f;
 		effects[311 + 24 * band] = 0x80;
 	}
-	effects[358] = aBoost ? 0x40 : 0x3e;
-	effects[359] = 0;
+	if (aBoost) {
+		effects[358] = 0x40;
+		effects[359] = 0;
+	}
+#ifndef AUDIO_CONTROL
+	else {
+		effects[358] = 0x3e;
+		effects[359] = 0;
+	}
+#endif
 	effects[420] = 0;
 	effects[421] = 0x33;
 	effects[423] = 0x44;

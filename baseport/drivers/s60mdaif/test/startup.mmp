@@ -1,4 +1,9 @@
+#ifdef AUDIO_CONTROL_TARGET
+target mdaifstartup-control.exe
+macro AUDIO_CONTROL
+#else
 target mdaifstartup.exe
+#endif
 targettype exe
 sourcepath .
 source startup.cpp

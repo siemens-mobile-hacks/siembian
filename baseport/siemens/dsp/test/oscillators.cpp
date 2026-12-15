@@ -74,14 +74,21 @@ static void Send(TAny*) {
 			r = Pmb8876Dsp::SetTone(quarter, 0, 0);
 		} else if (TheBlock == 45) {
 			r = Pmb8876Dsp::SetTone(quarter, quarter, quarter);
+#ifndef AUDIO_CONTROL
 		} else if (TheBlock == 90) {
 			r = Pmb8876Dsp::SetTone(51, 51, 51);
 		} else if (TheBlock == 135) {
 			r = Pmb8876Dsp::SetTone(3999, 3999, 3999);
+#endif
 		}
 	} else {
-		if (TheBlock == 45)
+		if (TheBlock == 45) {
+#ifdef AUDIO_CONTROL
+			r = Pmb8876Dsp::SetTone(0, 0, 0);
+#else
 			r = Pmb8876Dsp::SetTone(697, 1209, 1633);
+#endif
+		}
 		if (TheBlock == 135)
 			r = Pmb8876Dsp::SetTone(0, 0, 0);
 		if (TheBlock == 0 || TheBlock == 90) {

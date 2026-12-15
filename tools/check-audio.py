@@ -83,7 +83,7 @@ def run_guest(directory, mode):
 	if mode == "equalizer" and "EQ profile fits 10, peak fallbacks 6" not in output:
 		raise RuntimeError("Unexpected EQ profile selection")
 	if capture:
-		check_capture(wav.read_bytes(), mode)
+		return wav.read_bytes()
 
 
 def check_midi_envelope(wav, plain_starts):
@@ -770,7 +770,7 @@ def check_eq_rate_change(wav):
 	print("PCM0 kept its one-frame EQ delay through both PCM1 rate changes")
 
 
-def check_capture(wav, mode):
+def check_capture(wav, mode, control=None):
 	if (wav[:4] != b"RIFF" or wav[8:16] != b"WAVEfmt " or wav[36:40] != b"data"
 			or struct.unpack_from("<HHIIHH", wav, 20) != (1, 2, 48000, 192000, 4, 16)):
 		raise ValueError("Expected 48 kHz stereo S16LE capture")
@@ -821,7 +821,7 @@ def check_capture(wav, mode):
 			if max(amplitude(side, hz) for hz in (697, 1209)) > amplitude(side, 2600) / 20:
 				raise ValueError("Old oscillators still playing after the transition")
 		check_tones(wav, 1020, (770, 2000, 1336))
-		check_tone_overlay(wav)
+		check_tone_overlay(wav, control)
 		for start in (720, 1320):
 			samples = struct.unpack_from("<9600h", wav, 44 + start * 192)
 			if max(map(abs, samples)) > 3:
@@ -833,7 +833,7 @@ def check_capture(wav, mode):
 		check_click(wav, 0, 40)
 		check_avkon(wav)
 	elif mode == "mixer":
-		check_mixer(wav)
+		check_mixer(wav, control)
 	elif mode == "rates":
 		check_rates(wav)
 	elif mode == "underrun":
@@ -1133,7 +1133,7 @@ def check_dtmf_sequence(wav, mixer_start):
 		print(f"Channel {channel}: digit 9, rest, held digit 7 over continuous PCM")
 
 
-def check_mixer(wav):
+def check_mixer(wav, control):
 	# The mono fixture changes volume after twelve 40 ms buffers. Check two periods per window.
 	for start in range(100, 1000, 4):
 		samples = struct.unpack_from("<384h", wav, 44 + start * 192)
@@ -1198,6 +1198,13 @@ def check_mixer(wav):
 					reference[channel, hz] = level
 					continue
 				ratio = level / reference[channel, hz]
+				if hz == 1000 and control is not None:
+					# Compare the same point in the retained E71 gain ramp.
+					raw = struct.unpack_from("<4800h", control, 44 + (mixer_start + offset) * 192)
+					neutral = amplitude([v * w for v, w in zip(raw[channel::2], window)], hz)
+					if neutral < 10:
+						raise ValueError("Missing PCM0 mixer control")
+					ratio = level / neutral
 				if hz == 1000 and not 0.18 < ratio < 0.42:
 					raise ValueError(f"PCM0 EQ ratio {ratio:.3f} at {mixer_start + offset} ms on channel {channel}")
 				if hz == 3000 and not 0.95 < ratio < 1.05:
@@ -1205,7 +1212,7 @@ def check_mixer(wav):
 		print(f"{mixer_start + offset} ms: {expected} Hz on both channels")
 
 
-def check_tone_overlay(wav):
+def check_tone_overlay(wav, control):
 	window = [1 - math.cos(2 * math.pi * i / 4800) for i in range(4800)]
 	for rate, starts in [(44100, (1600, 1920, 2280, 2580)), (48000, (2880, 3190, 3490, 3780))]:
 		carrier = rate // 20
@@ -1220,8 +1227,16 @@ def check_tone_overlay(wav):
 					quiet = level
 				if level < 10 or third > 0.05 * level:
 					raise ValueError(f"Bad {carrier} Hz carrier at {start} ms: {level:.1f}, third harmonic {third:.1f}")
-				if phase == 1 and abs(level - quiet) > 0.05 * quiet:
-					raise ValueError(f"PCM gain changed during overlay at {start} ms")
+				if phase == 1:
+					reference = quiet
+					if control is not None:
+						raw = struct.unpack_from("<9600h", control, 44 + start * 192)[channel::2]
+						plain = [v * w for v, w in zip(raw, window)]
+						reference = amplitude(plain, carrier)
+						if max(amplitude(plain, hz) for hz in (697, 1209, 1633)) > 2:
+							raise ValueError("Unexpected tones in PCM control")
+					if abs(level - reference) > 0.05 * reference:
+						raise ValueError(f"PCM gain changed during overlay at {start} ms")
 				if phase >= 2 and level < quiet * 1.1:
 					raise ValueError(f"Missing full-scale PCM at {start} ms")
 				if phase in (1, 2):
@@ -1242,6 +1257,14 @@ def check_tone_overlay(wav):
 			for start, hz in zip(starts, (rate // 16, rate // 16, 51, 3999))]
 		if single < 50 or not 2.5 * single < triple < 3.3 * single:
 			raise ValueError(f"Unexpected aligned oscillator levels at {rate} Hz: {single}, {triple}")
+		if control is not None:
+			for ms, level in zip(starts[2:], (low, high)):
+				raw = struct.unpack_from("<9600h", control, 44 + ms * 192)
+				plain = [(a + b) * w / 2 for a, b, w in zip(raw[::2], raw[1::2], window)]
+				reference = amplitude(plain, rate // 16)
+				if reference < 50 or level < 0.7 * reference:
+					raise ValueError(f"Missing overlay at {ms} ms, {level:.1f} vs {reference:.1f}")
+			continue
 		if min(low, high) < 0.7 * triple:
 			raise ValueError(f"Missing 51 or 3999 Hz overlay at {rate} Hz")
 	quiet, first, second = [level_at(start, 997) for start in (6550, 6850, 7160)]
@@ -1442,4 +1465,11 @@ def check_underrun(wav):
 
 
 if __name__ == "__main__":
-	run_guest(Path(sys.argv[1]), sys.argv[2])
+	directory = Path(sys.argv[1])
+	mode = sys.argv[2]
+	wav = run_guest(directory, mode)
+	if wav is not None:
+		control = None
+		if mode in ("mixer", "oscillators") and os.environ.get("BOARD") == "siemens-e71":
+			control = run_guest(directory / "control", mode)
+		check_capture(wav, mode, control)
