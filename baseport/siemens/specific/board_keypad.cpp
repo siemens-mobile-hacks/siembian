@@ -1,4 +1,5 @@
-#include <kernel/kernel.h>
+#include <kernel/kern_priv.h>
+#include <siemens_board.h>
 #include <e32keys.h>
 #include <pmb8876.h>
 #include <pmb8876_keypad.h>
@@ -32,7 +33,13 @@ static const TKeypadMatrix KSg2Keypad = {
 	4
 };
 
-const TKeypadMatrix& KeypadBoardSetUp() {
+const TKeypadMatrix& KeypadBoardSetUp(TInt& aSliderOpenPin) {
+	aSliderOpenPin = KErrNotFound;
+	if (static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid == KHwidEl71) {
+		aSliderOpenPin = GPIO_MMCI_DAT1;
+		GPIO_PIN(aSliderOpenPin) = GPIO_PS_MANUAL | GPIO_DIR_IN | GPIO_ENAQ_ON;
+	}
+
 	for (TInt pin = GPIO_KP_IN0; pin <= GPIO_KP_IN4; ++pin)
 		GPIO_PIN(pin) = KKeypadInputConfig;
 	for (TInt pin = GPIO_KP_OUT0; pin <= GPIO_KP_OUT3; ++pin)

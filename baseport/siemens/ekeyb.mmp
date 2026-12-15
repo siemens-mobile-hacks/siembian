@@ -5,13 +5,15 @@ target				VariantTarget(ekeyb,dll)
 targettype			kext
 romtarget			ekeyb.dll
 
-
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 sourcepath			../pmb8876/specific
 source				keypad.cpp
 sourcepath			specific
 source				board_keypad.cpp
 
+library				VariantTarget(gpio,lib)
 library				VariantTarget(kapmb8876,lib)
 noexportlibrary
 deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/empty.def

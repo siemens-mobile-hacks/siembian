@@ -14,6 +14,6 @@ struct TKeypadMatrix {
 	TInt iAppsKeys;
 };
 
-const TKeypadMatrix& KeypadBoardSetUp();
+const TKeypadMatrix& KeypadBoardSetUp(TInt& aSliderOpenPin);
 
 #endif

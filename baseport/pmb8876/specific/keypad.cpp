@@ -2,6 +2,7 @@
 #include <kernel/kpower.h>
 #include <assp.h>
 #include <e32keys.h>
+#include <drivers/gpio.h>
 #include <pmb8876.h>
 #include <pmb8876_keypad.h>
 
@@ -25,6 +26,7 @@ public:
 	virtual void PowerDown(TPowerState);
 private:
 	static void Isr(TAny* aPtr);
+	static void SliderIsr(TAny* aPtr);
 	static void KeysDfcFn(TAny* aPtr);
 	static void PowerUpDfcFn(TAny* aPtr);
 	static void PowerDownDfcFn(TAny* aPtr);
@@ -44,6 +46,8 @@ private:
 	TUint32 iPorts[KKeypadPortCount];
 	TUint32 iKeys;
 	TBool iKeyboardOn;
+	TInt iSliderOpenPin;
+	GPIO::TGpioState iSliderState;
 };
 
 static TInt halFunction(TAny* aPtr, TInt aFunction, TAny* a1, TAny* a2) {
@@ -66,7 +70,7 @@ DKeyboardPmb8876::DKeyboardPmb8876()
 }
 
 TInt DKeyboardPmb8876::Create() {
-	iMatrix = &KeypadBoardSetUp();
+	iMatrix = &KeypadBoardSetUp(iSliderOpenPin);
 	if ((iMatrix->iColumnCount + 1) * iMatrix->iInputCount > KMaxKeys)
 		return KErrNotSupported;
 
@@ -75,18 +79,38 @@ TInt DKeyboardPmb8876::Create() {
 	iPowerUpDfc.SetDfcQ(iDfcQ);
 	iPowerDownDfc.SetDfcQ(iDfcQ);
 	iMsgQ.SetDfcQ(iDfcQ);
-	iMsgQ.Receive();
 
-	TInt r = Kern::AddHalEntry(EHalGroupKeyboard, halFunction, this);
-	if (r != KErrNone)
-		return r;
-	r = Interrupt::Bind(VIC_KEYPAD_INT0_IRQ, Isr, this);
+	TInt r = Interrupt::Bind(VIC_KEYPAD_INT0_IRQ, Isr, this);
 	if (r != KErrNone)
 		return r;
 	r = Interrupt::Bind(VIC_KEYPAD_INT3_IRQ, Isr, this);
-	if (r != KErrNone)
+	if (r != KErrNone) {
+		Interrupt::Unbind(VIC_KEYPAD_INT0_IRQ);
 		return r;
+	}
 
+	if (iSliderOpenPin >= 0) {
+		r = GPIO::BindInterrupt(iSliderOpenPin, SliderIsr, this);
+		if (r != KErrNone) {
+			Interrupt::Unbind(VIC_KEYPAD_INT3_IRQ);
+			Interrupt::Unbind(VIC_KEYPAD_INT0_IRQ);
+			return r;
+		}
+		r = GPIO::SetInterruptTrigger(iSliderOpenPin, GPIO::EEdgeBoth);
+		if (r == KErrNone)
+			r = GPIO::GetInputState(iSliderOpenPin, iSliderState);
+	}
+	if (r == KErrNone)
+		r = Kern::AddHalEntry(EHalGroupKeyboard, halFunction, this);
+	if (r != KErrNone) {
+		if (iSliderOpenPin >= 0)
+			GPIO::UnbindInterrupt(iSliderOpenPin);
+		Interrupt::Unbind(VIC_KEYPAD_INT3_IRQ);
+		Interrupt::Unbind(VIC_KEYPAD_INT0_IRQ);
+		return r;
+	}
+
+	iMsgQ.Receive();
 	KEYPAD_CON = KKeypadCon;
 	KEYPAD_INT1_SRC = 0;
 	KEYPAD_INT2_SRC = 0;
@@ -112,6 +136,10 @@ void DKeyboardPmb8876::Isr(TAny* aPtr) {
 	keyboard.iKeysDfc.Add();
 }
 
+void DKeyboardPmb8876::SliderIsr(TAny* aPtr) {
+	static_cast<DKeyboardPmb8876*>(aPtr)->iKeysDfc.Add();
+}
+
 void DKeyboardPmb8876::KeysDfcFn(TAny* aPtr) {
 	DKeyboardPmb8876& keyboard = *static_cast<DKeyboardPmb8876*>(aPtr);
 	if (!keyboard.iKeyboardOn)
@@ -122,6 +150,18 @@ void DKeyboardPmb8876::KeysDfcFn(TAny* aPtr) {
 		ports[i] = keyboard.iPorts[i];
 	NKern::RestoreInterrupts(irq);
 	keyboard.ReportKeys(keyboard.DecodeKeys(ports));
+	if (keyboard.iSliderOpenPin < 0)
+		return;
+	GPIO::TGpioState state;
+	if (GPIO::GetInputState(keyboard.iSliderOpenPin, state) != KErrNone || state == keyboard.iSliderState)
+		return;
+	keyboard.iSliderState = state;
+	TInt code = state == GPIO::ELow ? EStdKeySliderUp : EStdKeySliderDown;
+	TRawEvent event;
+	event.Set(TRawEvent::EKeyDown, code, 0);
+	Kern::AddEvent(event);
+	event.Set(TRawEvent::EKeyUp, code, 0);
+	Kern::AddEvent(event);
 }
 
 TUint32 DKeyboardPmb8876::DecodeKeys(const TUint32 aPorts[KKeypadPortCount]) const {
@@ -160,6 +200,10 @@ void DKeyboardPmb8876::KeyboardOn() {
 	if (iKeyboardOn)
 		return;
 	iKeyboardOn = ETrue;
+	if (iSliderOpenPin >= 0) {
+		GPIO::ClearInterrupt(iSliderOpenPin);
+		GPIO::EnableInterrupt(iSliderOpenPin);
+	}
 	for (TInt i = 0; i < KKeypadPortCount; ++i)
 		iPorts[i] = KEYPAD_PORT(i);
 	ClearInterrupts();
@@ -172,6 +216,8 @@ void DKeyboardPmb8876::KeyboardOff() {
 	if (!iKeyboardOn)
 		return;
 	iKeyboardOn = EFalse;
+	if (iSliderOpenPin >= 0)
+		GPIO::DisableInterrupt(iSliderOpenPin);
 	Interrupt::Disable(VIC_KEYPAD_INT0_IRQ);
 	Interrupt::Disable(VIC_KEYPAD_INT3_IRQ);
 	iKeysDfc.Cancel();
@@ -237,5 +283,8 @@ DECLARE_STANDARD_EXTENSION() {
 	DKeyboardPmb8876* keyboard = new DKeyboardPmb8876;
 	if (keyboard == NULL)
 		return KErrNoMemory;
-	return keyboard->Create();
+	TInt r = keyboard->Create();
+	if (r != KErrNone)
+		delete keyboard;
+	return r;
 }
