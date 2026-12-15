@@ -69,6 +69,7 @@ def boot(flash, card, cold):
 	cmd.extend(["--trace-log", "scu", "--qemu-monitor", f"unix:{monitor},server,nowait"])
 	if card:
 		cmd.extend(["--sdcard", card])
+	cmd.extend(["--", "-no-shutdown"])
 	with trace.open("wb") as log:
 		process = subprocess.Popen(cmd, stdout=log, stderr=log)
 		try:
