@@ -19,16 +19,16 @@ def main():
 	offset = start - ROM_BASE
 	code = struct.unpack_from("<9H", rom.data, offset)
 	# add r1, sp, #12 / add r0, sp, #284 / str r6, [sp, #16]
-	assert code[:3] == (0xA903, 0xA847, 0x9604)
-	assert code[5] == 0xA847  # add r0, sp, #284
-	assert code[8] == 0xA803  # add r0, sp, #12
+	if code[:3] != (0xA903, 0xA847, 0x9604) or code[5] != 0xA847 or code[8] != 0xA803:
+		raise SystemExit("Incorrect SIP push thread or rendezvous status argument")
 	for i, ordinal in ((3, RENDEZVOUS), (6, RESUME), (9, WAIT)):
 		pc = (start + 2 * i + 4) & ~3
 		first, second = struct.unpack_from("<HH", rom.data, offset + 2 * i)
-		assert first == 0xF000 and (second & 0xF801) == 0xE800  # blx forward to ARM import veneer
+		if first != 0xF000 or (second & 0xF801) != 0xE800:
+			raise SystemExit(f"Expected Thumb BLX to EUSER ordinal {ordinal} at {start + 2 * i:#x}")
 		veneer = pc + 2 * (second & 0x7FF)
-		assert rom.u32(veneer) == 0xE51FF004  # ldr pc, [pc, #-4]
-		assert rom.u32(veneer + 4) == euser[ordinal - 1]
+		if rom.u32(veneer) != 0xE51FF004 or rom.u32(veneer + 4) != euser[ordinal - 1]:
+			raise SystemExit(f"Incorrect import veneer at {veneer:#x} for EUSER ordinal {ordinal}")
 	print("PASS RM-170 SIP push rendezvous before resume and wait")
 
 
