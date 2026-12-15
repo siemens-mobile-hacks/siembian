@@ -2,7 +2,7 @@
 #include <pmb8876_dsp.h>
 #include "isi.h"
 #include "tone.h"
-#include "equalizer.h"
+#include "split_history.h"
 #include "../s60mdaif/mdaif.h"
 
 const TUint8 KResourceMdaif = 0xF3;
@@ -43,6 +43,7 @@ const TInt KMdaifReceiverBytes = KDspReceiverWords * sizeof(TInt16);
 const TInt KMdaifQueueWords = 12 * KDspPcmWords;
 const TInt KMdaifRingWords = KMdaifQueueWords + KSpeakerPrimeWords;
 __ASSERT_COMPILE(KMdaifRingWords % KDspPcmWords == 0);
+__ASSERT_COMPILE(TSplitHistory::KWords == KDspPcmWords);
 __ASSERT_COMPILE(KMdaifRingWords % (2 * KMdaifChannelSamples) == 0);
 __ASSERT_COMPILE(KMdaifVoiceBytes == 2 * KMdaifReceiverBytes);
 
@@ -72,6 +73,7 @@ private:
 	void CancelRefill();
 	TInt WaitForBuffer();
 	TBool HasOwner();
+	TBool NeedsPriming() const;
 	DMdaifServer& iServer;
 	NTimer iTimer;
 	TDfc iDfc;
@@ -115,7 +117,13 @@ public:
 	TMdaifPlayback iSecondary;
 private:
 	friend class TMdaifPlayback;
+	TBool ConfigureEffects(const TUint8* aData, TInt aLength);
+	TInt ProcessEffects(TUint16* aBuffer, TInt aWords);
+	enum TFilter { EBypass, EPrimeSoftware, EInstall, EChange, ESplit, EDisable, EFallback, EInstalled, ESoftware };
+	TFilter iFilter;
 	TMdaifEqualizer iEqualizer;
+	TSplitEq iFit;
+	TSplitHistory iHistory;
 	void HandleTone(const TIsiFrame& aRequest);
 	void FinishToneStart(const TIsiFrame& aRequest, TBool aAccepted);
 	static void AdvanceTone(TAny* aSelf);
@@ -257,8 +265,10 @@ TInt TMdaifPlayback::Stop(TInt aSlot) {
 	iPosition = 0;
 	iWords = 0;
 	iOffset = 0;
-	if (!iChannel)
+	if (!iChannel) {
 		iServer.iEqualizer.Reset();
+		iServer.iFilter = DMdaifServer::EBypass;
+	}
 	iReceiver = EFalse;
 	iReceiverMuted = EFalse;
 	Detach();
@@ -418,7 +428,7 @@ TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 	if (position >= size || position % blockBytes)
 		return EFalse;
 
-	TBool priming = iWords && iConsecutiveSilence;
+	TBool priming = iWords && NeedsPriming();
 	if (!iReceiver) {
 		NKern::FMWait(&TheMapLock);
 		if (!iAttached) {
@@ -622,10 +632,99 @@ TInt TMdaifPlayback::PumpReceiver() {
 	return r;
 }
 
+TBool DMdaifServer::ConfigureEffects(const TUint8* aData, TInt aLength) {
+	TMdaifEqualizer next = iEqualizer;
+	if (!next.Configure(aData, aLength))
+		return EFalse;
+	TInt gains[5];
+	next.GetGains(gains);
+	TInt current[5];
+	iEqualizer.GetGains(current);
+	TInt band = 0;
+	while (band < 5 && current[band] == gains[band])
+		++band;
+	if (band == 5)
+		return ETrue;
+	if (iFilter == ESplit) {
+		iHistory.Restore(iEqualizer);
+		iEqualizer.Configure(aData, aLength);
+	} else {
+		iEqualizer = next;
+	}
+	if (iFilter == ESoftware)
+		return ETrue;
+	TBool installed = iFilter != EBypass && iFilter != EPrimeSoftware && iFilter != EInstall;
+	TBool onGrid = ETrue;
+	TBool enabled = EFalse;
+	for (TInt i = 0; i < 5; ++i) {
+		if (gains[i] % 1024)
+			onGrid = EFalse;
+		if (gains[i] != 4096)
+			enabled = ETrue;
+	}
+	if (enabled && onGrid && iFit.Fit(gains) == KErrNone) {
+		iFilter = installed ? EChange : EInstall;
+	} else if (installed) {
+		iFilter = EDisable;
+	} else {
+		iFilter = enabled ? EPrimeSoftware : EBypass;
+	}
+	return ETrue;
+}
+
+TInt DMdaifServer::ProcessEffects(TUint16* aBuffer, TInt aWords) {
+	if (iFilter == EBypass || iFilter == EPrimeSoftware)
+		iFilter = ESoftware;
+	if (iFilter == EInstall || iFilter == EChange || iFilter == ESplit) {
+		TBool split = aWords == KDspPcmWords && !iPrimary.MixesTone();
+		for (TInt i = 0; split && i < aWords; ++i)
+			split = Abs(TInt(TInt16(aBuffer[i]))) <= 12288;
+		if (iFilter == EInstall) {
+			TInt r = split ? Pmb8876Dsp::SetPlaybackFilter(&iFit.iWords, ETrue) : KErrNotSupported;
+			if (r != KErrNone && r != KErrNotSupported)
+				return r;
+			iFilter = r == KErrNone ? ESplit : ESoftware;
+		} else if (iFilter == EChange) {
+			TMdaifEqualizer next = iEqualizer;
+			if (split && iHistory.PrepareTransition(next, iFit, aBuffer)) {
+				TInt r = Pmb8876Dsp::SetPlaybackFilter(&iFit.iWords, ETrue);
+				if (r != KErrNone)
+					return r;
+				iHistory.CommitTransition(iEqualizer, aBuffer);
+				iEqualizer = next;
+				iFilter = ESplit;
+				return KErrNone;
+			}
+			iFilter = EFallback;
+		} else if (!split) {
+			iHistory.Restore(iEqualizer);
+			iFilter = EFallback;
+		}
+	}
+	if (iFilter == EDisable || iFilter == EFallback) {
+		TBool delayed = iFilter == EFallback;
+		TInt r = Pmb8876Dsp::SetPlaybackFilter(NULL, delayed);
+		if (r != KErrNone)
+			return r;
+		iFilter = EInstalled;
+	}
+	if (iFilter == ESplit)
+		iHistory.Process(iEqualizer, iFit, aBuffer);
+	else
+		iEqualizer.Process(aBuffer, aWords);
+	return KErrNone;
+}
+
+TBool TMdaifPlayback::NeedsPriming() const {
+	if (iChannel || iSlot < 0)
+		return iConsecutiveSilence;
+	return iConsecutiveSilence || iServer.iFilter == DMdaifServer::EInstall || iServer.iFilter == DMdaifServer::EPrimeSoftware;
+}
+
 TInt TMdaifPlayback::Pump() {
 	if (iReceiver)
 		return PumpReceiver();
-	if (iConsecutiveSilence && iPending && iWords <= KSpeakerPrimeWords && !MixesTone()) {
+	if (NeedsPriming() && iPending && iWords <= KSpeakerPrimeWords && !MixesTone()) {
 		TUint32 elapsed = NKern::TickCount() - iSubmitted;
 		TUint32 timeout = NKern::TimerTicks(KSpeakerPrimeMs);
 		if (elapsed < timeout) {
@@ -641,8 +740,17 @@ TInt TMdaifPlayback::Pump() {
 
 		TInt words = Min(iWords, KDspPcmWords);
 		TUint16* buffer = iSamples + iOffset;
-		if (!iChannel)
-			iServer.iEqualizer.Process(buffer, words);
+		if (!iChannel && iSlot >= 0) {
+			TInt result = iServer.ProcessEffects(buffer, words);
+			if (result == KErrInUse) {
+				TUint32 timeout = NKern::TimerTicks(KMdaifTimeoutMs);
+				if (NKern::TickCount() - iSubmitted >= timeout)
+					return KErrTimedOut;
+				return iTimer.OneShot(1, iDfc);
+			}
+			if (result != KErrNone)
+				return result;
+		}
 		TInt output = words;
 		if (MixesTone()) {
 			output = KDspPcmWords;
@@ -786,7 +894,7 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 			IsiRouter::Reply(aRequest, EMdaifGainResp, reply);
 			return;
 		case EMdaifEffectsReq:
-			if (!iEqualizer.Configure(data, length))
+			if (!ConfigureEffects(data, length))
 				break;
 			reply.FillZ(2);
 			IsiRouter::Reply(aRequest, EMdaifEffectsResp, reply);

@@ -76,6 +76,55 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 		if (aIsc.Exchange(KStop, KStopped) != KErrNone)
 			return 5;
 	}
+	_LIT8(KEffects, "\x00\x00\x6c\xf3\xba\x01\x00\x25\x04\x51\x00\x00\x00\x03\x00\x02\x00\x32\x01\x94");
+	_LIT8(KApplied, "\x00\x6c\x00\xf3\x06\x00\x25\x00\x04\x52\x00\x00");
+	_LIT8(KBypass, "\x00\x00\x6c\xf3\x0e\x00\x00\x25\x04\x51\x00\x00\x00\x03\x00\x00\x00\x00\x00\x00");
+	TBuf8<448> effects(KEffects);
+	effects.AppendFill(0, effects.MaxLength() - effects.Length());
+	for (TInt band = 0; band < 5; ++band) {
+		effects[310 + 24 * band] = 0x3f;
+		effects[311 + 24 * band] = (band & 1) ? 0x40 : 0xc0;
+	}
+	effects[421] = 0x33;
+	effects[423] = 0x44;
+	for (TInt trial = 0; trial < 3; ++trial) {
+		// 1.4921875 is outside the DSP gain grid.
+		if (trial == 2)
+			effects[311] = 0xbf;
+		if (aIsc.Exchange(KStart, KStarted) != KErrNone)
+			return 6;
+		if (aIsc.Exchange(effects, KApplied) != KErrNone)
+			return 7;
+		for (TInt n = 0; n < 45; ++n) {
+			if (n == 6 && aIsc.Exchange(effects, KApplied) != KErrNone)
+				return 11;
+			if (n == 17 && trial != 2) {
+				for (TInt band = 0; band < 5; ++band)
+					effects[311 + 24 * band] = (band & 1) ? 0xc0 : 0x40;
+				if (aIsc.Exchange(effects, KApplied) != KErrNone)
+					return 12;
+				for (TInt band = 0; band < 5; ++band)
+					effects[311 + 24 * band] = (band & 1) ? 0x40 : 0xc0;
+			}
+			if (n == 30 && aIsc.Exchange(KBypass, KApplied) != KErrNone)
+				return 8;
+			if (n == 38 && aIsc.Exchange(effects, KApplied) != KErrNone)
+				return 13;
+			for (TInt i = 0; i < 960; ++i) {
+				TInt32* left = ring + (i / 240) * 480 + i % 240;
+				TInt sample = KWave[i % 12] * ((i / 12) & 1 ? -256 : 256);
+				*left = trial ? sample : 0;
+				left[240] = trial ? 0 : sample;
+			}
+			if (trial == 0 && n == 12)
+				ring[1919] = -0x800000;
+			if (aIsc.Exchange(write, done) != KErrNone)
+				return 9;
+		}
+		User::After(240000);
+		if (aIsc.Exchange(KStop, KStopped) != KErrNone)
+			return 10;
+	}
 	return KErrNone;
 }
 

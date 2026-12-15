@@ -58,7 +58,7 @@ def run_guest(directory, mode):
 		trace = (directory / "emu.log").read_text(errors="replace")
 		mono = re.findall(r"WRITE\[1\] 42: (..)", trace)
 	if mode == "tails":
-		if mono != ["02", "00"] * 8:
+		if mono != ["02", "00"] * 11:
 			raise ValueError(f"Expected one speaker enable and disable per stream, got {mono}")
 	elif mode in ("click", "isi", "mixer"):
 		triggers = [value for value in mono if int(value, 16) & 8]
@@ -1282,6 +1282,48 @@ def check_tails(wav):
 		if reference < 10 or error > 0.02 * reference:
 			raise ValueError(f"PCM overflow on channel {channel}")
 
+	cursor = start + 300 * 48
+	basis = [cmath.exp(-2j * math.pi * i / 24) for i in range(48)]
+	for trial in range(3):
+		start = next((i for i in range(cursor, len(right)) if abs(right[i]) > 10), None)
+		if start is None or start + 890 * 48 > len(right):
+			raise ValueError("Missing MDAIF EQ playback")
+		channel = 0 if trial else 1
+		side = samples[start * 2 + channel::2]
+		tones = [sum(v * w for v, w in zip(side[i:i + 48], basis)) / 24 for i in range(0, 890 * 48, 48)]
+		reference = sum(tones[600:660]) / 60
+		if abs(reference) < 10 or min(map(abs, tones[2:890])) < 0.4 * abs(reference):
+			raise ValueError(f"MDAIF EQ dropout on channel {channel}, trial {trial}")
+		cursor = start + 950 * 48
+		if trial == 2:
+			for ms in (120, 400, 800):
+				phase = cmath.phase(sum(tones[ms:ms + 60]) / reference)
+				if abs(phase + 0.25847) > 0.02:
+					raise ValueError(f"Unexpected software EQ phase {phase:.4f} at {ms} ms")
+			print("Off-grid profile stayed on software EQ")
+			continue
+		# Five-band responses at 2 kHz with the one-frame B1 delay until bypass.
+		for ms, expected in ((120, -0.25847), (400, 0.23838), (800, -0.25847)):
+			level = sum(tones[ms:ms + 60]) / 60
+			phase = cmath.phase(level / reference)
+			if abs(phase - expected + math.pi / 12) > 0.02:
+				raise ValueError(f"MDAIF EQ phase {phase:.4f} on channel {channel} at {ms} ms")
+		if trial == 0:
+			peak = max(abs(cmath.phase(tones[ms] / reference) + 0.52027) for ms in range(259, 263))
+			if peak < 0.1:
+				raise ValueError("Missing full-scale peak before the EQ change")
+		for ms in range(263, 282):
+			phase = cmath.phase(tones[ms] / reference)
+			if ms < 266:
+				valid = abs(phase + 0.52027) < 0.05
+			elif ms >= 269:
+				valid = abs(phase + 0.02342) < 0.05
+			else:
+				valid = -0.58 < phase < 0.04
+			if not valid:
+				raise ValueError(f"MDAIF EQ transition phase {phase:.4f} on channel {channel} at {ms} ms")
+		print(f"MDAIF EQ trial {trial} channel {channel} restored bypass and re-enabled EQ")
+
 
 def check_underrun(wav):
 	end = (len(wav) - 44) // 192
@@ -1309,8 +1351,14 @@ def check_underrun(wav):
 
 		mono = []
 		for ms in range(2240, end - 4, 4):
-			old = level(ms, 500)
-			new = level(ms, 1000)
+			block = struct.unpack_from("<384h", wav, 44 + ms * 192)[channel::2]
+			# A partial onset cannot distinguish 500 Hz from 1 kHz. Measure a full 2 ms from the first signal.
+			start = next((i for i in range(96) if abs(block[i]) > 10), None)
+			if start is None:
+				mono.append("-")
+				continue
+			old = amplitude(block[start:start + 96], 500)
+			new = amplitude(block[start:start + 96], 1000)
 			mono.append("a" if old > max(10, new) else "b" if new > 10 else "-")
 		if not re.fullmatch(r"-*a{75,125}-{25,70}b{40,}", "".join(mono)):
 			raise ValueError(f"Receiver replay or dropout on channel {channel}: {''.join(mono)}")
