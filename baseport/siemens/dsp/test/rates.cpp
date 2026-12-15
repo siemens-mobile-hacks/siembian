@@ -1,6 +1,7 @@
 #include <kernel/kern_priv.h>
 #include <pmb8876.h>
 #include <pmb8876_dsp.h>
+#include <siemens_board.h>
 
 #include "rate_change.h"
 
@@ -194,11 +195,14 @@ static void Start(TAny*) {
 		0, 1266, 2408, 3314, 3896, 4096, 3896, 3314, 2408, 1266,
 		0, -1266, -2408, -3314, -3896, -4096, -3896, -3314, -2408, -1266
 	};
+	TBool e71 = static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid == KHwidE71;
+	TInt leftScale = e71 ? 32 : 1;
+	TInt rightScale = e71 ? 4 : 1;
 	for (TInt i = 0; i < KDspPcmWords / 2; ++i) {
-		TheLeft[2 * i] = KWave[i % 20] / 8;
-		TheRight[2 * i + 1] = KWave[(TheRate == 44100 ? i : 2 * i) % 20] / 8;
+		TheLeft[2 * i] = KWave[i % 20] * leftScale / 8;
+		TheRight[2 * i + 1] = KWave[(TheRate == 44100 ? i : 2 * i) % 20] * rightScale / 8;
 	}
-	TInt r = Pmb8876Dsp::SetPlaybackVolume(10, 0);
+	TInt r = Pmb8876Dsp::SetPlaybackVolume(e71 ? 15 : 10, 0);
 	if (r == KErrNone)
 		r = Pmb8876Dsp::OpenPlayback(0, TheRate);
 	if (r != KRequestPending)

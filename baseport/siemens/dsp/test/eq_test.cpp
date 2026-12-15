@@ -1,5 +1,6 @@
 #include <kernel/kern_priv.h>
 #include <pmb8876_dsp.h>
+#include <siemens_board.h>
 #include <pasic.h>
 #include <D1094XX.h>
 #include "../audio_script.h"
@@ -10,6 +11,7 @@
 static TPcmRateChange TheRateChange;
 static TDynamicDfcQue* TheQueue;
 static TDfc* TheReady;
+static TBool TheE71;
 static TInt TheBlock;
 static NTimer TheRetry;
 static TInt TheRetries;
@@ -40,9 +42,9 @@ static TUint16 TheExtra;
 static TUint16 TheSecond[KDspPcmWords];
 
 static TInt SetExtra(TPhase aPhase, TUint16 aSelector = 0) {
-	TInt count = 4;
-	TInt words = 6;
-	TUint16 selector = 0x628d;
+	TInt count = TheE71 ? 2 : 4;
+	TInt words = TheE71 ? 11 : 6;
+	TUint16 selector = TheE71 ? 0x628a : 0x628d;
 	if (aSelector) {
 		selector = aSelector;
 		count = 2;
@@ -50,7 +52,7 @@ static TInt SetExtra(TPhase aPhase, TUint16 aSelector = 0) {
 	for (TInt i = 0; i < count; ++i) {
 		TUint16 job[] = {
 			TUint16(aPhase == EBypass ? words : -words), selector,
-			0, 0, 0, 0, 0x7fff
+			0, 0, 0, 0, 0x7fff, 0, 0, 0, 0, 0x7fff
 		};
 		if (aPhase == EHeadroom && i < 2) {
 			// B1 doubles the previous input sample after the last feedback section.
@@ -120,7 +122,7 @@ static TInt Configure(TPhase aPhase) {
 			r = SetExtra(aPhase);
 		if (r != KErrNone)
 			return r;
-		TUint16 mix[] = { 2, 0x6686, 0 };
+		TUint16 mix[] = { 2, TUint16(TheE71 ? 0x6486 : 0x6686), 0 };
 		return DspConfigureAudioJob(mix, 3);
 	}
 
@@ -233,7 +235,29 @@ static TInt StartStockScript(TAudioScript& script) {
 	script.iSelectors[TAudioScript::EVolume] = 10;
 	script.iSelectors[TAudioScript::ESMVoice] = TheRate == 48000 ? 8 : 7;
 	script.iSelectors[TAudioScript::ESampleChn] = 1;
-	return script.Start(TAudioScript::EOpen, TAudioScript::EEl71);
+	return script.Start(TAudioScript::EOpen, TheE71 ? TAudioScript::EE71 : TAudioScript::EEl71);
+}
+
+// Compare the filter and control runs with the same initial speaker gain.
+static TInt ResetE71Gain() {
+	TAudioScript script = TAudioScript();
+	script.iSelectors[TAudioScript::EAsp] = 2;
+	TInt r = StartStockScript(script);
+	if (r != KErrNone)
+		return r;
+	TAudioCommand command = {};
+	TBool reset = EFalse;
+	while ((r = script.Next(command)) == KErrNone) {
+		if (command.iOpcode == EDConfJTab && (command.iArgs[1] & 0xe07f) == 0x6039) {
+			r = DspConfigureAudioJob(command.iArgs, command.iCount);
+			if (r != KErrNone)
+				return r;
+			reset = ETrue;
+		} else if (command.iOpcode == EDSetVol && reset) {
+			return DspCommand(1, EDSetVol, command.iArgs, command.iCount);
+		}
+	}
+	return r == KErrEof ? KErrNotFound : r;
 }
 
 static TInt InsertStockGain() {
@@ -253,7 +277,7 @@ static TInt InsertStockGain() {
 		} else if ((selector & 0x7f) == 0x5a) {
 			if (TheFilter.iCount != 22 || TheFilter.iArgs[3] != 0x2000)
 				return KErrCorrupt;
-			TheExtra = (selector & 0xff00) + 0x18d;
+			TheExtra = (selector & 0xff00) + (TheE71 ? 0x18a : 0x18d);
 			r = SetExtra(EBypass, TheExtra);
 		} else if (TheExtra) {
 			selector += 0x200;
@@ -574,10 +598,10 @@ static void Opened(TInt aResult) {
 		return;
 	}
 	if (TheRate) {
-		TInt r = KErrNone;
-		if (TheRun == EProfiles)
+		TInt r = TheE71 ? ResetE71Gain() : KErrNone;
+		if (r == KErrNone && TheRun == EProfiles)
 			r = Pmb8876Dsp::SetPlaybackFilter(NULL, EFalse);
-		else if (TheRun == EFilter || TheRun == ERateChange)
+		else if (r == KErrNone && (TheRun == EFilter || TheRun == ERateChange))
 			r = InsertStockGain();
 		if (r == KErrNone)
 			r = Pmb8876Dsp::OpenPlayback(1, TheRate == 48000 ? 48000 : 22050);
@@ -618,6 +642,7 @@ DECLARE_STANDARD_EXTENSION() {
 	TInt r = DspInit();
 	if (r != KErrNone)
 		return r;
+	TheE71 = static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid == KHwidE71;
 	_LIT(KName, "EqTest");
 	r = Kern::DynamicDfcQCreate(TheQueue, 27, KName);
 	if (r != KErrNone)

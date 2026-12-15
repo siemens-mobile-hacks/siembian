@@ -3,6 +3,7 @@
 target rates.dll
 targettype kext
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 sourcepath .
 source rates.cpp
 library VariantTarget(dsp,lib)

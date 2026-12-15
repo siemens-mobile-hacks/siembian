@@ -2,6 +2,7 @@
 from pathlib import Path
 import cmath
 import math
+import os
 import re
 import struct
 import subprocess
@@ -205,6 +206,43 @@ def check_midi_repeats(wav):
 					raise ValueError(f"MIDI still audible in repeat gap on channel {channel}")
 			print(f"MIDI repeat interval on channel {channel}: {(second - first) / 48:.2f} ms")
 	return plain_starts
+
+
+def e71_speaker_gain(rate, hz):
+	# E71 v45 PCM0 speaker, jobs 0D/0E and 08/09. Each section is B1, A1, B2, A2, B0 in signed Q15.
+	sections = {
+		48000: (
+			(0xba02, 0x9237, 0x4d59, 0x7a7a, 0x504c),
+			(0x98b2, 0xb692, 0x798e, 0x3711, 0x7fff),
+			(0x85ca, 0x85eb, 0x7a36, 0x74af, 0x7a36),
+		),
+		44100: (
+			(0xbbcb, 0x952b, 0x4d04, 0x7a14, 0x5036),
+			(0x9cc9, 0xbbb2, 0x78ed, 0x323f, 0x7fff),
+			(0x864a, 0x8671, 0x79b6, 0x73bc, 0x79b6),
+		),
+	}
+	z = cmath.exp(-2j * math.pi * hz / rate)
+	gain = 1
+	for words in sections[rate]:
+		b1, a1, b2, a2, b0 = (word if word < 0x8000 else word - 0x10000 for word in words)
+		gain *= (b0 + 2 * b1 * z + b2 * z**2) / (32768 + 2 * a1 * z + a2 * z**2)
+	if rate != 48000:
+		# Linear interpolation into the 48 kHz WAV.
+		x = math.pi * hz / rate
+		gain *= (math.sin(x) / x)**2
+	return abs(gain)
+
+
+def check_e71_pair(samples, rate, frequencies, minimum, low_pass=False):
+	levels = []
+	for hz in frequencies:
+		gain = e71_speaker_gain(rate, hz)
+		if low_pass:
+			gain *= abs(0.5 / (1 - 0.75 * cmath.exp(-2j * math.pi * hz / rate)))
+		levels.append(amplitude(samples, hz) / gain)
+	if min(levels) < minimum or abs(levels[1] / levels[0] - 1) > 0.05:
+		raise ValueError(f"E71 speaker response at {frequencies} Hz, filter-corrected levels {levels}")
 
 
 def check_reopened_filter(samples, starts):
@@ -1022,7 +1060,9 @@ def check_avkon(wav):
 			raise ValueError("Truncated software tone capture")
 		samples = side[(fallback + 10) * 48:(fallback + 110) * 48]
 		levels = [amplitude(samples, hz) for hz in (440, 5000)]
-		if min(levels) < max(50, 0.5 * max(levels)):
+		if os.environ.get("BOARD") == "siemens-e71":
+			check_e71_pair(samples, 48000, (440, 5000), 50)
+		elif min(levels) < max(50, 0.5 * max(levels)):
 			raise ValueError(f"Incorrect software tone levels on channel {channel}: {levels}")
 		for offset in range(0, end - fallback - 9, 10):
 			start = (fallback + offset) * 48
@@ -1183,7 +1223,8 @@ def check_rates(wav):
 	side = speaker_samples(wav)
 	# A 20-frame difference cancels both 2400 and 4800 Hz in the mono speaker mix.
 	voice = [side[i] - side[i - 20] for i in range(4500 * 48, len(side))]
-	edges = [i for i in range(1, len(voice)) if voice[i - 1] < 0 <= voice[i] and max(voice[i:i + 30]) > 100]
+	threshold = max(voice, default=0) / 5
+	edges = [i for i in range(1, len(voice)) if voice[i - 1] < threshold <= voice[i]]
 	cycles = [a for a, b in zip(edges, edges[1:]) if 35 < b - a < 90]
 	if len(cycles) != 1600 or abs(cycles[-1] - cycles[0] - 1599 * 60) > 60:
 		raise ValueError(f"PCM1 rendered {len(cycles)} of 1600 cycles at 800 Hz")
