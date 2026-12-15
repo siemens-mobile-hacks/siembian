@@ -66,13 +66,13 @@ if [ "$1" = irq ] || [ "$1" = shared ] || [ "$1" = mixer ] || [ "$1" = startup ]
 	grep aamdaifdriver.ldd "$rom/rm170.oby" >> "$testdir/test.oby"
 fi
 control=
-if [ "$BOARD" = siemens-e71 ] && { [ "$1" = mixer ] || [ "$1" = oscillators ]; }; then
+if [ "$1" = shared ] || { [ "$BOARD" = siemens-e71 ] && { [ "$1" = mixer ] || [ "$1" = oscillators ]; }; }; then
 	control="$testdir/control"
 	mkdir "$control"
 	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "${mmp%.mmp}-control.mmp" > "$control/build.log" 2>&1 ||
 		{ tail -30 "$control/build.log"; exit 1; }
 	sed -e "s|^romname=.*|romname=$control/test.img|" -e 's/mdaifstartup.exe/mdaifstartup-control.exe/g' \
-		-e 's/oscillators.dll/oscillators-control.dll/g' "$testdir/test.oby" > "$control/test.oby"
+		-e 's/midishared.exe/midishared-control.exe/g' -e 's/oscillators.dll/oscillators-control.dll/g' "$testdir/test.oby" > "$control/test.oby"
 fi
 for dir in "$testdir" ${control:+"$control"}; do
 	build/hosttools/rombuild -logfile="$dir/rombuild.log" "$dir/test.oby" > "$dir/rom.log" 2>&1 ||

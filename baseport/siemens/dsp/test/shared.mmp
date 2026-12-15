@@ -1,4 +1,9 @@
+#ifdef AUDIO_CONTROL_TARGET
+target midishared-control.exe
+macro AUDIO_CONTROL
+#else
 target midishared.exe
+#endif
 targettype exe
 sourcepath .
 source shared.cpp

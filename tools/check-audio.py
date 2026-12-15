@@ -811,7 +811,7 @@ def check_capture(wav, mode, control=None):
 	elif mode == "irq":
 		check_irq(wav)
 	elif mode == "shared":
-		check_shared(wav)
+		check_shared(wav, control)
 	elif mode == "tails":
 		check_tails(wav)
 	elif mode == "pulses":
@@ -911,7 +911,7 @@ def check_midi_range(wav):
 		raise ValueError(f"PCM input steps lost: {reference}")
 
 
-def check_shared(wav):
+def check_shared(wav, control):
 	check_midi_range(wav)
 	end = (len(wav) - 44) // 192
 	for start in (350, end - 2240):
@@ -931,6 +931,20 @@ def check_shared(wav):
 			if not 0.35 * before < filtered < 0.7 * before or abs(restored - before) > 0.05 * before:
 				raise ValueError(f"{order}: incorrect live EQ on channel {channel}: {levels}")
 		print(f"{order}: 3 kHz EQ gain {filtered / before:.3f}, bypass restored")
+
+	control_end = (len(control) - 44) // 192
+	for start, reference in [(350, 350), (end - 2150, control_end - 2150)]:
+		active = struct.unpack_from("<9600h", wav, 44 + start * 192)
+		bypass = struct.unpack_from("<9600h", control, 44 + reference * 192)
+		for channel in range(2):
+			media = amplitude(active[channel::2], 3000)
+			unfiltered = amplitude(bypass[channel::2], 3000)
+			if not 0.35 * unfiltered < media < 0.7 * unfiltered:
+				raise ValueError(f"Missing EQ contrast at {start} ms on channel {channel}: {unfiltered:.1f} -> {media:.1f}")
+			level = amplitude(active[channel::2], 440)
+			expected = amplitude(bypass[channel::2], 440)
+			if expected <= 5 or abs(level - expected) > 0.1 * expected:
+				raise ValueError(f"Media EQ changed MIDI at {start} ms on channel {channel}: {expected:.1f} -> {level:.1f}")
 
 	windows = [
 		(350, True, True), (600, False, True), (950, True, True), (1350, True, False),
@@ -1515,6 +1529,6 @@ if __name__ == "__main__":
 	wav = run_guest(directory, mode)
 	if wav is not None:
 		control = None
-		if mode in ("mixer", "oscillators") and os.environ.get("BOARD") == "siemens-e71":
+		if mode == "shared" or (mode in ("mixer", "oscillators") and os.environ.get("BOARD") == "siemens-e71"):
 			control = run_guest(directory / "control", mode)
 		check_capture(wav, mode, control)
