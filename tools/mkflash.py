@@ -45,6 +45,8 @@ def main() -> None:
 	output = Path(args.output)
 	if output.exists() and output.samefile(args.base):
 		raise SystemExit("output must be separate from the base fullflash")
+	if ROM_OFFSET + args.rom_size > args.flash_size:
+		raise SystemExit("ROM area exceeds flash size")
 	if args.flash_size == PHONE_FLASH_SIZE and ROM_OFFSET + args.rom_size > DRIVE_END:
 		raise SystemExit("ROM area overlaps EEPROM")
 	flash = bytearray(Path(args.base).read_bytes())
@@ -58,6 +60,7 @@ def main() -> None:
 	if args.flash_size == PHONE_FLASH_SIZE:
 		prepare_drive(flash, ROM_OFFSET + args.rom_size)
 	output.write_bytes(flash)
+	print(f"ROM: {len(rom)} of {args.rom_size} bytes used, {args.rom_size - len(rom)} bytes free")
 
 
 if __name__ == "__main__":
