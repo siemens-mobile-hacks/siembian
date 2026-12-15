@@ -64,10 +64,12 @@ static TInt CheckSpeaker(TAudioScript& aScript) {
 	return r == KErrEof && reset && installed.UpdateSelector(7) == KErrNotReady ? KErrNone : 3;
 }
 
-static TInt CheckE71Speaker(TAudioScript& aScript, TUint8 aAsp, TUint16 aControl) {
+static TInt CheckE71Speaker(TAudioScript& aScript, TBool& aActive, TUint16 aControl) {
 	SelectSpeaker(aScript);
-	aScript.iSelectors[TAudioScript::EAsp] = aAsp;
-	TInt r = aScript.Start(TAudioScript::EOpen, TAudioScript::EE71);
+	TInt r = aScript.SelectE71Asp(aActive);
+	if (r != KErrNone)
+		return r;
+	r = aScript.Start(TAudioScript::EOpen, TAudioScript::EE71);
 	if (r != KErrNone)
 		return r;
 	TAudioCommand command;
@@ -92,6 +94,24 @@ static TInt CheckE71Speaker(TAudioScript& aScript, TUint8 aAsp, TUint16 aControl
 	if (installed.UpdateSelector(0x6017) != 0x6697 || installed.UpdateSelector(0x6016) != KErrNotReady)
 		return 24;
 	return KErrNone;
+}
+
+static TInt CheckE71Asp(TAudioScript& aScript) {
+	TBool active = EFalse;
+	TInt r = CheckE71Speaker(aScript, active, 0x3001);
+	if (r != KErrNone)
+		return r;
+	r = CheckE71Speaker(aScript, active, 0x3000);
+	if (r != KErrNone)
+		return r;
+
+	memclr(aScript.iSelectors, sizeof(aScript.iSelectors));
+	aScript.iSelectors[TAudioScript::EFormat] = 12;
+	aScript.iSelectors[TAudioScript::EVolume] = 10;
+	r = aScript.SelectE71Asp(active);
+	if (r != KErrNone)
+		return r;
+	return CheckE71Speaker(aScript, active, 0x3001);
 }
 
 static TInt CheckVolume(TAudioScript& aScript) {
@@ -203,9 +223,7 @@ GLDEF_C TInt E32Main() {
 	if (r == KErrNone)
 		r = CheckSpeaker(script);
 	if (r == KErrNone)
-		r = CheckE71Speaker(script, 2, 0x3001);
-	if (r == KErrNone)
-		r = CheckE71Speaker(script, 0, 0x3000);
+		r = CheckE71Asp(script);
 	if (r == KErrNone)
 		r = CheckVolume(script);
 	if (r == KErrNone)

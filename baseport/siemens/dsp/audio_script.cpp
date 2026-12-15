@@ -42,6 +42,26 @@ TInt TAudioJobs::UpdateSelector(TUint16 aJob) const {
 	return KErrNotReady;
 }
 
+// E71 v45 A0600B10 queries the volume script before selecting the route.
+TInt TAudioScript::SelectE71Asp(TBool& aActive) {
+	iSelectors[EAsp] = 2;
+	TInt r = Start(ESetVolume, EE71);
+	if (r != KErrNone)
+		return r;
+	TAudioCommand command;
+	do {
+		r = Next(command);
+	} while (r == KErrNone);
+	if (r != KErrEof)
+		return r;
+	if (iAspQuery > 1)
+		return KErrCorrupt;
+	TBool active = !iAspQuery;
+	iSelectors[EAsp] = active && !aActive ? 2 : 0;
+	aActive = active;
+	return KErrNone;
+}
+
 TInt TAudioScript::Start(TEntry aEntry, TModel aModel) {
 	if (aModel == EE71) {
 		iScript = KE71Script;
@@ -52,6 +72,7 @@ TInt TAudioScript::Start(TEntry aEntry, TModel aModel) {
 	}
 	iDepth = 0;
 	iBank = 0;
+	iAspQuery = 0;
 	memclr(iIndices, sizeof(iIndices));
 	return Enter(iScript[aEntry]);
 }
@@ -191,7 +212,11 @@ TInt TAudioScript::Next(TAudioCommand& aCommand) {
 				break;
 			case ENoCmd:
 			case EJTabBank:
+				break;
 			case EAudioOp37:
+				if (aCommand.iCount != 1)
+					return KErrCorrupt;
+				iAspQuery = aCommand.iArgs[0];
 				break;
 			case EAudioExit:
 				return KErrNotSupported;

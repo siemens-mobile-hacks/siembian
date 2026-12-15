@@ -69,6 +69,7 @@ public:
 	enum TEntry { EOpen = 0x10, EClose = 0x11, EAdd = 0x12, ERemove = 0x13, ESetVolume = 0x14 };
 	enum TSelector { EAction = 2, EFormat = 3, EMMiOpt = 4, EWiredAcc = 5, EAsp = 7, EVolume = 9, ESMVoice = 10, ESampleChn = 15 };
 	enum TModel { EEl71, EE71 };
+	TInt SelectE71Asp(TBool& aActive);
 	TInt Start(TEntry aEntry, TModel aModel = EEl71);
 	TInt Next(TAudioCommand& aCommand);
 	TUint8 iSelectors[16];
@@ -86,6 +87,7 @@ private:
 	TInt iDepth;
 	TUint16 iIndices[8];
 	TUint16 iBank;
+	TUint16 iAspQuery;
 };
 
 #endif
