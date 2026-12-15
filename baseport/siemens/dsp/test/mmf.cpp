@@ -227,7 +227,7 @@ static void CheckInstrumentsL(RLibrary& aDll, TNewClient aCreate, TOpenDes aOpen
 	CleanupStack::PopAndDestroy(client);
 }
 
-static void CheckTempoL(RLibrary& aDll, TNewClient aCreate, TOpenDes aOpen, TPlay aPlay) {
+static void CheckTempoL(RLibrary& aDll, TNewClient aCreate, TOpenDes aOpen, TPlay aPlay, TGetTime aPosition) {
 	static const TUint8 KSong[] = {
 		'M', 'T', 'h', 'd', 0, 0, 0, 6, 0, 0, 0, 1, 0, 100,
 		'M', 'T', 'r', 'k', 0, 0, 0, 34,
@@ -282,6 +282,12 @@ static void CheckTempoL(RLibrary& aDll, TNewClient aCreate, TOpenDes aOpen, TPla
 	User::After(400000);
 	if (tempo(client) != 50000000)
 		User::Leave(KErrCorrupt);
+	TInt position = aPosition(client).Int64();
+	RDebug::Print(_L("MMF MIDI tempo change requested at %d"), position);
+	if (position < 600000 || position > 940000)
+		User::Leave(KErrCorrupt);
+	if (position < 900000)
+		User::After(900000 - position);
 	setTempo(client, 125000000);
 	setRate(client, 160000);
 	if (tempo(client) != 125000000 || rate(client) != 160000)
@@ -452,7 +458,7 @@ static void CheckL() {
 		User::Leave(KErrNotSupported);
 	if (rate(client) != 100000 || minRate(client) != 100 || maxRate(client) != 1000000)
 		User::Leave(KErrCorrupt);
-	CheckTempoL(dll, create, open, play);
+	CheckTempoL(dll, create, open, play, position);
 	CheckInstrumentsL(dll, create, open, play);
 	CheckMessagesL(dll, open, play, stop, position);
 	setRate(client, 50000);

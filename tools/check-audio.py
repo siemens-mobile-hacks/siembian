@@ -112,12 +112,12 @@ def check_midi_envelope(wav, plain_starts):
 			raise ValueError(f"Incorrect MIDI fade on channel {channel}: {down}")
 
 
-def check_midi_tempo(wav):
+def check_midi_tempo(wav, floor):
 	raw = struct.unpack_from("<240000h", wav, 44 + 3100 * 192)
 	for channel in range(2):
 		side = raw[channel::2]
 		first = next((i for i in range(80 * 48, 620 * 48)
-			if abs(side[i]) > 5 and max(map(abs, side[i - 80 * 48:i])) <= 5), None)
+			if abs(side[i]) > floor and max(map(abs, side[i - 80 * 48:i])) <= floor), None)
 		if first is None:
 			raise ValueError(f"Missing tempo test attack on channel {channel}")
 		for start, expected, other in ((170, 879, 1046), (340, 1046, 879), (555, 1046, 879)):
@@ -183,18 +183,18 @@ def check_midi_messages(wav):
 	print(f"Live MIDI attack at {5000 + i / 48:.1f} ms, A4 muted while C5 continues")
 
 
-def check_midi_repeats(wav):
+def check_midi_repeats(wav, floor):
 	end = (len(wav) - 44) // 192
 	if not 11000 <= end <= 13000:
 		raise ValueError("Unexpected MMF MIDI capture duration")
 	plain_starts = []
-	for offset, window, interval in ((4600, 300, 555), (2510, 160, 500), (1420, 160, 805)):
+	for offset, window, interval in ((4600, 450, 555), (2510, 160, 500), (1420, 160, 805)):
 		start = 44 + (end - offset) * 192
 		raw = struct.unpack_from(f"<{(interval + window + 140) * 96}h", wav, start)
 		for channel in range(2):
 			side = raw[channel::2]
 			first = next((i for i in range(5 * 48, window * 48)
-				if abs(side[i]) > 5 and max(map(abs, side[i - 5 * 48:i])) <= 5), None)
+				if abs(side[i]) > floor and max(map(abs, side[i - 5 * 48:i])) <= floor), None)
 			if first is None:
 				raise ValueError(f"Missing first MIDI attack on channel {channel}")
 			if interval == 500:
@@ -210,7 +210,7 @@ def check_midi_repeats(wav):
 						raise ValueError(f"Pitch changed at double speed on channel {channel}")
 			if interval > 500:
 				gap = side[second - 35 * 48:second - 10 * 48] if interval == 555 else side[second - 55 * 48:second - 15 * 48]
-				if max(map(abs, gap)) > 5:
+				if max(map(abs, gap)) > floor:
 					raise ValueError(f"MIDI still audible in repeat gap on channel {channel}")
 			print(f"MIDI repeat interval on channel {channel}: {(second - first) / 48:.2f} ms")
 	return plain_starts
@@ -791,9 +791,11 @@ def check_capture(wav, mode, control=None):
 			check_tones(wav, start, (879,))
 		return
 	if mode == "mmf":
-		check_midi_tempo(wav)
+		# The E71 filter tail reaches -7 to +6 in both silent repeat gaps.
+		floor = 7 if os.environ.get("BOARD") == "siemens-e71" else 5
+		check_midi_tempo(wav, floor)
 		check_midi_messages(wav)
-		plain_starts = check_midi_repeats(wav)
+		plain_starts = check_midi_repeats(wav, floor)
 		check_midi_envelope(wav, plain_starts)
 		end = (len(wav) - 44) // 192
 		notes = [(150, 879, 1046), (500, 1046, 879), (1000, 1046, 879), (2700, 1046, 879)]
