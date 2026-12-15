@@ -3,6 +3,7 @@
 #define ARRAY_LENGTH(array) (sizeof(array) / sizeof(array[0]))
 
 static const SScanCodeBlock KScanCodeBlocks[] = {
+	{EStdKeyBackspace, EStdKeyBackspace},
 	{EStdKeyLeftArrow, EStdKeyDownArrow},
 	{'0', '9'},
 	{EStdKeyHash, EStdKeyHash},
@@ -14,6 +15,7 @@ static const SScanCodeBlock KScanCodeBlocks[] = {
 
 // The text shell has no soft key labels: the right soft key clears and the navigation key selects
 static const TUint16 KKeyCodes[] = {
+	EKeyBackspace,
 	EKeyLeftArrow, EKeyRightArrow, EKeyUpArrow, EKeyDownArrow,
 	'0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
 	'#',

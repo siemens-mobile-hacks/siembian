@@ -161,8 +161,25 @@ export SIMBA_DONOR=/path/to/RM-170
 tools/build-hybrid.sh --rm170
 ```
 
-On SG2, Play/Pause (F6 in pmb887x-emu) opens the S60 power menu.
-Select **Switch off!** to shut down. The red key remains End call.
+#### EL71 keys in S60
+
+| Phone key | pmb887x-emu | S60 action |
+| --- | --- | --- |
+| Navigation and centre | Arrows and keypad Enter | Move and select |
+| Left and right soft keys | F1 and F2 | Actions shown on the screen |
+| Green and red keys | F3 and F4 | Send and End call |
+| Music | F5 | Menu, hold for the task list |
+| Play/Pause | F6 | Power menu |
+| Push to talk | F7 | Clear one character |
+| Volume up and down | Keypad + and - | Volume |
+| Star and hash | Keypad `*` and `/` | `*` and `#` |
+
+On the EL71 standby screen, enter `123` and tap F7. The number should
+become `12`. Enter `4` and tap F7 again to check that it returns to `12`.
+F2 cancels the whole entry. In TextShell both F7 and F2 delete a single
+character. The E71 has no push-to-talk key.
+
+Select **Switch off!** in the power menu to shut down.
 The modem accepts POWER_OFF and SHUTDOWN_SYNC from the same ISC session
 with PowerMgmt. The platform consumes the confirmed request on the next
 power transition and converts standby to power-off before notifying drivers.
