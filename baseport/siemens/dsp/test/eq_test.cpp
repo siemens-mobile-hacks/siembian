@@ -1,8 +1,7 @@
 #include <kernel/kern_priv.h>
 #include <pmb8876_dsp.h>
 #include <siemens_board.h>
-#include <pasic.h>
-#include <D1094XX.h>
+#include "stereo_capture.h"
 #include "../audio_script.h"
 
 #include "rate_change.h"
@@ -584,14 +583,10 @@ static void Send(TAny*) {
 }
 
 static void Opened(TInt aResult) {
-	// The diagnostic board captures both DAC slots before the loudspeaker downmix.
-	if (aResult == KErrNone)
-		aResult = Pasic::SetAudioMux(5, 3);
-	if (aResult == KErrNone)
-		aResult = Pasic::SetRegister(D1094XX_STEREO_CONTROL, 1);
 	if (aResult == KErrNone) {
-		TUint8 gain = Pasic::Register(D1094XX_AMPLIFIER_GAIN_4_5) & D1094XX_AMPLIFIER_GAIN_4_5_GAIN;
-		aResult = Pasic::SetRegister(D1094XX_AMPLIFIER_GAIN_7_8, gain | D1094XX_AMPLIFIER_GAIN_7_8_PATH_7_SELECT);
+		aResult = EnableStereoCapture();
+		if (aResult != KErrNone)
+			Pmb8876Dsp::ClosePlayback();
 	}
 	if (aResult != KErrNone) {
 		Kern::Printf("EQ open regression result %d", aResult);

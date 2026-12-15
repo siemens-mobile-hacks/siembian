@@ -16,14 +16,14 @@ def run_guest(directory, mode):
 		"equalizer": "EQ", "drain": "PCM drain", "drain-short": "PCM drain",
 		"bank": "MIDI playback", "player": "MIDI client", "irq": "Audio IRQ", "recovery": "MIDI recovery", "shared": "MIDI shared",
 		"click": "Key click", "script": "Audio script", "startup": "Mdaif startup", "mixer": "Mdaif startup", "rates": "PCM rate",
-		"oscillators": "DSP oscillator", "isi": "ISI audio", "tails": "PCM tails", "underrun": "PCM underrun",
+		"oscillators": "DSP oscillator", "pulses": "DSP oscillator", "isi": "ISI audio", "tails": "PCM tails", "underrun": "PCM underrun",
 	}[mode]
 	result += " regression result "
 	serial = directory / "boot.log"
 	serial.unlink(missing_ok=True)
 	cmd = ["tools/run.sh", directory / "test.bin", serial, "--rw"]
 	wav = directory / "test.wav"
-	capture = mode in ("equalizer", "drain", "drain-short", "mmf", "smf", "bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators")
+	capture = mode in ("equalizer", "drain", "drain-short", "mmf", "smf", "bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators", "pulses")
 	if mode in ("click", "isi", "mixer", "tails"):
 		cmd.extend(["--trace-io", "PMIC"])
 	if capture:
@@ -812,6 +812,8 @@ def check_capture(wav, mode, control=None):
 		check_shared(wav)
 	elif mode == "tails":
 		check_tails(wav)
+	elif mode == "pulses":
+		check_pulse_overlay(wav)
 	elif mode == "oscillators":
 		check_tones(wav, 120, (697, 1209, 2600))
 		check_tones(wav, 420, (2600,))
@@ -1208,6 +1210,30 @@ def check_mixer(wav, control):
 				if not 0.18 < ratio < 0.42:
 					raise ValueError(f"PCM0 EQ ratio {ratio:.3f} at {mixer_start + offset} ms on channel {channel}")
 		print(f"{mixer_start + offset} ms: {expected} Hz on both channels")
+
+
+def check_pulse_overlay(wav):
+	start = (len(wav) - 44) // 192 - 3600
+	if start < 0:
+		raise ValueError("Incomplete pulse capture")
+	trials = [(100, 0), (400, 997), (700, 997), (1000, 2063), (2800, 0), (3400, 2063)]
+	overload = []
+	for offset, hz in trials:
+		raw = struct.unpack_from("<9600h", wav, 44 + (start + offset) * 192)
+		tone = [(x + y) / 2 for x, y in zip(raw[::2], raw[1::2])]
+		pcm = [(x - y) / 2 for x, y in zip(raw[::2], raw[1::2])]
+		if amplitude(pcm, 750) < 100:
+			raise ValueError(f"Missing 750 Hz pulse train at {start + offset} ms")
+		if hz and amplitude(tone, hz) < 100:
+			raise ValueError(f"Missing {hz} Hz overlay at {start + offset} ms")
+		if not hz and max(amplitude(tone, f) for f in (997, 2063)) > 10:
+			raise ValueError(f"Unexpected tone in PCM control at {start + offset} ms")
+		near = sum(abs(v) >= 32760 for v in raw)
+		print(f"{start + offset} ms: overlay {hz} Hz, peak {max(map(abs, raw))}, {near} samples within 8 counts of full scale")
+		if near >= 75:
+			overload.append(start + offset)
+	if overload:
+		raise ValueError(f"Repeated near-full-scale pulse samples at {overload} ms")
 
 
 def check_tone_overlay(wav, control):

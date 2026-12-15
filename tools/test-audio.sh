@@ -20,13 +20,13 @@ case "${1:-}" in
 	player) mmp="$VARIANT_DIR/dsp/test/player.mmp"; exe=midiplayer ;;
 	shared) mmp="$VARIANT_DIR/dsp/test/shared.mmp"; exe=midishared ;;
 	irq) mmp="$VARIANT_DIR/dsp/test/irq.mmp"; exe=audioirq ;;
-	equalizer|drain|drain-short|rates|oscillators) mmp="$VARIANT_DIR/dsp/test/$1.mmp"; exe=eshell ;;
+	equalizer|drain|drain-short|rates|oscillators|pulses) mmp="$VARIANT_DIR/dsp/test/$1.mmp"; exe=eshell ;;
 	script) mmp="$VARIANT_DIR/dsp/test/script.mmp"; exe=audioscript ;;
 	tails|underrun) exe=mdaif$1; mmp=baseport/drivers/s60mdaif/test/$1.mmp ;;
 	startup|mixer) mmp=baseport/drivers/s60mdaif/test/startup.mmp; exe=mdaifstartup ;;
 	isi) mmp=baseport/drivers/isi/test/audio.mmp; exe=isiaudiotest ;;
 	click) mmp=baseport/drivers/isi/test/click.mmp; exe=keyclick ;;
-	*) echo "usage: tools/test-audio.sh bank|player|mmf|smf|irq|shared|recovery|equalizer|drain|drain-short|rates|oscillators|script|click|mixer|startup|isi|tails|underrun" >&2; exit 1 ;;
+	*) echo "usage: tools/test-audio.sh bank|player|mmf|smf|irq|shared|recovery|equalizer|drain|drain-short|rates|oscillators|pulses|script|click|mixer|startup|isi|tails|underrun" >&2; exit 1 ;;
 esac
 testdir=$(mktemp -d build/audio-"$BOARD"-"$1".XXXXXX)
 echo "$testdir"
@@ -36,7 +36,7 @@ python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$mmp" > "$testdir/build.log" 
 sed -e "s/^romsize=.*/romsize=$ROM_SIZE/" -e "s@/eshell.exe@/$exe.exe@" \
 	-e "s|^romname=.*|romname=$testdir/test.img|" "$rom/textshell.oby" > "$testdir/test.oby"
 cat "$rom/system.oby" >> "$testdir/test.oby"
-if [ "$1" = equalizer ]; then
+if [ "$1" = equalizer ] || [ "$1" = pulses ]; then
 	board=${SIMBA_BOARD_CONFIG:-$HOME/dev/sie/pmb887x-emu/bsp/lib/data/board/$BOARD.toml}
 	cat > "$testdir/stereo.toml" <<EOF
 [board]
@@ -45,10 +45,12 @@ extends = "$(realpath --relative-to="$testdir" "$board")"
 port = { in = "PMIC:STEREO" }
 EOF
 	export SIMBA_BOARD_CONFIG="$PWD/$testdir/stereo.toml"
+fi
+if [ "$1" = equalizer ]; then
 	sed -i 's/_sg2_dsp.dll/dspeq.dll/g' "$testdir/test.oby"
 elif [ "$1" = recovery ]; then
 	sed -i 's/_sg2_dsp.dll/dsprecovery.dll/g' "$testdir/test.oby"
-elif [ "$1" = bank ] || [ "$1" = drain ] || [ "$1" = drain-short ] || [ "$1" = rates ] || [ "$1" = oscillators ]; then
+elif [ "$1" = bank ] || [ "$1" = drain ] || [ "$1" = drain-short ] || [ "$1" = rates ] || [ "$1" = oscillators ] || [ "$1" = pulses ]; then
 	extension=$1
 	if [ "$1" = bank ]; then extension=midibank; fi
 	sed -n "/_sg2_dsp.dll/{s/_sg2_dsp/$extension/g;s/dsp.dll/$extension.dll/g;p;}" "$rom/system.oby" >> "$testdir/test.oby"

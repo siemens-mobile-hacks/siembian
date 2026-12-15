@@ -3,6 +3,12 @@
 #ifdef AUDIO_CONTROL_TARGET
 target oscillators-control.dll
 macro AUDIO_CONTROL
+#elif defined(PULSE_TARGET)
+target pulses.dll
+macro NARROW_PULSES
+SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+library VariantTarget(pmic,lib)
 #else
 target oscillators.dll
 #endif

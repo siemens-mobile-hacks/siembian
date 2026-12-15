@@ -1,6 +1,9 @@
 #include <kernel/kern_priv.h>
 #include <pmb8876.h>
 #include <pmb8876_dsp.h>
+#ifdef NARROW_PULSES
+#include "stereo_capture.h"
+#endif
 
 static TDynamicDfcQue* TheQueue;
 static TDfc* TheNext;
@@ -43,26 +46,38 @@ static void Send(TAny*) {
 		TInt iWidth;
 		TInt iScale;
 		TInt iHz;
+		TInt iBlocks;
 	} KPulses[] = {
-		{ 16, 1, 0 },
-		{ 16, 1, 997 },
-		{ 16, 2, 997 },
+		{ 16, 1, 0, 45 },
+		{ 16, 1, 997, 45 },
+		{ 16, 2, 997, 45 },
+#ifdef NARROW_PULSES
+		{ 1, 1, 2063, 45 },
+		{ 1, 1, 0, 315 },
+		{ 1, 1, 2063, 45 }
+#endif
 	};
 	const TInt KPulseCount = sizeof(KPulses) / sizeof(KPulses[0]);
 	TInt blocks = 180;
 	if (TheSquare && TheRate == 48000) {
-		blocks += 45 * KPulseCount;
+		for (TInt i = 0; i < KPulseCount; ++i)
+			blocks += KPulses[i].iBlocks;
 	}
 	if (TheBlock >= 180) {
-		TInt index = (TheBlock - 180) / 45;
-		if (index < KPulseCount && TheBlock % 45 == 0) {
+		TInt start = 180;
+		for (TInt index = 0; index < KPulseCount; ++index) {
 			const TPulse& pulse = KPulses[index];
+			if (TheBlock != start) {
+				start += pulse.iBlocks;
+				continue;
+			}
 			for (TInt i = 0; i < KDspPcmWords; i += 2) {
 				TBool high = (i / 2) % 64 < pulse.iWidth;
 				ThePcm[i] = (high ? 32767 : -32768) / pulse.iScale;
 				ThePcm[i + 1] = (high ? -32768 : 32767) / pulse.iScale;
 			}
 			r = Pmb8876Dsp::SetTone(pulse.iHz, pulse.iHz, pulse.iHz);
+			break;
 		}
 	} else if (TheSquare) {
 		TInt quarter = TheRate / 16;
@@ -143,6 +158,13 @@ static void Advance(TAny*) {
 }
 
 static void Opened(TInt aResult) {
+#ifdef NARROW_PULSES
+	if (aResult == KErrNone && TheRate) {
+		aResult = EnableStereoCapture();
+		if (aResult != KErrNone)
+			Pmb8876Dsp::ClosePlayback();
+	}
+#endif
 	if (aResult != KErrNone) {
 		Kern::Printf("DSP oscillator regression result %d", aResult);
 		return;

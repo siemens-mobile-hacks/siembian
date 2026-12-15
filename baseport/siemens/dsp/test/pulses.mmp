@@ -1,0 +1,2 @@
+#define PULSE_TARGET
+#include "oscillators.mmp"
