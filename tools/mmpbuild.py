@@ -12,7 +12,6 @@ e32postlink.mk. Only the urel variant of ARMV5 is built.
 	mmpbuild.py build [-I DIR]... MMP...     compile, link and post-link
 """
 import argparse
-import fcntl
 import os
 import re
 import shutil
@@ -424,24 +423,10 @@ def cmd_build(args):
 			build_mmp(Mmp(path, args.include), args.keep_going)
 		return
 
-	output = os.environ.get("SIMBA_AUDIO_TEST_DIR") or os.path.join(BUILD, "audio")
-	os.makedirs(output, mode=0o700, exist_ok=True)
-	info = os.lstat(output)
-	if os.path.islink(output) or info.st_uid != os.getuid() or info.st_mode & 0o022:
-		sys.exit(f"Expected an owned directory without group or other write access at {output}")
-	# Audio scripts hold the same directory lock across the entire build and guest run.
-	inherited = os.path.exists(9) and os.path.samestat(os.fstat(9), info)
-	fd = 9 if inherited else os.open(output, os.O_DIRECTORY)
-	try:
-		try:
-			fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-		except BlockingIOError:
-			sys.exit(f"Audio build in use at {output}")
+	from audio_build import audio_build_directory
+	with audio_build_directory() as output:
 		for path in args.mmp:
 			build_mmp(Mmp(path, args.include), args.keep_going, output)
-	finally:
-		if not inherited:
-			os.close(fd)
 
 
 def target_kind(mmp):

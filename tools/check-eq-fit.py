@@ -2,14 +2,15 @@
 import itertools
 from pathlib import Path
 import subprocess
-import tempfile
 
 import numpy as np
+
+from audio_build import audio_build_directory
 
 
 source = Path(__file__).resolve().parents[1] / "baseport/drivers/isi"
 profiles = list(itertools.product(range(2048, 6145, 1024), repeat=5))
-with tempfile.TemporaryDirectory() as directory:
+with audio_build_directory() as directory:
 	work = Path(directory)
 	(work / "e32cmn.h").write_text("""
 #include <algorithm>

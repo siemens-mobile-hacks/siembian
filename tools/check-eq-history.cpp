@@ -1,5 +1,6 @@
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 #include "split_history.h"
 
 static void RenderSections(TUint16* aBuffer, int aWords, const TSplitEq& aFit) {
@@ -105,15 +106,25 @@ int main() {
 				{ 32767, -2455, -5885, 4437, 3160, 456, 1734, 1737, 598, 258, 104, -265, -475, -527, -576, -602 },
 				{ 32767, -3425, -4508, 5927, 1800, 631, 2484, 1064, 186, 260, -241, -558, -553, -630, -663, -623 }
 			};
-			for (int rate = 0; rate < 2; ++rate) {
+			TMdaifEqualizer software = {};
+			for (int hz : { 48000, 44100, 48000 }) {
+				if (!software.Configure(effects, sizeof(effects)))
+					return 1;
+				bool native = hz == 44100;
 				TUint16 impulse[32] = { 32767 };
-				auto software = initial;
-				software.Process(impulse, 32, rate == 1);
+				software.Process(impulse, 32, native);
 				for (int frame = 0; frame < 16; ++frame) {
-					if (TInt16(impulse[2 * frame]) != expected[rate][frame] || impulse[2 * frame + 1] != 0) {
-						fprintf(stderr, "Software EQ impulse mismatch at %d Hz frame %d\n", rate ? 44100 : 48000, frame);
+					if (TInt16(impulse[2 * frame]) != expected[native][frame] || impulse[2 * frame + 1] != 0) {
+						fprintf(stderr, "Software EQ impulse mismatch at %d Hz frame %d\n", hz, frame);
 						return 1;
 					}
+				}
+				software.Reset();
+				TUint16 bypass[] = { 32767, 0, 0, 0 };
+				software.Process(bypass, 4, native);
+				if (bypass[0] != 32767 || bypass[1] || bypass[2] || bypass[3]) {
+					fprintf(stderr, "Software EQ leaked into bypass\n");
+					return 1;
 				}
 			}
 			if (CheckTransitions(initial, fit, effects))
