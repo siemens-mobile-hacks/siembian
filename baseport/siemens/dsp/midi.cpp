@@ -30,14 +30,14 @@ const TInt KAllChannels = -1;
 const TUint16 KEnd = 0x8000;
 const TUint16 KEmpty = 0xb800;
 
-void TMidiSynth::Reset(TBool aAt48kHz) {
+void TMidiSynth::Reset(TInt aRateHz) {
 	memclr(iVoices, sizeof(iVoices));
 	memclr(iChannels, sizeof(iChannels));
 	for (TInt i = 0; i < 16; ++i) {
 		iChannels[i].iVolume = 100;
 		iChannels[i].iPan = 64;
 	}
-	iAt48kHz = aAt48kHz;
+	iRateHz = aRateHz;
 	iMasterVolume = 15;
 	iVolumeVoice = KVoices;
 	iBalance = 0;
@@ -62,7 +62,7 @@ TBool TMidiSynth::EndPass() {
 	TInt volume = iMasterVolume;
 	TInt balance = iBalance;
 	TInt pitch = iPitchCents;
-	Reset(iAt48kHz);
+	Reset(iRateHz);
 	iMasterVolume = volume;
 	iBalance = balance;
 	iPitchCents = pitch;
@@ -149,8 +149,8 @@ TUint16 TMidiSynth::Frequency(TInt aKey, TInt aBend, TInt aCents) const {
 		}
 		pitch = (scaled + 500) / 1000;
 	}
-	if (iAt48kHz)
-		pitch = (pitch * 2 + 1) / 3;
+	if (iRateHz != 32000)
+		pitch = (pitch * 32000 + iRateHz / 2) / iRateHz;
 	return (pitch << 6) | (octave << 2);
 }
 

@@ -5,6 +5,7 @@
 #include <pasic.h>
 #include <D1094XX.h>
 #include "audio_script.h"
+#include "sound_hal.h"
 #include "midi_channel.h"
 
 static const TUint16 KPcmFlag[] = { 1 << 8, 1 << 7 };
@@ -552,13 +553,26 @@ static TInt OpenRoute(TPlaybackRoute aRoute, TUint8 aRate, TInt aVolume = -1) {
 	if (TheRoute != EReceiverPcm || TheModel == TAudioScript::EE71)
 		AcquirePins();
 	DSP_COM_CLEAR = KPcmFlag[0] | KPcmFlag[1] | KDspMidiFlag;
-	ThePlaybackOpen = ETrue;
 	TheOutputRate = aRate;
+	ThePlaybackOpen = ETrue;
 	ThePcm[0].iRateSelector = aRate;
 	ThePcm[0].iOpen = ETrue;
 	ThePcm[0].iGainQ15 = 32768;
 	r = RunScript(TAudioScript::EOpen);
 	return r == KRequestPending ? r : FinishOpen(r);
+}
+
+TInt DspSpeakerRateHz() {
+	if (!ThePlaybackOpen)
+		return 0;
+	switch (TheOutputRate) {
+		case KFreq44:
+			return 44100;
+		case KFreq48:
+			return 48000;
+		default:
+			return 0;
+	}
 }
 
 EXPORT_C TInt Pmb8876Dsp::OpenPlayback() {
@@ -569,13 +583,13 @@ EXPORT_C TBool Pmb8876Dsp::IsMidiChannel(TUint aChannel) {
 	return aChannel < 2 && ThePcm[aChannel].iMidi;
 }
 
-static TBool CanAddSource(TBool aMidi) {
-	return (TheRoute == ESpeakerPcm || TheRoute == EMidi) && !(aMidi && TheOutputRate == KFreq44) && !(TheWait && TheWait->iOpening);
+static TBool CanAddSource() {
+	return (TheRoute == ESpeakerPcm || TheRoute == EMidi) && !(TheWait && TheWait->iOpening);
 }
 
 static TInt AddSource(TUint aChannel, TBool aMidi, TInt aRateHz = 0) {
 	TPcmConfig& config = ThePcm[aChannel];
-	if (!CanAddSource(aMidi) || config.iOpen || TheUpload)
+	if (!CanAddSource() || config.iOpen || TheUpload)
 		return KErrInUse;
 	config.iRateSelector = TheOutputRate;
 	if (!aMidi && (aChannel || ThePcm[1].iMidi) && TheRoute == ESpeakerPcm) {
@@ -868,7 +882,7 @@ EXPORT_C TInt Pmb8876Dsp::LoadMidiBank(TDfcQue* aQueue, TAudioOpened aComplete) 
 		return KErrArgument;
 	if (TheUpload || ThePcm[0].iMidi || ThePcm[1].iMidi || (ThePcm[0].iOpen && ThePcm[1].iOpen))
 		return KErrInUse;
-	if (ThePlaybackOpen && !CanAddSource(ETrue))
+	if (ThePlaybackOpen && !CanAddSource())
 		return KErrInUse;
 	if (TheBankState == EBankLoaded)
 		return KErrNone;
@@ -957,6 +971,6 @@ TBool DspMidiVoiceGain() {
 	return TheMidiVoiceGain;
 }
 
-TBool DspMidiAt48kHz() {
-	return TheRoute == ESpeakerPcm;
+TInt DspMidiRateHz() {
+	return TheRoute == EMidi ? 32000 : DspSpeakerRateHz();
 }

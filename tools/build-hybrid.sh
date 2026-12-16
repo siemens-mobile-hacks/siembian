@@ -98,7 +98,12 @@ if [ -n "$audio_test" ]; then
 	fi
 	python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/test/$test_mmp.mmp"
 	printf '%s\n' 'file= build/epoc32/release/armv5/urel/'"$test_exe"'.exe \sys\bin\sysstart.exe' >> "$OUT/files.oby"
-	printf 'MThd\000\000\000\006\000\000\000\001\000dMTrk\000\000\000\014\000\220Edd\200E\000\000\377/\000' > "$OUT/simbatest.mid"
+	if [ "$audio_test" = smf ]; then
+		# Sustain A4 across the live balance change with GM violin.
+		printf 'MThd\000\000\000\006\000\000\000\001\000dMTrk\000\000\000\017\000\300\050\000\220Edd\200E\000\000\377/\000' > "$OUT/simbatest.mid"
+	else
+		printf 'MThd\000\000\000\006\000\000\000\001\000dMTrk\000\000\000\014\000\220Edd\200E\000\000\377/\000' > "$OUT/simbatest.mid"
+	fi
 	printf '%s\n' "data= $OUT/simbatest.mid \resource\simbatest.mid" >> "$OUT/files.oby"
 fi
 printf '%s\n' 'device[0x09880001]= build/epoc32/release/armv5/urel/btpower.ldd \sys\bin\btpower.ldd' >> "$OUT/files.oby"

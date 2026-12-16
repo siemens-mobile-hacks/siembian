@@ -789,8 +789,9 @@ def check_capture(wav, mode, control=None):
 		check_drain(wav, mode == "drain-short")
 		return
 	if mode == "smf":
+		# GM violin has a strong third harmonic throughout the balance change.
 		for start in (80, 455, (len(wav) - 44) // 192 - 105):
-			check_tones(wav, start, (879,))
+			check_tones(wav, start, (1320,))
 		return
 	if mode == "mmf":
 		# The E71 filter tail reaches -7 to +6 in both silent repeat gaps.
@@ -916,13 +917,34 @@ def check_midi_range(wav):
 def check_shared(wav, control):
 	check_midi_range(wav)
 	end = (len(wav) - 44) // 192
+	window = [1 - math.cos(2 * math.pi * i / 1920) for i in range(1920)]
+	for channel in range(2):
+		consecutive = 0
+		overlap = 0
+		for ms in range(end - 3350, end - 2450, 10):
+			side = struct.unpack_from("<1920h", wav, 44 + ms * 192)[channel::2]
+			level = amplitude(side, 44100 / 16)
+			if level <= 10 or amplitude(side, 3000) >= level / 4:
+				consecutive = 0
+				overlap = 0
+				continue
+			consecutive += 1
+			if consecutive >= 4:
+				samples = struct.unpack_from("<3840h", wav, 44 + (ms - 30) * 192)[channel::2]
+				tone = [v * w for v, w in zip(samples, window)]
+				if amplitude(tone, 440) > max(5, 2 * amplitude(tone, 440 * 44100 / 48000)):
+					overlap += 1
+			if consecutive >= 11 and overlap >= 3:
+				break
+		else:
+			raise ValueError(f"Missing concurrent A4 and continuous 44.1 kHz PCM on channel {channel}")
+	print("A4 played at native pitch over continuous 44.1 kHz PCM")
 	for start in (350, end - 2240):
 		for ms in range(start, start + 600, 4):
 			samples = struct.unpack_from("<384h", wav, 44 + ms * 192)
 			for channel in range(2):
 				if amplitude(samples[channel::2], 3000) < 100:
 					raise ValueError(f"PCM dropout across standby at {ms} ms on channel {channel}")
-	window = [1 - math.cos(2 * math.pi * i / 1920) for i in range(1920)]
 	for order, starts in [("PCM first", (240, 340, 720)), ("MIDI first", (end - 2260, end - 2160, end - 1740))]:
 		for channel in range(2):
 			levels = []

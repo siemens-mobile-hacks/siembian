@@ -5,7 +5,7 @@
 
 class TMidiSynth {
 public:
-	void Reset(TBool aAt48kHz = EFalse);
+	void Reset(TInt aRateHz = 32000);
 	TBool EndPass();
 	void StartSlot(TUint16* aWords, TInt aVolume = 15, TInt aBalance = 0, TInt aPitchCents = 0);
 	TInt Event(TUint8 aStatus, TUint8 aFirst, TUint8 aSecond);
@@ -39,7 +39,7 @@ private:
 	static const TInt KVoices = 64;
 	TChannel iChannels[16];
 	TVoice iVoices[KVoices];
-	TBool iAt48kHz;
+	TInt iRateHz;
 	TInt iNext;
 	TInt iUpdate;
 	TInt iMasterVolume;

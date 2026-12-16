@@ -95,14 +95,29 @@ static TInt CheckSlots() {
 	TheSynth.StartSlot(ThePacket, 15, 50, 1200);
 	if (TheSynth.Event(0x80, 69, 0) != KErrNone || ThePacket[0] != 0x8000)
 		return 25;
-	TheSynth.Reset();
-	TheSynth.StartSlot(ThePacket);
-	if (TheSynth.Event(0x99, 38, 127) != KErrNone)
-		return 26;
-	TheSynth.Reset();
-	TheSynth.StartSlot(ThePacket + 64, 15, 0, -1200);
-	if (TheSynth.Event(0x99, 38, 127) != KErrNone || ThePacket[66] != ThePacket[2])
-		return 27;
+	struct TClock {
+		TInt iRateHz;
+		TUint16 iA4;
+		TUint16 iSnare;
+	};
+	static const TClock KClocks[] = {
+		{ 32000, 0x9110, 0x60d0 },
+		{ 44100, 0x6950, 0x4650 },
+		{ 48000, 0x60d0, 0x4090 }
+	};
+	for (TInt i = 0; i < 3; ++i) {
+		const TClock& clock = KClocks[i];
+		TheSynth.Reset(clock.iRateHz);
+		TheSynth.StartSlot(ThePacket);
+		if (TheSynth.Event(0x90, 69, 127) != KErrNone || ThePacket[2] != (clock.iA4 | 1) || ThePacket[10] != clock.iA4)
+			return 28;
+		if (TheSynth.Event(0x99, 38, 127) != KErrNone || ThePacket[15] != clock.iSnare)
+			return 26;
+		TheSynth.Reset(clock.iRateHz);
+		TheSynth.StartSlot(ThePacket, 15, 0, -1200);
+		if (TheSynth.Event(0x99, 38, 127) != KErrNone || ThePacket[2] != clock.iSnare)
+			return 27;
+	}
 	return KErrNone;
 }
 

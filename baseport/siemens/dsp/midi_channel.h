@@ -57,7 +57,7 @@ enum TMidiChannelControl {
 TInt DspRestartAudio();
 TInt DspOpenMidi(void (*aOpened)(TInt), TInt aVolume);
 TBool DspMidiVoiceGain();
-TBool DspMidiAt48kHz();
+TInt DspMidiRateHz();
 TBool DspRecoverMidiIrq();
 TInt DspSetMidiVolume(TInt aVolume);
 TInt InstallMidi(TDfcQue* aQueue);

@@ -92,6 +92,46 @@ static TInt CheckRange(RIscTest& aAudio, RSiemensMidi& aPlayer, TInt32* aRing) {
 	return aPlayer.SetRepeats(2, 0);
 }
 
+static TInt CheckNativeOverlap(RIscTest& aAudio, RSiemensMidi& aPlayer, TInt32* aRing, const TDesC8& aSong, TRequestStatus& aPlay) {
+	TBuf8<24> start(KStart);
+	TBuf8<16> response(KStarted);
+	TBuf8<24> stop(KStop);
+	TBuf8<16> stopped(KStopped);
+	TBuf8<24> write(KWrite);
+	start[18] = response[14] = stop[18] = stopped[14] = write[20] = 1;
+	for (TInt i = 0; i < 1920; ++i)
+		aRing[i] = KWave[i % 8] * ((i / 8) & 1 ? -255 : 255);
+	if (aAudio.Exchange(start, response) != KErrNone)
+		return 9;
+	TInt r = KErrNone;
+	for (TInt i = 0; i < 6 && r == KErrNone; ++i)
+		r = aAudio.Exchange(write, KDone);
+	if (r == KErrNone) {
+		aPlayer.Play(aPlay, aSong);
+		for (TInt i = 0; i < 6 && r == KErrNone; ++i)
+			r = aAudio.Exchange(write, KDone);
+		TInt position = aPlayer.PositionSlots();
+		aPlayer.Stop();
+		User::WaitForRequest(aPlay);
+		if (r == KErrNone && (position <= 0 || aPlay.Int() != KErrCancel))
+			r = 10;
+	}
+	if (aAudio.Exchange(stop, stopped) != KErrNone)
+		return 11;
+	if (r != KErrNone)
+		return r;
+
+	aPlayer.Play(aPlay, aSong);
+	User::After(500000);
+	response[13] = 1;
+	r = aAudio.Exchange(start, response);
+	if (r != KErrNone) {
+		aPlayer.Stop();
+		User::WaitForRequest(aPlay);
+	}
+	return r;
+}
+
 static TInt Standby(TAny*) {
 	TInt r = Power::EnableWakeupEvents(EPwStandby);
 	if (r != KErrNone)
@@ -156,8 +196,9 @@ static TInt Check(RIscTest& aAudio, RMdaifTest& aDriver, RSiemensMidi& aPlayer) 
 			r = CheckRange(aAudio, aPlayer, ring);
 			if (r != KErrNone)
 				return r;
-			aPlayer.Play(play, song);
-			User::After(500000);
+			r = CheckNativeOverlap(aAudio, aPlayer, ring, song, play);
+			if (r != KErrNone)
+				return r;
 		}
 		for (TInt i = 0; i < 1920; ++i)
 			ring[i] = KWave[i % 8] * ((i / 8) & 1 ? -2040 : 2040);

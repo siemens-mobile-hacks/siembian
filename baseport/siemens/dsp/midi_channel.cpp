@@ -3,7 +3,10 @@
 #include "midi.h"
 #include "midi_channel.h"
 
-const TInt KMidiUnitsPerSlot = 3 * KMidiNormalRate;
+// At 88200 ticks/s, 160 samples take 441, 320 or 294 ticks at 32, 44.1 or 48 kHz.
+const TInt KMidiTicksPerSecond = 88200;
+const TInt KMidiTicksPerSlot = KMidiTicksPerSecond / 200;
+const TInt KMidiUnitsPerSlot = KMidiTicksPerSlot * KMidiNormalRate;
 
 class DMidiChannel : public DLogicalChannel {
 public:
@@ -20,7 +23,7 @@ private:
 	TInt BeginPass(const TAny* aEvents);
 	TInt64 PositionUnits(TUint32 aNow) const;
 	void UpdateRate(TInt aRate);
-	void Advance(TInt aThirds);
+	void Advance(TInt aTicks);
 	TInt Fill();
 	void Finish(TInt aResult);
 	DThread* iClient;
@@ -40,8 +43,9 @@ private:
 	TInt iHead;
 	TInt iPending;
 	TBool iRetryEvent;
-	TInt64 iSilenceThirds;
-	TInt64 iGapThirds;
+	TInt64 iSilenceTicks;
+	TInt64 iGapTicks;
+	TInt iSlotTicks;
 	TInt64 iScoreUnits;
 	TInt64 iClockUnits;
 	TInt iRate;
@@ -49,9 +53,9 @@ private:
 	TInt iQuarterUs;
 	TInt iBpm;
 	TBool iStartedPass;
-	TInt64 iRampThirds;
-	TInt64 iFadeThirds;
-	TInt64 iElapsedThirds;
+	TInt64 iRampTicks;
+	TInt64 iFadeTicks;
+	TInt64 iElapsedTicks;
 	TInt iGain;
 	TInt iFadeGain;
 	TUint32 iLast;
@@ -191,18 +195,18 @@ void DMidiChannel::HandleMsg(TMessageBase* aMessage) {
 		if (r == KErrNone && (msg.Int0() < 0 || delay < 0))
 			r = KErrArgument;
 		if (r == KErrNone) {
-			TInt64 thirds = (delay / 5000) * 3 + ((delay % 5000) * 3 + 2500) / 5000;
+			TInt64 ticks = (delay / 5000) * KMidiTicksPerSlot + ((delay % 5000) * KMidiTicksPerSlot + 2500) / 5000;
 			if (id == EMidiRepeats) {
 				iRepeats = msg.Int0();
-				iSilenceThirds = thirds;
+				iSilenceTicks = ticks;
 			} else if (id == EMidiRamp) {
-				iRampThirds = thirds;
-			} else if (ThePlayer != this || !iStartedPass || iDrain || !thirds) {
+				iRampTicks = ticks;
+			} else if (ThePlayer != this || !iStartedPass || iDrain || !ticks) {
 				r = KErrNotReady;
 			} else {
 				iFadeGain = iGain;
-				iFadeThirds = thirds;
-				iElapsedThirds = 0;
+				iFadeTicks = ticks;
+				iElapsedTicks = 0;
 			}
 		}
 		msg.Complete(r, ETrue);
@@ -211,7 +215,7 @@ void DMidiChannel::HandleMsg(TMessageBase* aMessage) {
 		msg.Complete(iPass, ETrue);
 		return;
 	} else if (id == EMidiMessage) {
-		if (ThePlayer != this || iDrain || iFadeThirds) {
+		if (ThePlayer != this || iDrain || iFadeTicks) {
 			msg.Complete(KErrNotReady, ETrue);
 			return;
 		}
@@ -291,14 +295,14 @@ TInt DMidiChannel::Play(TRequestStatus* aStatus, const TAny* aEvents, const TAny
 	iStatus = aStatus;
 	iDrain = 0;
 	iScoreUnits = 0;
-	iGapThirds = 0;
+	iGapTicks = 0;
 	iStartedPass = EFalse;
 	iPass = 1;
 	iHead = 0;
 	iPending = 0;
 	iRetryEvent = EFalse;
-	iFadeThirds = 0;
-	iElapsedThirds = 0;
+	iFadeTicks = 0;
+	iElapsedTicks = 0;
 	iGain = 15;
 	if (!TheBankPending)
 		BankReady(KErrNone);
@@ -319,7 +323,9 @@ void DMidiChannel::BankReady(TInt aResult) {
 
 void DMidiChannel::Opened(TInt aResult) {
 	if (aResult == KErrNone) {
-		ThePlayer->iSynth.Reset(DspMidiAt48kHz());
+		TInt rateHz = DspMidiRateHz();
+		ThePlayer->iSynth.Reset(rateHz);
+		ThePlayer->iSlotTicks = 160 * KMidiTicksPerSecond / rateHz;
 		Refill(ThePlayer);
 	} else {
 		ThePlayer->iOpen = EFalse;
@@ -329,8 +335,10 @@ void DMidiChannel::Opened(TInt aResult) {
 
 TInt64 DMidiChannel::PositionUnits(TUint32 aNow) const {
 	TInt64 us = TInt64(aNow - iStarted) * NKern::TickPeriod();
-	TInt64 elapsed = (us / 5000) * (3 * iRate) + (us % 5000) * (3 * iRate) / 5000;
-	return Min(iScoreUnits, iClockUnits + elapsed);
+	TInt64 ticks = us * KMidiTicksPerSlot / 5000;
+	if (ticks > (iScoreUnits - iClockUnits) / iRate)
+		return iScoreUnits;
+	return iClockUnits + ticks * iRate;
 }
 
 void DMidiChannel::UpdateRate(TInt aRate) {
@@ -347,34 +355,33 @@ void DMidiChannel::UpdateRate(TInt aRate) {
 	iRate = aRate;
 }
 
-void DMidiChannel::Advance(TInt aThirds) {
-	if (iGapThirds) {
-		TInt silence = Min(iGapThirds, TInt64(aThirds));
-		iGapThirds -= silence;
-		aThirds -= silence;
+void DMidiChannel::Advance(TInt aTicks) {
+	if (iGapTicks) {
+		TInt silence = Min(iGapTicks, TInt64(aTicks));
+		iGapTicks -= silence;
+		aTicks -= silence;
 	}
-	iScoreUnits += aThirds * iRate;
+	iScoreUnits += TInt64(aTicks) * iRate;
 }
 
 TInt DMidiChannel::Fill() {
 	TInt events = 0;
-	TInt step = DspMidiAt48kHz() ? 2 : 3;
-	TInt frame = step * (KDspMidiFrameWords / 64);
-	if (iFadeThirds) {
-		iElapsedThirds += frame;
-		TInt64 left = Max(TInt64(0), iFadeThirds - iElapsedThirds);
-		iGain = (iFadeGain * left + iFadeThirds / 2) / iFadeThirds;
-	} else if (iElapsedThirds < iRampThirds) {
-		iGain = (15 * iElapsedThirds + iRampThirds / 2) / iRampThirds;
+	TInt frame = iSlotTicks * (KDspMidiFrameWords / 64);
+	if (iFadeTicks) {
+		iElapsedTicks += frame;
+		TUint64 left = Max(TInt64(0), iFadeTicks - iElapsedTicks);
+		iGain = (iFadeGain * left + iFadeTicks / 2) / iFadeTicks;
+	} else if (iElapsedTicks < iRampTicks) {
+		iGain = (15 * TUint64(iElapsedTicks) + iRampTicks / 2) / iRampTicks;
 	} else {
 		iGain = 15;
 	}
 	TInt volume = DspMidiVoiceGain() && iVolume >= 0 ? iVolume : 15;
-	if (!iFadeThirds)
-		iElapsedThirds += frame;
-	for (TInt i = 0; i < KDspMidiFrameWords; i += 64, Advance(step)) {
+	if (!iFadeTicks)
+		iElapsedTicks += frame;
+	for (TInt i = 0; i < KDspMidiFrameWords; i += 64, Advance(iSlotTicks)) {
 		iSynth.StartSlot(iFrame + i, (volume * iGain + 7) / 15, iBalance, iPitchCents);
-		if (iFadeThirds || iGapThirds)
+		if (iFadeTicks || iGapTicks)
 			continue;
 		if (!iStartedPass) {
 			iStarted = NKern::TickCount();
@@ -423,22 +430,22 @@ TInt DMidiChannel::Fill() {
 				}
 				if (!iSynth.EndPass())
 					break;
-				TInt excess = (iScoreUnits - due) % (step * iRate);
+				TInt64 excess = (iScoreUnits - due) % (TInt64(iSlotTicks) * iRate);
 				TInt r = BeginPass(iStart.iSong);
 				if (r != KErrNone)
 					return r;
-				excess = TInt64(excess) * iPlaybackRate / iRate;
+				excess = excess * iPlaybackRate / iRate;
 				iBpm = 0;
 				iQuarterUs = KMidiDefaultUs;
 				iRate = iPlaybackRate;
 				++iPass;
 				++events;
 				iStart.iPosition = 0;
-				TInt silence = Min(iSilenceThirds, TInt64(excess / iRate));
-				iGapThirds = iSilenceThirds - silence;
-				iScoreUnits = excess - silence * iRate;
-				iStartedPass = !iGapThirds;
-				if (iGapThirds)
+				TInt silence = Min(iSilenceTicks, excess / iRate);
+				iGapTicks = iSilenceTicks - silence;
+				iScoreUnits = excess - TInt64(silence) * iRate;
+				iStartedPass = !iGapTicks;
+				if (iGapTicks)
 					break;
 				iClockUnits = 0;
 				iStarted = NKern::TickCount();
@@ -473,7 +480,7 @@ TInt DMidiChannel::Fill() {
 			++iIndex;
 		}
 	}
-	if (iFadeThirds && iElapsedThirds >= iFadeThirds)
+	if (iFadeTicks && iElapsedTicks >= iFadeTicks)
 		iDrain = 4;
 	else if (iOffset == iBytes && iIndex == iCount)
 		iDrain = 1;
