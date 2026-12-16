@@ -86,6 +86,89 @@ def main():
 		assert cpu.reg_read(UC_ARM_REG_R0) == FORMAT
 		assert cpu.mem_read(FORMAT, 16) == struct.pack("<4I", expected, 2, 3, 4096)
 
+	# Only stereo MP3 on a live native sink negotiates the lower device rate here.
+	cpu.reg_write(UC_ARM_REG_R4, SERVER)
+	caps = STACK + 88
+	rates = 0x67f
+	for hz, codec, source, channels, expected in (
+		(44100, MP3, 48000, 2, 0x2a),
+		(48000, MP3, 48000, 2, rates),
+		(0, MP3, 48000, 2, rates),
+		(44100, MP3, 44100, 2, rates),
+		(44100, MP3, 48000, 1, rates),
+		(44100, PCM16, 48000, 2, rates),
+	):
+		put(SERVER + 68, source)
+		put(SERVER + 72, channels)
+		put(SERVER + 76, codec)
+		run(0xf8eea374, 0xf8eea37c, 0, STREAM, 0)
+		assert get(caps) == expected
+
+	# Feed complete stereo frames through the linked Nokia MMF converter.
+	frame = 0x102000
+	length = 0x101000
+
+	def decode(cpu, _address, _size, _data):
+		assert get(cpu.reg_read(UC_ARM_REG_SP)) == length
+		assert cpu.reg_read(UC_ARM_REG_R3) == frame
+		put(length, decoded)
+		cpu.reg_write(UC_ARM_REG_R0, error)
+		cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+	hook = cpu.hook_add(UC_HOOK_CODE, decode, begin=0xf83637cc, end=0xf83637cc)
+	put(STACK, length)
+	put(SERVER + 64, STREAM)
+	put(STREAM, 0xf836924c)
+	put(STREAM + 112, 0xdeadbeef)
+	put(frame - 4, 0xdeadbeef)
+	put(frame + 4608, 0xdeadbeef)
+
+	def decode_block(samples):
+		cpu.mem_write(frame, samples)
+		cpu.reg_write(UC_ARM_REG_R4, STREAM)
+		cpu.reg_write(UC_ARM_REG_SP, STACK)
+		cpu.reg_write(UC_ARM_REG_R3, frame)
+		cpu.emu_start(0xf83633fd, 0xf8363400, count=30000)
+		assert cpu.reg_read(UC_ARM_REG_PC) == 0xf8363400
+		assert cpu.reg_read(UC_ARM_REG_SP) == STACK
+		assert cpu.reg_read(UC_ARM_REG_R0) == (error & 0xffffffff)
+		assert get(frame - 4) == get(frame + 4608) == get(STREAM + 112) == 0xdeadbeef
+		return get(length)
+
+	for source, target, channels in (
+		(44100, 32, 2), (48000, 64, 2), (48000, 32, 2), (44100, 32, 2),
+		(48000, 32, 2), (48000, 64, 2), (48000, 32, 2), (48000, 32, 1),
+	):
+		produced = 0
+		for block in range(3):
+			put(SERVER + 100, target)
+			cpu.reg_write(UC_ARM_REG_R4, SERVER)
+			run(0xf835f8b6, 0xf835f8ba, 0, 0, 0)
+			put(FORMAT + 16, source)
+			put(FORMAT + 56, channels)
+			put(FORMAT + 60, 1152)
+			cpu.reg_write(UC_ARM_REG_R4, FORMAT)
+			cpu.reg_write(UC_ARM_REG_R5, STREAM)
+			run(0xf836327e, 0xf8363282, 0, 0, 0)
+			start = block * 1152
+			samples = struct.pack("<1152I", *range(start, start + 1152))
+			if block == 1:
+				for decoded, error in ((0, 0), (4608, -20)):
+					assert decode_block(samples) == decoded
+					assert cpu.mem_read(frame, len(samples)) == samples
+			decoded, error = 4608, 0
+			size = decode_block(samples)
+			if source == 48000 and target == 32 and channels == 2:
+				assert size in (1058 * 4, 1059 * 4)
+				step = (48000 << 16) // 44100
+				for i in range(size // 4):
+					expected = ((produced + i) * step) >> 16
+					assert get(frame + i * 4) == expected, (source, target, block, i, expected, get(frame + i * 4))
+				produced += size // 4
+			else:
+				assert size == 4608 and cpu.mem_read(frame, size) == samples
+	cpu.hook_del(hook)
+
 	leave = 0xf8b5000c
 	allocate = 0xf8b500cc
 	cpu.reg_write(UC_ARM_REG_R4, STREAM)
@@ -292,7 +375,7 @@ def main():
 			assert get(MIX48 + 52) == get(MIX48 + 56) == 0
 			run(0xf83b79a6, release, 0, 0, 0)
 			assert not bindings and get(MIX48 + 48) == get(MIX44 + 48) == 0
-	print("PASS RM-170 MMF rates, slots, mixer switching, active clients, IPC failure and open fallback")
+	print("PASS RM-170 MMF rates, MP3 frame continuity and buffers, slots, mixer switching, active clients, IPC failure and open fallback")
 
 
 if __name__ == "__main__":

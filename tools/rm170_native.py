@@ -74,3 +74,10 @@ def install(core, out, dropped, directory, hal_function):
 	patch(0x3B76E8, "2f4d", bytes.fromhex("a56d"))  # ldr r5, [r4, #88]
 	patch(0x3B75D4, "7448", bytes.fromhex("a86d"))  # ldr r0, [r5, #88]
 	patch(0x3BE134, "002a 03d1", bytes.fromhex("8a42 03d0"))  # cmp r2, r1 / beq return
+	# DevSoundAudioOutput queries the device before opening the compressed stream.
+	jump(0xEEA374, "16a8 00f0 3aea 0222", "mp3_capabilities")
+	# User::AllocZL initializes the extra rate fields and MMF converter state.
+	patch(0x363218, "3c20", bytes.fromhex("7020"))
+	call(0x35F8B6, "216c 139a", "mp3_target")
+	call(0x36327E, "a16b e26b", "mp3_format")
+	call(0x3633FC, "00f0 e6f9", "mp3_decode")

@@ -355,3 +355,130 @@ check_rate:
 ok:
 	bx lr
 .ltorg
+
+@ DevSoundAudioOutput keeps compressed MP3 until the server decodes it.
+.global mp3_capabilities, mp3_target, mp3_format, mp3_decode
+.equ MP3_FOURCC, 0x33504d20
+.equ MP3_CODEC_VTABLE, 0xf836924c
+.equ DECODER, 0xf83637cd
+.equ MMF_STEREO_VTABLE, 0xf8b17044
+.equ MMF_CONFIGURE, 0xf8b14045
+.equ MMF_DESCRIPTOR_VTABLE, 0xf8b16e48
+.equ MMF_CONVERT, 0xf8b141af
+.equ DEVICE_RATE, 100
+.equ CODEC_TARGET, 60
+.equ STEREO_SOURCE_HZ, 64
+.equ CODEC_CONVERTER, 72
+.equ CONVERTER_PHASE_Q16, 36
+.equ BUFFER_DATA, 44
+
+mp3_capabilities:
+	add r0, sp, #88
+	ldr r2, [r4, #76]
+	ldr r3, =MP3_FOURCC
+	cmp r2, r3
+	bne default_caps
+	ldr r2, [r4, #68]
+	ldr r3, =48000
+	cmp r2, r3
+	bne default_caps
+	ldr r2, [r4, #72]
+	cmp r2, #2
+	bne default_caps
+	bl pcm_capabilities
+	b caps_ready
+default_caps:
+	ldr r3, =DEV_SOUND_CAPABILITIES
+	blx r3
+caps_ready:
+	movs r2, #2
+	ldr r3, =0xf8eea37d
+	bx r3
+
+mp3_target:
+	ldr r1, [r4, #64]
+	ldr r0, [r1]
+	ldr r2, =MP3_CODEC_VTABLE
+	cmp r0, r2
+	bne target_done
+	ldr r0, [r4, #DEVICE_RATE]
+	str r0, [r1, #CODEC_TARGET]
+target_done:
+	ldr r2, [sp, #76]
+	bx lr
+
+mp3_format:
+	ldr r1, [r4, #56]
+	movs r2, #0
+	cmp r1, #2
+	bne store_source
+	ldr r2, [r4, #16]
+store_source:
+	str r2, [r5, #STEREO_SOURCE_HZ]
+	ldr r2, [r4, #60]
+	bx lr
+
+mp3_decode:
+	push {r5, r7}
+	ldr r5, [r4, #CODEC_TARGET]
+	cmp r5, #32
+	bne decode_direct
+	ldr r5, [r4, #STEREO_SOURCE_HZ]
+	ldr r7, =48000
+	cmp r5, r7
+	bne decode_direct
+	pop {r5, r7}
+	push {r4, r5, r6, r7, lr}
+	sub sp, #60
+	ldr r5, [sp, #80]
+	str r5, [sp]
+	movs r6, r3
+	ldr r7, =DECODER
+	blx r7
+	cmp r0, #0
+	bne decode_done
+	ldr r7, [r5]
+	ldr r1, =4608
+	cmp r7, r1
+	bne decode_done
+	adds r4, #CODEC_CONVERTER
+	ldr r1, [r4]
+	cmp r1, #0
+	bne convert
+	ldr r1, =MMF_STEREO_VTABLE
+	str r1, [r4]
+	movs r2, #2
+	str r2, [sp]
+	ldr r1, =48000
+	ldr r3, =44100
+	movs r0, r4
+	ldr r7, =MMF_CONFIGURE
+	blx r7
+	ldr r7, [r5]
+convert:
+	@ MMF stereo downsampling reads ahead of writes, so one TPtr8 suffices.
+	ldr r0, =MMF_DESCRIPTOR_VTABLE
+	str r0, [sp]
+	ldr r0, =0x20000000
+	orrs r0, r7
+	str r0, [sp, #BUFFER_DATA]
+	str r7, [sp, #BUFFER_DATA+4]
+	str r6, [sp, #BUFFER_DATA+8]
+	movs r0, r4
+	mov r1, sp
+	mov r2, sp
+	ldr r3, =MMF_CONVERT
+	blx r3
+	str r0, [r5]
+	movs r0, #0
+decode_done:
+	add sp, #60
+	pop {r4, r5, r6, r7, pc}
+decode_direct:
+	movs r5, #0
+	str r5, [r4, #CODEC_CONVERTER+CONVERTER_PHASE_Q16]
+	ldr r5, =DECODER
+	mov ip, r5
+	pop {r5, r7}
+	bx ip
+.ltorg

@@ -107,7 +107,8 @@ if [ -n "$audio_test" ]; then
 			ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=1200:sample_rate=8000:duration=0.21" "$OUT/voice.wav"
 			printf 'MThd\000\000\000\006\000\000\000\001\000dMTrk\000\000\000\020\000\300\050\000\220Ed\206\100\200E\000\000\377/\000' > "$OUT/long.mid"
 			ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=1800:sample_rate=48000:duration=2" -ac 2 -b:a 128k "$OUT/high.mp3"
-			for file in tone.mp3 high.mp3 voice.wav alert.wav long.mid; do
+			ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=1400:sample_rate=44100:duration=1" -ac 2 -b:a 128k "$OUT/peer.mp3"
+			for file in tone.mp3 high.mp3 peer.mp3 voice.wav alert.wav long.mid; do
 				printf '%s\n' "data= $OUT/$file \resource\\$file" >> "$OUT/files.oby"
 			done
 			;;

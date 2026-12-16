@@ -786,14 +786,18 @@ def check_wav_overlay(wav, start, hz):
 			raise ValueError(f"Expected continuous 210 ms WAV at {hz} Hz on channel {channel}, got {len(hits) * 5} ms")
 
 
-def check_mp3_duration(wav, start, level, window):
-	# Check the two-second 48 kHz track through its end.
-	for ms in range(100, 2101, 100):
-		offset = 44 + (start + ms) * 192
-		block = struct.unpack_from("<4800h", wav, offset)[1::2]
-		tone = amplitude([v * w for v, w in zip(block, window)], 1800)
-		if (tone > level / 2) != (ms <= 1900) and ms != 2000:
-			raise ValueError(f"Unexpected 1800 Hz level {tone:.1f} at {start + ms} ms")
+def check_mp3_duration(wav, start, hz, carrier, level, window):
+	duration = 1000 if hz == 1400 else 2000
+	for ms in range(100, duration + 101, 100):
+		if ms == duration:
+			continue
+		block = struct.unpack_from("<4800h", wav, 44 + (start + ms) * 192)
+		for channel in range(2):
+			side = [v * w for v, w in zip(block[channel::2], window)]
+			if (amplitude(side, hz) > level / 2) != (ms < duration):
+				raise ValueError(f"Unexpected {hz} Hz level at {start + ms} ms on channel {channel}")
+			if carrier and ms < duration and amplitude(side, carrier) < 10:
+				raise ValueError(f"Missing {carrier} Hz carrier at {start + ms} ms on channel {channel}")
 
 
 def check_capture(wav, mode, control=None):
@@ -804,26 +808,29 @@ def check_capture(wav, mode, control=None):
 		window = [1 - math.cos(2 * math.pi * i / 2400) for i in range(2400)]
 		start = 0
 		notes = []
-		for hz, standalone in ((440, False), (659, False), (1200, False), (1600, False),
-				(1320, True), (1320, False), (1800, True)):
+		for hz, carrier in (
+			(440, 1000), (659, 1000), (1200, 1000), (1600, 1000), (1320, 0), (1320, 1000),
+			(1800, 0), (1400, 1000), (1800, 1000), (1400, 1800),
+		):
 			minimum = 100 if hz == 1320 else 10
 			hits = 0
 			while 44 + (start + 50) * 192 <= len(wav):
 				block = struct.unpack_from("<4800h", wav, 44 + start * 192)[1::2]
 				side = [v * w for v, w in zip(block, window)]
-				music = amplitude(side, 1000)
+				music = amplitude(side, carrier or 1000)
 				alert = amplitude(side, hz)
 				detuned = amplitude(side, hz * 44100 / 48000)
-				carrier_ok = music < 10 if standalone else music > 100
+				threshold = 100 if carrier == 1000 else 10
+				carrier_ok = music > threshold if carrier else music < 10
 				hits = hits + 1 if carrier_ok and alert > max(minimum, 3 * detuned) else 0
 				start += 10
 				if hits == 5:
 					onset = start - hits * 10
 					if hz in (1200, 1600):
 						check_wav_overlay(wav, onset, hz)
-					if hz == 1800:
-						check_mp3_duration(wav, onset, alert, window)
-					print(f"At {start} ms: 1000 Hz {music:.1f}, {hz} Hz {alert:.1f}")
+					if hz in (1400, 1800):
+						check_mp3_duration(wav, onset, hz, carrier, alert, window)
+					print(f"At {start} ms: {carrier or 1000} Hz {music:.1f}, {hz} Hz {alert:.1f}")
 					if hz < 1000:
 						notes.append(start)
 					break
