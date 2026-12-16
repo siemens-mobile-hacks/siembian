@@ -10,7 +10,7 @@ import sys
 import time
 
 
-def run_guest(directory, mode):
+def run_guest(directory, mode, image="test.bin"):
 	result = {
 		"mmf": "MMF MIDI", "smf": "Audio MIDI",
 		"equalizer": "EQ", "drain": "PCM drain", "drain-short": "PCM drain",
@@ -21,8 +21,10 @@ def run_guest(directory, mode):
 	result += " regression result "
 	serial = directory / "boot.log"
 	serial.unlink(missing_ok=True)
-	cmd = ["tools/run.sh", directory / "test.bin", serial, "--rw"]
-	wav = directory / "test.wav"
+	flash = directory / image
+	cmd = ["tools/run.sh", flash, serial, "--rw"]
+	wav = flash.with_suffix(".wav")
+	wav.unlink(missing_ok=True)
 	capture = mode in ("equalizer", "drain", "drain-short", "mmf", "smf", "bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators", "pulses")
 	if mode in ("click", "isi", "mixer", "tails"):
 		cmd.extend(["--trace-io", "PMIC"])
@@ -1530,5 +1532,5 @@ if __name__ == "__main__":
 	if wav is not None:
 		control = None
 		if mode == "shared" or (mode in ("mixer", "oscillators") and os.environ.get("BOARD") == "siemens-e71"):
-			control = run_guest(directory / "control", mode)
+			control = run_guest(directory, mode, "control.bin")
 		check_capture(wav, mode, control)

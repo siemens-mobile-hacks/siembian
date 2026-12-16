@@ -161,6 +161,11 @@ export SIMBA_DONOR=/path/to/RM-170
 tools/build-hybrid.sh --rm170
 ```
 
+Audio tests reuse `build/audio/` under a single lock. Set
+`SIMBA_AUDIO_TEST_DIR` to select a different output directory, for example
+`export SIMBA_AUDIO_TEST_DIR="/tmp/simba-$(id -u)"`. Keep the bootstrap,
+host tools and link libraries in `build/`.
+
 #### EL71 keys in S60
 
 | Phone key | pmb887x-emu | S60 action |

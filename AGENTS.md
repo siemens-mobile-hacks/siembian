@@ -2,6 +2,17 @@
 
 Follow the parent AGENTS.md and CODE_STYLE.md.
 
+## Build and test storage
+
+- Always build from the main Simba checkout. Never create a separate build directory, checkout,
+  worktree or source copy for an experiment, run, board or variant. Do not use `mktemp -d` for builds.
+- Default all build and test outputs to `build/`. Use another directory only when explicitly
+  configured. Audio tests and native playback builds share `build/audio/` by default.
+  Set `SIMBA_AUDIO_TEST_DIR` to override that directory. Keep prerequisites in the main build.
+- Reuse the same output paths and filenames every time. Keep one copy of each generated artifact.
+  Run experiments sequentially and record comparison results before overwriting outputs. Never create
+  per-experiment subdirectories or archived copies. Clean up scratch files and preserve user-owned inputs.
+
 ## Driver boundaries
 
 - Keep dependencies pointing from consumers to service interfaces. A shared

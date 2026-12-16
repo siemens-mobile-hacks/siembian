@@ -16,20 +16,31 @@ if [ ! -d "${SIMBA_DONOR:-}" ]; then
 	exit 1
 fi
 audio_test=
+standalone=
+include=build/epoc32/include
 case "${1:-}" in
 	--rm170-midi|--rm133-midi) audio_test=midi ;;
 	--rm170-smf|--rm133-smf) audio_test=smf ;;
 esac
+if [ -n "$audio_test" ] && [ -n "${SIMBA_AUDIO_TEST_DIR:-}" ]; then
+	. tools/audio-build.sh
+	standalone=--standalone
+	include="$testdir/include"
+	mkdir -p "$include"
+	python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp.mmp" "$VARIANT_DIR/isi.mmp"
+else
+	unset SIMBA_AUDIO_TEST_DIR
+fi
 COMPSUPP=symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/compsupp/eabi
 ROM="$VARIANT_DIR/rom"
-python3 tools/brf6150.py "$SIMBA_BASE_FULLFLASH" build/epoc32/include/brf6150.inc
-python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/btpower.mmp"
-python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/bt/hci.mmp
+python3 tools/brf6150.py "$SIMBA_BASE_FULLFLASH" "$include/brf6150.inc"
+python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/btpower.mmp"
+python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" baseport/drivers/bt/hci.mmp
 if [ "$#" -eq 1 ] && {
 	[ "$1" = --rm170 ] || [ "$1" = --rm170-midi ] || [ "$1" = --rm170-smf ] || [ "$1" = --rm170-test ] || [ "$1" = --rm170-bt ] || [ "$1" = --rm170-power ] || [ "$1" = --rm170-sd ]
 }; then
 	NAME="hybrid-${1#--}"
-	OUT="$PWD/build/$NAME"
+	OUT="${SIMBA_AUDIO_TEST_DIR:-$PWD/build/$NAME}"
 	DONOR="$OUT/donor"
 	python3 tools/donor-extract.py --rm170 "$SIMBA_DONOR" "$DONOR"
 	if [ "$MEMORY" = 16m ]; then
@@ -58,13 +69,13 @@ if [ "$#" -eq 1 ] && {
 		printf '%s\n' 'file= build/epoc32/release/armv5/urel/rofstest.exe \sys\bin\sysstart.exe' >> "$OUT/files.oby"
 	fi
 	accel=baseport/drivers/s60display/accel
-	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$accel/scdv.mmp"
+	python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$accel/scdv.mmp"
 	set -- --rofs "$DONOR/rofs.img" --keep-both scdv.dll --share scdv.dll "$accel/donor.def" "$accel/scdvu.def"
 elif [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ -n "$audio_test" ]; }; then
 	NAME=hybrid
 	if [ -n "$audio_test" ]; then NAME="hybrid-${1#--}"; fi
 	DONOR="$PWD/build/donor"
-	OUT="$PWD/build/$NAME"
+	OUT="${SIMBA_AUDIO_TEST_DIR:-$PWD/build/$NAME}"
 	mkdir -p "$OUT"
 	[ -f "$DONOR/core.rom" ] || python3 tools/donor-extract.py "$SIMBA_DONOR" "$DONOR"
 	python3 tools/donor-obey.py "$DONOR" --skip "[A000028F].rsc" --skip usbuinotif.dll --wsini "$OUT/Wsini.ini" --ecom "$OUT/ecom.spi" \
@@ -76,7 +87,7 @@ else
 	echo "usage: tools/build-hybrid.sh [--rm133-midi | --rm133-smf | --rm170 | --rm170-midi | --rm170-smf | --rm170-test | --rm170-bt | --rm170-power | --rm170-sd]" >&2
 	exit 1
 fi
-python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/controller.mmp"
+python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/controller.mmp"
 printf '%s\n' 'file= build/epoc32/release/armv5/urel/baemmfmidicontroller.dll \sys\bin\BAEMmfMidiController.dll' >> "$OUT/files.oby"
 if [ -n "$audio_test" ]; then
 	test_mmp=mmf
@@ -85,7 +96,7 @@ if [ -n "$audio_test" ]; then
 		test_mmp=smf
 		test_exe=smfaudio
 	fi
-	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/test/$test_mmp.mmp"
+	python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/test/$test_mmp.mmp"
 	printf '%s\n' 'file= build/epoc32/release/armv5/urel/'"$test_exe"'.exe \sys\bin\sysstart.exe' >> "$OUT/files.oby"
 	printf 'MThd\000\000\000\006\000\000\000\001\000dMTrk\000\000\000\014\000\220Edd\200E\000\000\377/\000' > "$OUT/simbatest.mid"
 	printf '%s\n' "data= $OUT/simbatest.mid \resource\simbatest.mid" >> "$OUT/files.oby"
@@ -97,9 +108,17 @@ OURS_BASE=$(printf "0x%X" $((0xF8000000 + CORE_SIZE)))
 sed -e "s/^romsize=.*/romsize=$OURS_SIZE/" -e "s/^romlinearbase=.*/romlinearbase=$OURS_BASE/" \
 	-e "s|^romname=.*|romname=$OUT/ours.img|" \
 	-e "/^romchecksum=/r $OUT/files.oby" "$ROM/hybrid.oby" > "$OUT/ours.oby"
+if [ -n "$standalone" ]; then
+	sed -E -i "s@build/epoc32/release/armv5/urel/(_sg2_dsp.dll|_sg2_isi.dll|btpower.ldd|hci.dll|scdv.dll|baemmfmidicontroller.dll|mmfmidi.exe|smfaudio.exe)@$OUT/urel/\\1@g" "$OUT/ours.oby"
+fi
 build/hosttools/rombuild -logfile="$OUT/rombuild.log" "$OUT/ours.oby"
 python3 tools/romlink.py "$DONOR/core.rom" "$OUT/ours.img" "$OUT/hybrid.img" --keep-both drtaeabi.dll \
 	--keep-both scppnwdl.dll "$@" --share drtaeabi.dll "$COMPSUPP/drtaeabiu.def" "$COMPSUPP/drtaeabi_gcceu.def"
-python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/hybrid.img" "build/simba-$NAME-$IMAGE_NAME.bin" \
+flash="build/simba-$NAME-$IMAGE_NAME.bin"
+if [ -n "$standalone" ]; then
+	flash="$OUT/test.bin"
+	rm -f "$flash.esn"
+fi
+python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/hybrid.img" "$flash" \
 	--flash-size "$FLASH_SIZE" --rom-size "$ROM_SIZE"
-echo "built build/simba-$NAME-$IMAGE_NAME.bin"
+echo "built $flash"

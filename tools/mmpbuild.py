@@ -12,6 +12,7 @@ e32postlink.mk. Only the urel variant of ARMV5 is built.
 	mmpbuild.py build [-I DIR]... MMP...     compile, link and post-link
 """
 import argparse
+import fcntl
 import os
 import re
 import shutil
@@ -25,7 +26,6 @@ EPOC32 = os.path.join(BUILD, "epoc32")
 INCLUDE = os.path.join(EPOC32, "include")
 RELEASE = os.path.join(EPOC32, "release", "armv5", "urel")
 LIBDIR = os.path.join(EPOC32, "release", "armv5", "lib")
-OBJ = os.path.join(BUILD, "obj")
 ELF2E32 = os.path.join(BUILD, "hosttools", "elf2e32")
 SYMBIAN_LD = os.path.join(BUILD, "binutils-install", "bin", "arm-none-symbianelf-ld")
 CEDARUTILS = os.path.join(ROOT, "symbian", "oss.FCL.sf.os.deviceplatformrelease", "symbianosbld", "cedarutils")
@@ -419,8 +419,29 @@ def compile_source(mmp, kind, source, objdir):
 
 
 def cmd_build(args):
-	for path in args.mmp:
-		build_mmp(Mmp(path, args.include), args.keep_going)
+	if not args.standalone:
+		for path in args.mmp:
+			build_mmp(Mmp(path, args.include), args.keep_going)
+		return
+
+	output = os.environ.get("SIMBA_AUDIO_TEST_DIR") or os.path.join(BUILD, "audio")
+	os.makedirs(output, mode=0o700, exist_ok=True)
+	info = os.lstat(output)
+	if os.path.islink(output) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+		sys.exit(f"Expected an owned directory without group or other write access at {output}")
+	# Audio scripts hold the same directory lock across the entire build and guest run.
+	inherited = os.path.exists(9) and os.path.samestat(os.fstat(9), info)
+	fd = 9 if inherited else os.open(output, os.O_DIRECTORY)
+	try:
+		try:
+			fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+		except BlockingIOError:
+			sys.exit(f"Audio build in use at {output}")
+		for path in args.mmp:
+			build_mmp(Mmp(path, args.include), args.keep_going, output)
+	finally:
+		if not inherited:
+			os.close(fd)
 
 
 def target_kind(mmp):
@@ -431,10 +452,16 @@ def target_kind(mmp):
 	return kind
 
 
-def build_mmp(mmp, keep_going):
+def build_mmp(mmp, keep_going, output=None):
+	standalone = output is not None
 	kind = target_kind(mmp)
 	stem = os.path.splitext(mmp.target)[0]
-	objdir = os.path.join(OBJ, mmp.target)
+	if standalone and mmp.targettype in ("implib", "lib", "klib"):
+		sys.exit("standalone builds require an executable image")
+	if standalone:
+		mmp.userinclude.insert(0, os.path.join(output, "include"))
+	release = os.path.join(output, "urel") if standalone else RELEASE
+	objdir = os.path.join(output or BUILD, "obj", mmp.target)
 	os.makedirs(objdir, exist_ok=True)
 	objects = compile_all(mmp, kind, objdir, keep_going)
 
@@ -443,7 +470,8 @@ def build_mmp(mmp, keep_going):
 	link_as_stem, link_as_ext = os.path.splitext(link_as)
 	link_as_versioned = f"{link_as_stem}{{000a0000}}{link_as_ext}"
 	import_library = mmp.exportlibrary or stem
-	os.makedirs(LIBDIR, exist_ok=True)
+	if not standalone:
+		os.makedirs(LIBDIR, exist_ok=True)
 
 	if mmp.targettype == "implib":
 		# e32importlib.mk importlibtargetversioned_arm: the import library straight from the frozen .def file
@@ -494,13 +522,13 @@ def build_mmp(mmp, keep_going):
 	command += ["--start-group"] + runtime + GCC_LIBS + ["--end-group"]
 	run(command)
 
-	os.makedirs(RELEASE, exist_ok=True)
+	os.makedirs(release, exist_ok=True)
 	uids = [int(uid, 0) for uid in mmp.uids]
 	uid1 = 0x1000007A if kind["postlink"] in ("EXE", "EXEXP") else 0x10000079
 	uid3 = uids[1] if len(uids) > 1 else 0
 	postlink = [ELF2E32, f"--sid=0x{int(mmp.secureid, 0) if mmp.secureid else uid3:08x}",
 		f"--version={mmp.version}", f"--capability={mmp.capability}", f"--linkas={link_as_versioned}", "--fpu=softvfp",
-		f"--targettype={kind['postlink']}", f"--output={os.path.join(RELEASE, mmp.target)}", f"--elfinput={elf}",
+		f"--targettype={kind['postlink']}", f"--output={os.path.join(release, mmp.target)}", f"--elfinput={elf}",
 		f"--uid1=0x{uid1:08x}", f"--uid2=0x{kind.get('uid2', uids[0] if uids else 0):08x}", f"--uid3=0x{uid3:08x}",
 		"--compressionmethod=inflate", f"--libpath={LIBDIR}"]
 	if mmp.vendorid:
@@ -525,14 +553,14 @@ def build_mmp(mmp, keep_going):
 			postlink.append(f"--definput={deffile}")
 	if can_have_exports:
 		# without an import library the generated one stays in the intermediate directory
-		dso_dir = LIBDIR if exports and not mmp.noexportlibrary else objdir
+		dso_dir = LIBDIR if exports and not mmp.noexportlibrary and not standalone else objdir
 		postlink += [f"--defoutput={os.path.join(objdir, stem + '.def')}",
 			f"--dso={os.path.join(dso_dir, import_library + '{000a0000}.dso')}"]
 	run(postlink)
-	if exports and not mmp.noexportlibrary:
+	if exports and not mmp.noexportlibrary and not standalone:
 		dso = os.path.join(LIBDIR, import_library + "{000a0000}.dso")
 		shutil.copy(dso, os.path.join(LIBDIR, import_library + ".dso"))
-	print(f"built {os.path.join(RELEASE, mmp.target)}")
+	print(f"built {os.path.join(release, mmp.target)}")
 
 
 def main():
@@ -546,6 +574,7 @@ def main():
 	extension.add_argument("bldinf", nargs="+")
 	extension.set_defaults(handler=cmd_extension)
 	build = commands.add_parser("build")
+	build.add_argument("--standalone", action="store_true", help="link images in SIMBA_AUDIO_TEST_DIR (default build/audio) against the main build libraries")
 	build.add_argument("-I", dest="include", action="append", default=[], help="include directory for the metadata")
 	build.add_argument("-k", "--keep-going", action="store_true", help="compile every source before stopping")
 	build.add_argument("mmp", nargs="+")
