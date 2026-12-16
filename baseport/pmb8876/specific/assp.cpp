@@ -31,8 +31,8 @@ EXPORT_C void Pmb8876Assp::Init3() {
 		Kern::Fault("BindMsTick", r);
 
 	// The TPU counter wraps once per tick; INT0 compares with 0, so it requests an interrupt at each wrap
-	TPU_PARAM = 0;
 	TPU_CLC = KTpuClcRmc << MOD_CLC_RMC_SHIFT;
+	TPU_PARAM = 0;
 	TPU_GSMCLK1 = KTpuGsmClkK;
 	TPU_GSMCLK2 = KTpuGsmClkL;
 	TPU_GSMCLK3 = TPU_GSMCLK3_LOAD | TPU_GSMCLK3_INIT;
