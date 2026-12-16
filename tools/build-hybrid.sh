@@ -17,6 +17,22 @@ if [ ! -d "${SIMBA_DONOR:-}" ]; then
 fi
 audio_test=
 standalone=
+if [ "${1:-}" = --rm170-position-test ]; then
+	[ "$#" -le 2 ] || { echo "expected at most one position test variant" >&2; exit 1; }
+	audio_test=position
+	standalone=--standalone
+	rate=44100
+	bitrate=128k
+	position_mixer=--rm170
+	case "${2:-44100}" in
+		44100) ;;
+		48000) rate=48000 ;;
+		64k) bitrate=64k ;;
+		original) position_mixer=--rm170-48k ;;
+		*) echo "expected 44100, 48000, 64k or original" >&2; exit 1 ;;
+	esac
+	set -- "$position_mixer"
+fi
 include=build/epoc32/include
 if [ "$#" -eq 1 ] && { [ "$1" = --rm170-native ] || [ "$1" = --rm170-native-test ]; }; then
 	if [ "$1" = --rm170-native-test ]; then audio_test=native; fi
@@ -94,7 +110,7 @@ elif [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ -n "$audio_test" ]; }; then
 	cat "$ROM/system.oby" "$OUT/donor.oby" > "$OUT/files.oby"
 	set -- --drop usbuinotif.dll --drop drmbb5keystorage.dll
 else
-	echo "usage: tools/build-hybrid.sh [--rm133-midi | --rm133-smf | --rm170 | --rm170-48k | --rm170-native | --rm170-native-test | --rm170-midi | --rm170-smf | --rm170-test | --rm170-bt | --rm170-power | --rm170-sd]" >&2
+	echo "usage: tools/build-hybrid.sh [--rm133-midi | --rm133-smf | --rm170 | --rm170-48k | --rm170-native | --rm170-native-test | --rm170-position-test [44100|48000|64k|original] | --rm170-midi | --rm170-smf | --rm170-test | --rm170-bt | --rm170-power | --rm170-sd]" >&2
 	exit 1
 fi
 python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/controller.mmp"
@@ -103,6 +119,19 @@ if [ -n "$audio_test" ]; then
 	case "$audio_test" in
 		midi) test_mmp=mmf; test_exe=mmfmidi ;;
 		smf) test_mmp=smf; test_exe=smfaudio ;;
+		position)
+			test_mmp=position
+			test_exe=positionaudio
+			marker="500+100*floor(t)+if(between(t\,17\,17.1)\,1000\,0)"
+			ffmpeg -loglevel error -y -f lavfi -i "aevalsrc=0.1*sin(2*PI*($marker)*t):s=$rate:d=24" \
+				-ac 2 -b:a "$bitrate" "$OUT/tone.mp3"
+			tail="0.125*sin(2*PI*if(lt(t\,0.1)\,1000\,if(lt(t\,1.9)\,1800\,2600))*t)"
+			ffmpeg -loglevel error -y -f lavfi -i "aevalsrc=$tail:s=48000:d=2" -ac 2 -b:a 128k "$OUT/high.mp3"
+			ffmpeg -loglevel error -y -f lavfi -i "aevalsrc=$tail:s=48000:d=2" -af apad=pad_dur=0.25 -ac 2 -b:a 128k "$OUT/peer.mp3"
+			for file in tone.mp3 high.mp3 peer.mp3; do
+				printf '%s\n' "data= $OUT/$file \resource\\$file" >> "$OUT/files.oby"
+			done
+			;;
 		native)
 			test_mmp=native
 			test_exe=nativeaudio
@@ -119,6 +148,8 @@ if [ -n "$audio_test" ]; then
 	esac
 	python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/test/$test_mmp.mmp"
 	printf '%s\n' 'file= build/epoc32/release/armv5/urel/'"$test_exe"'.exe \sys\bin\sysstart.exe' >> "$OUT/files.oby"
+fi
+if [ -n "$audio_test" ] && [ "$audio_test" != position ]; then
 	if [ "$audio_test" = native ]; then
 		# A4 then E5, 500 ms per note.
 		printf 'MThd\000\000\000\006\000\000\000\001\000dMTrk\000\000\000\024\000\220E\177d\200E\000\000\220L\177d\200L\000\000\377/\000' > "$OUT/simbatest.mid"
@@ -138,7 +169,7 @@ sed -e "s/^romsize=.*/romsize=$OURS_SIZE/" -e "s/^romlinearbase=.*/romlinearbase
 	-e "s|^romname=.*|romname=$OUT/ours.img|" \
 	-e "/^romchecksum=/r $OUT/files.oby" "$ROM/hybrid.oby" > "$OUT/ours.oby"
 if [ -n "$standalone" ]; then
-	sed -E -i "s@build/epoc32/release/armv5/urel/(_sg2_dsp.dll|_sg2_isi.dll|btpower.ldd|hci.dll|scdv.dll|baemmfmidicontroller.dll|nativeaudio.exe|mmfmidi.exe|smfaudio.exe)@$OUT/urel/\\1@g" "$OUT/ours.oby"
+	sed -E -i "s@build/epoc32/release/armv5/urel/(_sg2_dsp.dll|_sg2_isi.dll|btpower.ldd|hci.dll|scdv.dll|baemmfmidicontroller.dll|positionaudio.exe|nativeaudio.exe|mmfmidi.exe|smfaudio.exe)@$OUT/urel/\\1@g" "$OUT/ours.oby"
 fi
 build/hosttools/rombuild -logfile="$OUT/rombuild.log" "$OUT/ours.oby"
 python3 tools/romlink.py "$DONOR/core.rom" "$OUT/ours.img" "$OUT/hybrid.img" --keep-both drtaeabi.dll \
@@ -153,4 +184,8 @@ python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/hybrid.img" "$flash" \
 echo "built $flash"
 if [ "$audio_test" = native ]; then
 	exec python3 tools/check-audio.py "$OUT" native
+fi
+if [ "$audio_test" = position ]; then
+	if [ "$position_mixer" = --rm170-48k ]; then rate=48000; fi
+	exec python3 tools/check-audio.py "$OUT" position "$rate"
 fi

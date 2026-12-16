@@ -230,6 +230,26 @@ decoded frame conversion with simulated DevSound, HAL, IPC and decoder
 calls. Rebuild with `--rm170-native` after testing to restore regular
 startup.
 
+Run `tools/build-hybrid.sh --rm170-position-test` with ffmpeg and
+NumPy to diagnose MP3 playback separately. Select one variant per run.
+
+| Argument | Source | MP3 bitrate | Mixer |
+| --- | --- | --- | --- |
+| `44100` (default) | 44.1 kHz | 128 kbit/s | native |
+| `64k` | 44.1 kHz | 64 kbit/s | native |
+| `48000` | 48 kHz | 128 kbit/s | native |
+| `original` | 44.1 kHz | 128 kbit/s | original 48 kHz |
+
+The guest plays a 24 s reference, seeks to 17 s during a second
+playback, compares a 2 s track with a silence-padded copy, then
+pauses and resumes the short track. The host checks both channels
+in 10 ms windows. It compares elapsed time since Play returned with
+time since the first audible marker. The reported difference includes
+startup uncertainty. The command exits unsuccessfully while the
+position, seek, resume or tail checks fail, even if the guest exits
+cleanly. Inspect `boot.log` and `test.wav` in the audio build directory
+before the next run. Restore regular startup with `--rm170-native`.
+
 #### EL71 keys in S60
 
 | Phone key | pmb887x-emu | S60 action |

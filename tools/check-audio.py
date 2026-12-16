@@ -12,7 +12,7 @@ import time
 
 def run_guest(directory, mode, image="test.bin"):
 	result = {
-		"native": "Native audio", "mmf": "MMF MIDI", "smf": "Audio MIDI",
+		"position": "Position", "native": "Native audio", "mmf": "MMF MIDI", "smf": "Audio MIDI",
 		"equalizer": "EQ", "drain": "PCM drain", "drain-short": "PCM drain",
 		"bank": "MIDI playback", "player": "MIDI client", "irq": "Audio IRQ", "recovery": "MIDI recovery", "shared": "MIDI shared",
 		"click": "Key click", "script": "Audio script", "startup": "Mdaif startup", "mixer": "Mdaif startup", "rates": "PCM rate",
@@ -25,7 +25,7 @@ def run_guest(directory, mode, image="test.bin"):
 	cmd = ["tools/run.sh", flash, serial, "--rw"]
 	wav = flash.with_suffix(".wav")
 	wav.unlink(missing_ok=True)
-	capture = mode in ("native", "equalizer", "drain", "drain-short", "mmf", "smf", "bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators", "pulses")
+	capture = mode in ("position", "native", "equalizer", "drain", "drain-short", "mmf", "smf", "bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators", "pulses")
 	if mode in ("click", "isi", "mixer", "tails"):
 		cmd.extend(["--trace-io", "PMIC"])
 	if capture:
@@ -33,7 +33,8 @@ def run_guest(directory, mode, image="test.bin"):
 	with (directory / "emu.log").open("w") as log:
 		process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
 		try:
-			deadline = time.monotonic() + (180 if mode in ("native", "equalizer") else 90)
+			timeout = {"position": 300, "native": 180, "equalizer": 180}.get(mode, 90)
+			deadline = time.monotonic() + timeout
 			while process.poll() is None and time.monotonic() < deadline:
 				if serial.exists():
 					output = serial.read_text(errors="replace")
@@ -79,7 +80,11 @@ def run_guest(directory, mode, image="test.bin"):
 		print(f"PASIC triggers {triggers}")
 	if mode in ("mmf", "smf") and "Mdaif:" in output:
 		raise RuntimeError("Audio player rendered MIDI through PCM")
-	if mode in ("native", "mixer", "shared"):
+	if mode == "position":
+		closes = re.findall(r"Mdaif: \d+ writes, \d+ ticks, \d+ silence blocks, close (-?\d+)", output)
+		if len(closes) < 5 or any(int(code) for code in closes):
+			raise ValueError(f"Unexpected playback close results {closes}")
+	if mode in ("position", "native", "mixer", "shared"):
 		if re.search(r"\b[1-9]\d* silence blocks", output):
 			raise ValueError("Unexpected silence during PCM playback")
 	if mode == "equalizer" and "EQ profile fits 10, peak fallbacks 6" not in output:
@@ -800,11 +805,96 @@ def check_mp3_duration(wav, start, hz, carrier, level, window):
 				raise ValueError(f"Missing {carrier} Hz carrier at {start + ms} ms on channel {channel}")
 
 
+def check_position(wav, log, rate):
+	import numpy as np
+
+	tick = int(re.search(r"Tick period (\d+)", log)[1]) / 1000
+	plays = re.findall(r"Play (\d+) (\d+)(.*?)Done (\d+)", log, re.S)
+	if [p[0] for p in plays] != list("01234"):
+		raise ValueError("Missing position test playback")
+	failures = []
+	for index, start, events, end in plays:
+		print(f"Play {index} completed after {(int(end) - int(start)) * tick:.0f} ms")
+		if index not in ("0", "1"):
+			continue
+		samples = [(int(t), int(us) / 1000, int(hz)) for t, us, hz in re.findall(r"Sample (\d+) (-?\d+) (-?\d+)", events)]
+		if len(samples) < (20 if index == "0" else 9) or any(hz != rate for _, _, hz in samples[:-1]):
+			raise ValueError(f"Unexpected position samples {samples}")
+		if index == "1":
+			before, after, position = map(int, re.search(r"Seek (\d+) (\d+) (-?\d+)", events).groups())
+			seek = (before - int(start)) * tick
+			print(f"Seek at {seek:.0f} ms, call took {(after - before) * tick:.0f} ms, read back {position} us")
+			if abs(position - 17000000) > 200000:
+				failures.append("incorrect immediate seek position")
+			samples = samples[5:]
+		elapsed = (samples[-1][0] - samples[0][0]) * tick
+		progress = samples[-1][1] - samples[0][1]
+		print(f"Position advanced {progress:.1f} ms over {elapsed:.0f} ms")
+		drift = [pos - samples[0][1] - (time - samples[0][0]) * tick for time, pos, _ in samples]
+		if max(map(abs, drift)) > 200 or any(b[1] < a[1] for a, b in zip(samples, samples[1:])):
+			failures.append(f"position drift on play {index}")
+		if index == "0" and abs(samples[0][1] - (samples[0][0] - int(start)) * tick) > 300:
+			failures.append("incorrect initial position")
+		if index == "1" and abs(samples[0][1] - 17000 - (samples[0][0] - after) * tick) > 300:
+			failures.append("incorrect seek base")
+
+	paused, at, resumed, later = map(int, re.search(r"Pause (\d+) (-?\d+).*?Resume (\d+) (-?\d+)", plays[4][2], re.S).groups())
+	print(f"Paused for {(resumed - paused) * tick:.0f} ms at {at} us, resumed at {later} us")
+	if at != later or not 0 < at < 2000000:
+		failures.append("paused position")
+
+	pcm = np.frombuffer(wav, dtype="<i2", offset=44).reshape(-1, 2)
+	for channel in range(2):
+		blocks = pcm[:len(pcm) // 480 * 480, channel].reshape(-1, 480)
+		spectrum = abs(np.fft.rfft(blocks))
+		spectrum[:, :4] = 0
+		hz = spectrum.argmax(axis=1) * 100
+		hz[spectrum.max(axis=1) < 480 * 10] = 0
+		active = np.flatnonzero(hz)
+		groups = np.split(active, np.flatnonzero(np.diff(active) > 20) + 1)
+		tracks = [hz[g[0]:g[-1] + 1] for g in groups if len(g) >= 30]
+		if len(tracks) != 6 or len(tracks[0]) < 2380 or min(map(len, tracks[2:4])) < 180:
+			raise ValueError(f"Missing tracks on channel {channel}: {[len(t) for t in tracks]}")
+		control, jumped, tail, padded, first, replay = tracks
+		if replay[3] == 1000 or abs(len(first) + len(replay) - len(padded)) > 10:
+			failures.append(f"incorrect resume on channel {channel}")
+		for second in range(24):
+			if control[second * 100 + 50] != 500 + second * 100:
+				raise ValueError(f"Missing control marker at {second} s")
+		target = np.flatnonzero(control == 3200)
+		if len(target) < 8 or abs(target[0] - 1700) > 3:
+			raise ValueError("Invalid 17 s control marker")
+		new = (jumped >= 2200) & (jumped <= 3200)
+		arrival = np.flatnonzero(new[:-2] & new[1:-1] & new[2:])
+		if not len(arrival):
+			raise ValueError("Missing second 17 and all later markers")
+		offset = arrival[0]
+		delay = offset * 10 - seek
+		print(f"Channel {channel} control marker {target[0] * 10} ms, jump at {offset * 10} ms, relative delay {delay:.0f} ms")
+		if abs(delay) > 300:
+			failures.append(f"late seek on channel {channel}")
+		if np.count_nonzero(jumped[offset:offset + 10] == 3200) < 5:
+			failures.append(f"missing seek target on channel {channel}")
+		if np.any(~new[offset + 2:-2]) or np.count_nonzero(jumped == 2800) < 90:
+			failures.append(f"stale or incomplete audio after seek on channel {channel}")
+		for track in (tail, padded):
+			if track[5] != 1000 or track[100] != 1800:
+				raise ValueError("Missing tail fixture markers")
+		actual, reference = (np.count_nonzero(t == 2600) * 10 for t in (tail, padded))
+		print(f"Channel {channel} final marker {actual} ms, padded {reference} ms")
+		if abs(reference - 100) > 10 or abs(reference - actual) > 10 or abs(actual - 100) > 10:
+			failures.append(f"truncated tail on channel {channel}")
+	if failures:
+		raise ValueError(", ".join(failures))
+
+
 def check_capture(wav, mode, control=None):
 	if (wav[:4] != b"RIFF" or wav[8:16] != b"WAVEfmt " or wav[36:40] != b"data"
 			or struct.unpack_from("<HHIIHH", wav, 20) != (1, 2, 48000, 192000, 4, 16)):
 		raise ValueError("Expected 48 kHz stereo S16LE capture")
-	if mode == "native":
+	if mode == "position":
+		check_position(wav, *control)
+	elif mode == "native":
 		window = [1 - math.cos(2 * math.pi * i / 2400) for i in range(2400)]
 		start = 0
 		notes = []
@@ -1704,6 +1794,8 @@ if __name__ == "__main__":
 	wav = run_guest(directory, mode)
 	if wav is not None:
 		control = None
-		if mode == "shared" or (mode in ("mixer", "oscillators") and os.environ.get("BOARD") == "siemens-e71"):
+		if mode == "position":
+			control = ((directory / "boot.log").read_text(errors="replace"), int(sys.argv[3]))
+		elif mode == "shared" or (mode in ("mixer", "oscillators") and os.environ.get("BOARD") == "siemens-e71"):
 			control = run_guest(directory, mode, "control.bin")
 		check_capture(wav, mode, control)
