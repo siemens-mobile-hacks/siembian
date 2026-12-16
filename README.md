@@ -161,26 +161,34 @@ export SIMBA_DONOR=/path/to/RM-170
 tools/build-hybrid.sh --rm170
 ```
 
-The regular `--rm170` build keeps Nokia's 48 kHz media mixer. Use this
-build for normal playback. It uses the DSP and ISI drivers from the
-kernel build. After changing those drivers, refresh them before running
-`tools/build-hybrid.sh --rm170` again.
+RM-170 builds use native playback by default. To force the original
+48 kHz media mixer, run `tools/build-hybrid.sh --rm170-48k`. Both
+commands write the same image, `build/simba-hybrid-rm170-sg2-16m.bin`
+on a 16 MiB board. They use the DSP and ISI drivers from the kernel
+build. After changing those drivers, refresh them before rebuilding
+the image.
 
 ```sh
 python3 tools/mmpbuild.py build -I baseport/siemens baseport/siemens/dsp.mmp baseport/siemens/isi.mmp
 ```
 
-#### Experimental native playback
+#### Native playback
 
-With the same RM-170 v07.36 inputs, build an emulator fullflash and
-check the linked code with the Python Unicorn package installed.
+Check the default 16 MiB build with the Python Unicorn package installed.
+
+```sh
+python3 tools/test-rm170-native.py build/simba-hybrid-rm170-sg2-16m.bin
+```
+
+For a standalone rebuild of the audio drivers and emulator image,
+use the same RM-170 v07.36 inputs with `--rm170-native`.
 
 ```sh
 tools/build-hybrid.sh --rm170-native
 python3 tools/test-rm170-native.py "${SIMBA_AUDIO_TEST_DIR:-build/audio}/test.bin"
 ```
 
-Audio tests and native builds share one locked directory, `build/audio/`
+Audio tests and standalone builds share one locked directory, `build/audio/`
 by default. Set `SIMBA_AUDIO_TEST_DIR` to override it. Each run replaces
 `test.bin`. Keep the bootstrap, host tools and link libraries in `build/`.
 Do not flash the emulator image to a handset.

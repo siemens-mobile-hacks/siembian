@@ -15,20 +15,19 @@ if [ ! -d "${SIMBA_DONOR:-}" ]; then
 	echo "SIMBA_DONOR must name the directory of the donor firmware's FPSX files" >&2
 	exit 1
 fi
-native=
 audio_test=
 standalone=
 include=build/epoc32/include
 if [ "$#" -eq 1 ] && { [ "$1" = --rm170-native ] || [ "$1" = --rm170-native-test ]; }; then
 	if [ "$1" = --rm170-native-test ]; then audio_test=native; fi
-	native=--rm170-native
+	standalone=--standalone
 	set -- --rm170
 fi
 case "${1:-}" in
 	--rm170-midi|--rm133-midi) audio_test=midi ;;
 	--rm170-smf|--rm133-smf) audio_test=smf ;;
 esac
-if [ -n "$native" ] || { [ -n "$audio_test" ] && [ -n "${SIMBA_AUDIO_TEST_DIR:-}" ]; }; then
+if [ -n "$standalone" ] || { [ -n "$audio_test" ] && [ -n "${SIMBA_AUDIO_TEST_DIR:-}" ]; }; then
 	. tools/audio-build.sh
 	standalone=--standalone
 	include="$testdir/include"
@@ -43,8 +42,13 @@ python3 tools/brf6150.py "$SIMBA_BASE_FULLFLASH" "$include/brf6150.inc"
 python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/btpower.mmp"
 python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" baseport/drivers/bt/hci.mmp
 if [ "$#" -eq 1 ] && {
-	[ "$1" = --rm170 ] || [ "$1" = --rm170-midi ] || [ "$1" = --rm170-smf ] || [ "$1" = --rm170-test ] || [ "$1" = --rm170-bt ] || [ "$1" = --rm170-power ] || [ "$1" = --rm170-sd ]
+	[ "$1" = --rm170 ] || [ "$1" = --rm170-48k ] || [ "$1" = --rm170-midi ] || [ "$1" = --rm170-smf ] || [ "$1" = --rm170-test ] || [ "$1" = --rm170-bt ] || [ "$1" = --rm170-power ] || [ "$1" = --rm170-sd ]
 }; then
+	native=--rm170-native
+	if [ "$1" = --rm170-48k ]; then
+		native=
+		set -- --rm170
+	fi
 	NAME="hybrid-${1#--}"
 	OUT="${SIMBA_AUDIO_TEST_DIR:-$PWD/build/$NAME}"
 	DONOR="$OUT/donor"
@@ -90,7 +94,7 @@ elif [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ -n "$audio_test" ]; }; then
 	cat "$ROM/system.oby" "$OUT/donor.oby" > "$OUT/files.oby"
 	set -- --drop usbuinotif.dll --drop drmbb5keystorage.dll
 else
-	echo "usage: tools/build-hybrid.sh [--rm133-midi | --rm133-smf | --rm170 | --rm170-native | --rm170-native-test | --rm170-midi | --rm170-smf | --rm170-test | --rm170-bt | --rm170-power | --rm170-sd]" >&2
+	echo "usage: tools/build-hybrid.sh [--rm133-midi | --rm133-smf | --rm170 | --rm170-48k | --rm170-native | --rm170-native-test | --rm170-midi | --rm170-smf | --rm170-test | --rm170-bt | --rm170-power | --rm170-sd]" >&2
 	exit 1
 fi
 python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/controller.mmp"

@@ -1,4 +1,4 @@
-"""Experimental E50 v07.36 stereo MP3 mixer selection for the Simba hybrid."""
+"""E50 v07.36 stereo MP3 mixer selection for the Simba hybrid."""
 import hashlib
 from pathlib import Path
 import struct
