@@ -1,3 +1,4 @@
 EXPORTS
 	_ZN5Mdaif3MapEim @ 1 NONAME
 	_ZN5Mdaif5UnmapEm @ 2 NONAME
+	_ZN5Mdaif12MapDirectoryER13TMdaifMapping @ 3 NONAME

@@ -22,6 +22,7 @@ public:
 	IMPORT_C static TInt WriteMidi(const TUint16* aFrame, TDfc* aReady);
 	IMPORT_C static TBool IsMidiChannel(TUint aChannel);
 	IMPORT_C static void NotifyPlayback(TUint aChannel, TDfc* aDfc);
+	IMPORT_C static TBool WaitForSpeakerGain(TDfc* aReady);
 	IMPORT_C static TInt OpenTone();
 	IMPORT_C static TInt SetTone(TInt aFirst, TInt aSecond, TInt aThird);
 	IMPORT_C static TInt OpenPlayback();

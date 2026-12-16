@@ -54,6 +54,11 @@ def run_guest(directory, mode, image="test.bin"):
 	if results != [result + "0"] or "FAULT:" in output:
 		raise RuntimeError(output[-1024:])
 	print(results[0])
+	if mode in ("startup", "mixer") and os.environ.get("BOARD") == "siemens-e71":
+		# EOpen and the queued ESetVolume each wait 200 ms before applying gain.
+		first = re.search(r"First PCM after volume change in (\d+) us", output)
+		if not first or int(first[1]) < 400000:
+			raise ValueError("First PCM released before both E71 gain updates completed")
 	if mode == "drain-short":
 		trials = re.findall(r"Drain (\d+) Hz queued (\d+) consumed (\d+)", output)
 		if [int(rate) for rate, _, _ in trials] != [48000, 44100, 48000]:
@@ -820,10 +825,14 @@ def check_position(wav, log, rate):
 		samples = [(int(t), int(us) / 1000, int(hz)) for t, us, hz in re.findall(r"Sample (\d+) (-?\d+) (-?\d+)", events)]
 		if len(samples) < (20 if index == "0" else 9) or any(hz != rate for _, _, hz in samples[:-1]):
 			raise ValueError(f"Unexpected position samples {samples}")
+		if abs(samples[0][1] - (samples[0][0] - int(start)) * tick) > 300:
+			failures.append(f"incorrect initial position on play {index}")
 		if index == "1":
 			before, after, position = map(int, re.search(r"Seek (\d+) (\d+) (-?\d+)", events).groups())
 			seek = (before - int(start)) * tick
 			print(f"Seek at {seek:.0f} ms, call took {(after - before) * tick:.0f} ms, read back {position} us")
+			if (after - before) * tick > 300:
+				failures.append("blocking seek")
 			if abs(position - 17000000) > 200000:
 				failures.append("incorrect immediate seek position")
 			samples = samples[5:]
@@ -833,8 +842,6 @@ def check_position(wav, log, rate):
 		drift = [pos - samples[0][1] - (time - samples[0][0]) * tick for time, pos, _ in samples]
 		if max(map(abs, drift)) > 200 or any(b[1] < a[1] for a, b in zip(samples, samples[1:])):
 			failures.append(f"position drift on play {index}")
-		if index == "0" and abs(samples[0][1] - (samples[0][0] - int(start)) * tick) > 300:
-			failures.append("incorrect initial position")
 		if index == "1" and abs(samples[0][1] - 17000 - (samples[0][0] - after) * tick) > 300:
 			failures.append("incorrect seek base")
 
@@ -843,44 +850,71 @@ def check_position(wav, log, rate):
 	if at != later or not 0 < at < 2000000:
 		failures.append("paused position")
 
+	def dominant_hz(blocks):
+		size = blocks.shape[1]
+		step = 48000 // size
+		spectrum = abs(np.fft.rfft(blocks))
+		spectrum[:, :400 // step] = 0
+		hz = spectrum.argmax(axis=1) * step
+		hz[spectrum.max(axis=1) < size * 10] = 0
+		return hz
+
 	pcm = np.frombuffer(wav, dtype="<i2", offset=44).reshape(-1, 2)
 	for channel in range(2):
 		blocks = pcm[:len(pcm) // 480 * 480, channel].reshape(-1, 480)
-		spectrum = abs(np.fft.rfft(blocks))
-		spectrum[:, :4] = 0
-		hz = spectrum.argmax(axis=1) * 100
-		hz[spectrum.max(axis=1) < 480 * 10] = 0
-		active = np.flatnonzero(hz)
-		groups = np.split(active, np.flatnonzero(np.diff(active) > 20) + 1)
-		tracks = [hz[g[0]:g[-1] + 1] for g in groups if len(g) >= 30]
-		if len(tracks) != 6 or len(tracks[0]) < 2380 or min(map(len, tracks[2:4])) < 180:
+		hz = dominant_hz(blocks)
+		# Ignore isolated switching transients when locating track boundaries.
+		sound = hz != 0
+		active = np.flatnonzero(sound & (np.r_[False, sound[:-1]] | np.r_[sound[1:], False]))
+		# Capture stops with the output device. A reopened MP3 can have
+		# less than 200 ms of silence even across separate Play calls.
+		groups = np.split(active, np.flatnonzero(np.diff(active) > 8) + 1)
+		spans = [(g[0], g[-1] + 1) for g in groups if len(g) >= 30]
+		if len(spans) >= 6 and spans[1][1] - spans[1][0] < 900:
+			# Preserve the entire stop/restart gap in the seek measurement.
+			spans[1:3] = [(spans[1][0], spans[2][1])]
+		# The DAC can stop capturing throughout Pause. Keep both halves
+		# together and reject a replay of the opening anywhere after it.
+		if len(spans) == 6:
+			spans[4:] = [(spans[4][0], spans[5][1])]
+		tracks = [hz[start:end] for start, end in spans]
+		if len(tracks) != 5 or len(tracks[0]) < 2380 or min(map(len, tracks[2:4])) < 180:
 			raise ValueError(f"Missing tracks on channel {channel}: {[len(t) for t in tracks]}")
-		control, jumped, tail, padded, first, replay = tracks
-		if replay[3] == 1000 or abs(len(first) + len(replay) - len(padded)) > 10:
+		control, jumped, tail, padded, resumed = tracks
+		played = np.count_nonzero(resumed)
+		if resumed[5] != 1000 or np.any(resumed[12:] == 1000) or abs(played - np.count_nonzero(padded)) > 10:
 			failures.append(f"incorrect resume on channel {channel}")
 		for second in range(24):
 			if control[second * 100 + 50] != 500 + second * 100:
 				raise ValueError(f"Missing control marker at {second} s")
 		target = np.flatnonzero(control == 3200)
 		if len(target) < 8 or abs(target[0] - 1700) > 3:
-			raise ValueError("Invalid 17 s control marker")
+			failures.append(f"invalid 17 s control marker on channel {channel}")
 		new = (jumped >= 2200) & (jumped <= 3200)
 		arrival = np.flatnonzero(new[:-2] & new[1:-1] & new[2:])
 		if not len(arrival):
 			raise ValueError("Missing second 17 and all later markers")
 		offset = arrival[0]
 		delay = offset * 10 - seek
-		print(f"Channel {channel} control marker {target[0] * 10} ms, jump at {offset * 10} ms, relative delay {delay:.0f} ms")
+		control_ms = target[0] * 10 if len(target) else None
+		print(f"Channel {channel} control marker {control_ms} ms, jump at {offset * 10} ms, relative delay {delay:.0f} ms")
 		if abs(delay) > 300:
 			failures.append(f"late seek on channel {channel}")
 		if np.count_nonzero(jumped[offset:offset + 10] == 3200) < 5:
 			failures.append(f"missing seek target on channel {channel}")
 		if np.any(~new[offset + 2:-2]) or np.count_nonzero(jumped == 2800) < 90:
 			failures.append(f"stale or incomplete audio after seek on channel {channel}")
-		for track in (tail, padded):
+		durations = []
+		for index, track in enumerate((tail, padded), 2):
 			if track[5] != 1000 or track[100] != 1800:
 				raise ValueError("Missing tail fixture markers")
-		actual, reference = (np.count_nonzero(t == 2600) * 10 for t in (tail, padded))
+			# Measure the 100 ms marker in 5 ms windows to resolve the 10 ms tolerance.
+			segment = blocks[spans[index][0]:spans[index + 1][0]]
+			marker = np.flatnonzero(dominant_hz(segment.reshape(-1, 240)) == 2600)
+			durations.append(len(marker) * 5)
+			if np.any(np.diff(marker) != 1):
+				failures.append(f"discontinuous tail on channel {channel}")
+		actual, reference = durations
 		print(f"Channel {channel} final marker {actual} ms, padded {reference} ms")
 		if abs(reference - 100) > 10 or abs(reference - actual) > 10 or abs(actual - 100) > 10:
 			failures.append(f"truncated tail on channel {channel}")
@@ -893,7 +927,7 @@ def check_capture(wav, mode, control=None):
 			or struct.unpack_from("<HHIIHH", wav, 20) != (1, 2, 48000, 192000, 4, 16)):
 		raise ValueError("Expected 48 kHz stereo S16LE capture")
 	if mode == "position":
-		check_position(wav, *control)
+		return check_position(wav, *control)
 	elif mode == "native":
 		window = [1 - math.cos(2 * math.pi * i / 2400) for i in range(2400)]
 		start = 0
@@ -1386,6 +1420,7 @@ def check_mixer(wav, control):
 	end = (len(wav) - 44) // 192
 	window = [1 - math.cos(2 * math.pi * i / 2400) for i in range(2400)]
 	onsets = []
+	last = -100
 	check_native_speaker_response(wav, end)
 	eq_start = end - 1000
 	for ms in range(2200, eq_start, 5):
@@ -1393,8 +1428,11 @@ def check_mixer(wav, control):
 		left = [x * w for x, w in zip(samples[::2], window)]
 		media = max(amplitude(left, 1000), amplitude(left, 44100 / 48))
 		if min(amplitude(left, 697), amplitude(left, 1209)) > max(10, 0.03 * media):
-			if not onsets or ms - last > 100:
-				onsets.append(ms + 25)
+			# A switching edge can excite both bins in one 50 ms window.
+			if ms - last > 5:
+				first = ms
+			if ms - first == 50 and (not onsets or first + 25 - onsets[-1] > 100):
+				onsets.append(first + 25)
 			last = ms
 	if len(onsets) < 4:
 		raise ValueError(f"Missing DTMF onsets: {onsets}")

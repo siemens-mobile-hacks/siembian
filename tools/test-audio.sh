@@ -76,7 +76,9 @@ if [ "$1" = irq ]; then
 		{ tail -30 "$testdir/build.log"; exit 1; }
 fi
 if [ "$1" = irq ] || [ "$1" = shared ] || [ "$1" = mixer ] || [ "$1" = startup ] || [ "$1" = tails ] || [ "$1" = underrun ]; then
-	grep aamdaifdriver.ldd "$rom/rm170.oby" >> "$testdir/test.oby"
+	python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" "$VARIANT_DIR/aamdaifdriver.mmp" >> "$testdir/build.log" 2>&1 ||
+		{ tail -30 "$testdir/build.log"; exit 1; }
+	sed -n "s|$release/aamdaifdriver.ldd|$testdir/urel/aamdaifdriver.ldd|p" "$rom/rm170.oby" >> "$testdir/test.oby"
 fi
 images=test
 if [ "$1" = shared ] || { [ "$BOARD" = siemens-e71 ] && { [ "$1" = mixer ] || [ "$1" = oscillators ]; }; }; then

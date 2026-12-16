@@ -55,6 +55,7 @@ public:
 	TAudioWait(TDfcQue* aQueue, TAudioOpened aOpened);
 	static void Resume(TAny* aSelf);
 	void Cancel();
+	void CompleteGain();
 	NTimer iTimer;
 	TDfc iDfc;
 	TAudioScript iScript;
@@ -62,6 +63,8 @@ public:
 	TAudioOpened iMidiOpened;
 	TBool iOpening;
 	TBool iVolumeChanged;
+	TBool iGainPending;
+	TDfc* iGainReady;
 };
 
 static TAudioWait* TheWait;
@@ -274,12 +277,22 @@ static void ArmNotification(TDfc*& aWaiter, TDfc* aDfc) {
 }
 
 EXPORT_C void Pmb8876Dsp::NotifyPlayback(TUint aChannel, TDfc* aDfc) {
+	if (!aChannel && !aDfc && TheWait)
+		TheWait->iGainReady = NULL;
 	if (aChannel < 2)
 		ArmNotification(ThePlaybackDfc[aChannel], aDfc);
 }
 
 TAudioWait::TAudioWait(TDfcQue* aQueue, TAudioOpened aOpened)
-	: iDfc(Resume, this, aQueue, 1), iOpened(aOpened), iOpening(EFalse), iVolumeChanged(EFalse) {
+	: iDfc(Resume, this, aQueue, 1), iOpened(aOpened), iOpening(EFalse), iVolumeChanged(EFalse),
+	iGainPending(EFalse), iGainReady(NULL) {
+}
+
+EXPORT_C TBool Pmb8876Dsp::WaitForSpeakerGain(TDfc* aReady) {
+	if (!TheWait || !TheWait->iGainPending)
+		return EFalse;
+	TheWait->iGainReady = aReady;
+	return ETrue;
 }
 
 void TAudioWait::Cancel() {
@@ -287,6 +300,15 @@ void TAudioWait::Cancel() {
 	iDfc.Cancel();
 	iOpening = EFalse;
 	iVolumeChanged = EFalse;
+	CompleteGain();
+}
+
+void TAudioWait::CompleteGain() {
+	iGainPending = EFalse;
+	if (iGainReady) {
+		iGainReady->Enque();
+		iGainReady = NULL;
+	}
 }
 
 EXPORT_C TInt Pmb8876Dsp::InitAudio(TDfcQue* aQueue, TAudioOpened aOpened) {
@@ -350,6 +372,7 @@ static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TSc
 			if (r != KErrNone)
 				return r;
 			TheWait->iOpening = aEntry == TAudioScript::EOpen;
+			TheWait->iGainPending = TheRoute == ESpeakerPcm;
 			return KRequestPending;
 		}
 		if (TheRoute == EReceiverPcm && TheModel == TAudioScript::EEl71 && aEntry == TAudioScript::EOpen) {
@@ -474,6 +497,7 @@ void TAudioWait::Resume(TAny* aSelf) {
 	TInt r = ExecuteScript(wait.iScript, wait.iOpening ? TAudioScript::EOpen : TAudioScript::ESetVolume);
 	if (r == KRequestPending)
 		return;
+	wait.CompleteGain();
 	if (!wait.iOpening) {
 		if (r != KErrNone)
 			Kern::Printf("Delayed volume update failed %d", r);
@@ -778,11 +802,18 @@ EXPORT_C TInt Pmb8876Dsp::WritePlayback(TUint aChannel, const TUint16* aSamples,
 
 EXPORT_C TInt Pmb8876Dsp::PreparePlayback(TUint aChannel, const TUint16* aSamples, TInt aWords) {
 	if (aChannel >= 2 || !ThePcm[aChannel].iOpen || ThePcm[aChannel].iMidi ||
-		TheRoute == ELocalTone || (TheWait && TheWait->iOpening))
+		TheRoute == ELocalTone)
 		return KErrNotReady;
 	TPcmConfig& config = ThePcm[aChannel];
 	if (aWords < 0 || aWords > config.iWords || (TheRoute != EReceiverPcm && (aWords & 1)) || (aWords && !aSamples))
 		return KErrArgument;
+	if (TheWait && TheWait->iOpening) {
+		if (TheRoute != ESpeakerPcm || aChannel || config.iWords != KDspPcmWords || config.iActive != config.iWords)
+			return KErrNotReady;
+		for (TInt i = 0; i < aWords; ++i)
+			if (aSamples[i])
+				return KErrNotReady;
+	}
 	if (config.iPrepared || !PlaybackReady(aChannel))
 		return KErrInUse;
 	volatile TUint16* pcm = reinterpret_cast<volatile TUint16*>(DSP_RAM_BASE) + (config.iAddress - KSharedBase);

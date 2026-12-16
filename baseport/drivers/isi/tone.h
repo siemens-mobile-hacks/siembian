@@ -12,6 +12,7 @@ enum TToneMessage {
 };
 
 class TTone {
+	friend class DMdaifServer;
 public:
 	TBool Start(const TIsiFrame& aRequest, TInt aRateHz);
 	void Mix(TUint16* aBuffer, TInt aWords);

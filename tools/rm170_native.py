@@ -81,3 +81,10 @@ def install(core, out, dropped, directory, hal_function):
 	call(0x35F8B6, "216c 139a", "mp3_target")
 	call(0x36327E, "a16b e26b", "mp3_format")
 	call(0x3633FC, "00f0 e6f9", "mp3_decode")
+
+	jump(0xEE5518, "f3b5 87b0 0400 0500", "mp3_seek")
+	jump(0xEE558C, "0cc9 2a67 6b67 a060", "mp3_preroll")
+	jump(0x21CD44, "af61 206f 01f0 d6e8", "cancel_mp3")
+	call(0x3B3FC2, "fff7 e4fe", "stream_wait")
+
+	call(0x3B43DA, "03f0 8afc", "mp3_drain")

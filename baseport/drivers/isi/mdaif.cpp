@@ -70,6 +70,7 @@ private:
 	TInt Pump();
 	TInt PumpReceiver();
 	void CompleteWrite();
+	void PublishMediaPosition();
 	void CancelRefill();
 	TInt WaitForBuffer();
 	TBool HasOwner();
@@ -89,7 +90,9 @@ private:
 	TUint16 iRate;
 	TBool iReceiverMuted;
 	TBool iAttached;
-	TBool iOpening;
+	enum TOpenState { EReady, EWaitingForOpen, EPrimingMedia };
+	TOpenState iOpening;
+	TBool iPrimingSpeaker;
 	TBool iPending;
 	TUint32 iPosition;
 	TUint32 iSubmitted;
@@ -99,12 +102,15 @@ private:
 	TInt iConsecutiveSilence;
 	TInt iWrites;
 	TInt iWords;
+	TInt iMediaWords;
 	TUint16 iSamples[KMdaifRingWords];
 	TIsiFrame iRequest;
 };
 
 static NFastMutex TheMapLock;
 static TLinAddr TheBuffers[KMdaifBufferCount];
+static TMdaifMapping* TheDirectories;
+static TUint32 TheMediaPosition;
 
 class DMdaifServer : public DBase, public MIsiServer {
 public:
@@ -148,6 +154,19 @@ TBool MdaifAccessAllowed(TUint8 aResource, TUint8 aMessage) {
 	return ETrue;
 }
 
+EXPORT_C TInt Mdaif::MapDirectory(TMdaifMapping& aMapping) {
+	if (!TheMdaifServer)
+		return KErrNotReady;
+	NKern::FMWait(&TheMapLock);
+	aMapping.iDirectory->iCount = 1;
+	aMapping.iDirectory->iId = 2;
+	aMapping.iDirectory->iPosition = TheMediaPosition;
+	aMapping.iNext = TheDirectories;
+	TheDirectories = &aMapping;
+	NKern::FMSignal(&TheMapLock);
+	return KErrNone;
+}
+
 EXPORT_C TInt Mdaif::Map(TInt aSlot, TLinAddr aBase) {
 	if (!TheMdaifServer)
 		return KErrNotReady;
@@ -168,6 +187,11 @@ EXPORT_C void Mdaif::Unmap(TLinAddr aBase) {
 	if (!TheMdaifServer)
 		return;
 	NKern::FMWait(&TheMapLock);
+	TMdaifMapping** link = &TheDirectories;
+	while (*link && (*link)->iBase != aBase)
+		link = &(*link)->iNext;
+	if (*link)
+		*link = (*link)->iNext;
 	TheMdaifServer->iPrimary.Unmap(aBase);
 	TheMdaifServer->iSecondary.Unmap(aBase);
 	for (TInt i = 0; i < KMdaifBufferCount; ++i) {
@@ -198,7 +222,7 @@ TBool TMdaifPlayback::HasTone() const {
 }
 
 TBool TMdaifPlayback::MixesTone() const {
-	return iServer.iToneStream == this && iServer.iTone.UsesPcm();
+	return iOpening != EPrimingMedia && iServer.iToneStream == this && iServer.iTone.UsesPcm();
 }
 
 void TMdaifPlayback::Unmap(TLinAddr aBase) {
@@ -247,7 +271,7 @@ static void ReplyStream(const TIsiFrame& aRequest, TBool aSuccess) {
 TInt TMdaifPlayback::Stop(TInt aSlot) {
 	if (iSlot < 0 || aSlot != iSlot)
 		return KErrNone;
-	if (iOpening)
+	if (iOpening == EWaitingForOpen)
 		ReplyStream(iRequest, EFalse);
 	CancelRefill();
 	TInt r = KErrNone;
@@ -260,10 +284,11 @@ TInt TMdaifPlayback::Stop(TInt aSlot) {
 			iServer.EndTone(ETrue);
 		}
 	}
-	iOpening = EFalse;
+	iOpening = EReady;
 	iPending = EFalse;
 	iPosition = 0;
 	iWords = 0;
+	iMediaWords = 0;
 	iOffset = 0;
 	if (iSlot == KMdaifMediaSlot) {
 		iServer.iEqualizer.Reset();
@@ -335,6 +360,7 @@ void TMdaifPlayback::FinishPlaybackOpen(TInt aResult) {
 	}
 	if (iSlot == KMdaifMediaSlot && (iChannel || iRate == KMdaifRate44100))
 		iServer.iFilter = DMdaifServer::ESoftware;
+	iPrimingSpeaker = !iChannel && iSlot == KMdaifMediaSlot && !HasTone();
 	iStarted = NKern::TickCount();
 	iSubmitted = iStarted;
 	iSilenceBlocks = 0;
@@ -381,18 +407,23 @@ TInt TMdaifPlayback::Start(const TIsiFrame& aRequest) {
 		r = receiver ? Pmb8876Dsp::OpenReceiver() : Pmb8876Dsp::OpenPlayback(iChannel, rate == KMdaifRate44100 ? 44100 : 48000);
 	iRate = rate;
 	if (r == KRequestPending) {
-		iOpening = ETrue;
+		iOpening = EWaitingForOpen;
 		iRequest = aRequest;
-	} else {
-		FinishPlaybackOpen(r);
+		if (slot != KMdaifMediaSlot || HasTone())
+			return KRequestPending;
+		// EAP waits for its leading silent buffers to play before starting the decoder.
+		iOpening = EPrimingMedia;
+		r = KErrNone;
 	}
+	FinishPlaybackOpen(r);
 	return r;
 }
 
 void DMdaifServer::AudioOpened(TInt aResult) {
 	DMdaifServer& server = *TheMdaifServer;
 	TMdaifPlayback& stream = server.iPrimary;
-	stream.iOpening = EFalse;
+	TBool priming = stream.iOpening == TMdaifPlayback::EPrimingMedia;
+	stream.iOpening = TMdaifPlayback::EReady;
 	if (stream.iSlot < 0) {
 		if (server.iTone.IsDetached()) {
 			if (aResult == KErrNone)
@@ -406,8 +437,23 @@ void DMdaifServer::AudioOpened(TInt aResult) {
 		return;
 	}
 	if (aResult == KErrNone && (!stream.HasOwner() || !IsiRouter::IsAttached(stream.iRequest))) {
-		Pmb8876Dsp::ClosePlayback();
+		if (!priming)
+			Pmb8876Dsp::ClosePlayback();
 		aResult = KErrCancel;
+	}
+	if (priming) {
+		if (stream.HasTone()) {
+			TBool accepted = aResult == KErrNone && !server.iTone.IsDetached();
+			server.FinishToneStart(server.iTone.iRequest, accepted);
+			if (!accepted)
+				server.EndTone(EFalse);
+		}
+		if (aResult != KErrNone) {
+			if (stream.iPending)
+				IsiRouter::NotIdentified(stream.iRequest);
+			stream.Stop(stream.iSlot);
+		}
+		return;
 	}
 	stream.FinishPlaybackOpen(aResult);
 	ReplyStream(stream.iRequest, aResult == KErrNone);
@@ -419,7 +465,7 @@ static TInt16 PlanarToPcm16(TInt32 aSample) {
 
 TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 	const TUint8* data = aRequest.iData + EIsiData;
-	if (GetUint16(data) != iSlot || iOpening || iPending)
+	if (GetUint16(data) != iSlot || iOpening == EWaitingForOpen || iPending)
 		return EFalse;
 	if (GetUint16(data + 2))
 		return EFalse;
@@ -491,8 +537,11 @@ TInt DMdaifServer::StartNote() {
 TInt DMdaifServer::SilenceTone() {
 	TMdaifPlayback& stream = *iToneStream;
 	TInt r = KErrNone;
-	if (stream.iOpening && stream.iSlot < 0) {
-		stream.iOpening = EFalse;
+	if (stream.iOpening == TMdaifPlayback::EPrimingMedia) {
+		FinishToneStart(iTone.iRequest, EFalse);
+		EndTone(EFalse);
+	} else if (stream.iOpening && stream.iSlot < 0) {
+		stream.iOpening = TMdaifPlayback::EReady;
 		FinishToneStart(stream.iRequest, EFalse);
 		EndTone(EFalse);
 	} else if (!stream.iOpening && !iTone.UsesPcm() && !iDraining) {
@@ -533,8 +582,10 @@ void DMdaifServer::FinishToneStart(const TIsiFrame& aRequest, TBool aAccepted) {
 		iToneStream->iDfc.Enque();
 	} else if (aAccepted && StartNote() != KErrNone) {
 		SilenceTone();
+		data[0] = 1;
+		IsiRouter::Reply(aRequest, ETonePlayResp, data);
 		EndTone(EFalse);
-		aAccepted = EFalse;
+		return;
 	}
 	data[0] = aAccepted ? 0 : 1;
 	IsiRouter::Reply(aRequest, ETonePlayResp, data);
@@ -547,15 +598,18 @@ void DMdaifServer::HandleTone(const TIsiFrame& aRequest) {
 		case ETonePlayReq: {
 			TMdaifPlayback& stream = iPrimary.iSlot < 0 && iSecondary.iSlot >= 0 ? iSecondary : iPrimary;
 			TInt rateHz = stream.iRate == KMdaifRate44100 ? 44100 : 48000;
-			TBool accepted = !stream.iOpening && stream.iRate != KMdaifRate8000 && iTone.Start(aRequest, rateHz);
+			TBool accepted = stream.iOpening != TMdaifPlayback::EWaitingForOpen &&
+				stream.iRate != KMdaifRate8000 && iTone.Start(aRequest, rateHz);
 			if (accepted) {
 				iToneStream = &stream;
 				iDraining = EFalse;
+				if (stream.iOpening == TMdaifPlayback::EPrimingMedia)
+					return;
 			}
 			if (accepted && stream.iSlot < 0) {
 				TInt r = iTone.UsesPcm() ? Pmb8876Dsp::OpenPlayback() : Pmb8876Dsp::OpenTone();
 				if (r == KRequestPending) {
-					stream.iOpening = ETrue;
+					stream.iOpening = TMdaifPlayback::EWaitingForOpen;
 					stream.iRequest = aRequest;
 					return;
 				}
@@ -728,6 +782,18 @@ TBool TMdaifPlayback::NeedsPriming() const {
 	return iConsecutiveSilence || iServer.iFilter == DMdaifServer::EInstall || iServer.iFilter == DMdaifServer::EPrimeSoftware;
 }
 
+void TMdaifPlayback::PublishMediaPosition() {
+	// RM-170 EAP advances by five per 240 stereo frames even at 44.1 kHz.
+	const TInt KBlockWords = 2 * KMdaifChannelSamples;
+	TInt blocks = iMediaWords / KBlockWords;
+	iMediaWords %= KBlockWords;
+	NKern::FMWait(&TheMapLock);
+	TheMediaPosition += blocks * 5;
+	for (TMdaifMapping* map = TheDirectories; map; map = map->iNext)
+		map->iDirectory->iPosition = TheMediaPosition;
+	NKern::FMSignal(&TheMapLock);
+}
+
 TInt TMdaifPlayback::Pump() {
 	if (iRate == KMdaifRate8000)
 		return PumpReceiver();
@@ -745,8 +811,21 @@ TInt TMdaifPlayback::Pump() {
 		if (!Pmb8876Dsp::PlaybackReady(iChannel))
 			return WaitForBuffer();
 
+		if (iMediaWords >= 2 * KMdaifChannelSamples)
+			PublishMediaPosition();
 		TInt words = Min(iWords, KDspPcmWords);
 		TUint16* buffer = iSamples + iOffset;
+		if (iPrimingSpeaker) {
+			TInt i = 0;
+			while (i < words && !buffer[i])
+				++i;
+			if (i < words || iServer.iFilter == DMdaifServer::EInstall) {
+				if (Pmb8876Dsp::WaitForSpeakerGain(&iDfc))
+					return KErrNone;
+				iPrimingSpeaker = i == words;
+				iSubmitted = NKern::TickCount();
+			}
+		}
 		if (iSlot == KMdaifMediaSlot) {
 			TInt result = iServer.ProcessEffects(buffer, words);
 			if (result == KErrInUse) {
@@ -780,6 +859,8 @@ TInt TMdaifPlayback::Pump() {
 
 		iConsecutiveSilence = 0;
 		iSubmitted = NKern::TickCount();
+		if (iSlot == KMdaifMediaSlot)
+			iMediaWords += words;
 		iWords -= words;
 		iOffset += words;
 		if (!iWords || iOffset == KMdaifRingWords)

@@ -32,11 +32,13 @@ static TInt OpenAudio(RIscTest& aIsc) {
 	return aIsc.Exchange(KOpen, KOpened);
 }
 
-static TInt SetVolume(RIscTest& aIsc) {
+static TInt SetVolume(RIscTest& aIsc, TInt aLevel) {
 	_LIT8(KVolume, "\x00\x00\x6c\x0b\x16\x00\x00\x25\x00\x14\x01\x04\x00\x00\x00\x01"
 		"\x03\x08\x02\x00\x00\x05\x00\x00\x00\x00\x00\x00");
 	_LIT8(KWritten, "\x00\x6c\x00\x0b\x0a\x00\x25\x00\x00\x15\x00\x00\x00\x00\x00\x00");
-	return aIsc.Exchange(KVolume, KWritten);
+	TBuf8<28> volume(KVolume);
+	volume[21] = aLevel;
+	return aIsc.Exchange(volume, KWritten);
 }
 
 static TInt CheckReceiver(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
@@ -326,10 +328,27 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 	_LIT8(KDone, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\x35\x00\x00\x00\x00\x0f\x00");
 	_LIT8(KRejected, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\xf0\x01\x34\x00\x00\x00\x00");
 
-	if (SetVolume(aIsc) != KErrNone)
+	if (SetVolume(aIsc, 4) != KErrNone)
 		return 27;
+	// Prime the speaker with silence and cancel before the E71 amplifier delay expires.
+	Mem::FillZ(aRing, 7680);
+	TUint32 start = User::NTickCount();
+	if (aIsc.Exchange(KStart, KStarted) != KErrNone || aIsc.Exchange(KWrite, KDone) != KErrNone)
+		return 76;
+	if ((User::NTickCount() - start) * aPeriod >= 200000)
+		return 77;
+	if (aIsc.Exchange(KStop, KStopped) != KErrNone)
+		return 78;
 	for (TInt i = 0; i < 1920; ++i)
 		aRing[i] = KTone[i % 24] * ((i / 24) & 1 ? -256 : 256);
+	start = User::NTickCount();
+	if (aIsc.Exchange(KStart, KStarted) != KErrNone || SetVolume(aIsc, 5) != KErrNone)
+		return 79;
+	if (aIsc.Exchange(KWrite, KDone) != KErrNone)
+		return 80;
+	RDebug::Print(_L("First PCM after volume change in %u us"), (User::NTickCount() - start) * aPeriod);
+	if (aIsc.Exchange(KStop, KStopped) != KErrNone)
+		return 81;
 
 	if (aIsc.Exchange(KDigit, KPlaying) != KErrNone || aIsc.Send(KStart) != KErrNone || aIsc.Send(KStopTone) != KErrNone)
 		return 54;
@@ -393,6 +412,7 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 	tone.Close();
 	if (mix != KErrNone)
 		return mix;
+
 	if (aIsc.Exchange(KStart, KStarted) != KErrNone || aIsc.Exchange(KWrite, KDone) != KErrNone)
 		return 23;
 	aDriver.Close();
@@ -472,7 +492,8 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 
 	TUint8* directory = NULL;
 	TMap lookup = { 0x08000000, 80, &directory, 0 };
-	if (aDriver.DoControl(2, &lookup) != KErrNone || !directory || directory[4] || directory[5])
+	if (aDriver.DoControl(2, &lookup) != KErrNone || !directory ||
+		directory[4] != 1 || directory[5] || directory[10] != 2 || directory[11])
 		return 13;
 	lookup.iWritable = 1;
 	if (aDriver.DoControl(2, &lookup) != KErrNotSupported)
@@ -487,9 +508,13 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 		return r;
 	if (OpenAudio(aIsc) != KErrNone)
 		return 25;
+	const volatile TUint32& position = *reinterpret_cast<const volatile TUint32*>(directory + 12);
+	TUint32 before = position;
 	r = CheckReceiver(aDriver, aIsc, period);
 	if (r != KErrNone)
 		return r;
+	if (position != before)
+		return 75;
 	r = CheckPlayback(aDriver, aIsc, reinterpret_cast<TInt32*>(address), period);
 	if (r != KErrNone)
 		return r;

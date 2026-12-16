@@ -104,6 +104,125 @@ def main():
 		run(0xf8eea374, 0xf8eea37c, 0, STREAM, 0)
 		assert get(caps) == expected
 
+	# Only a live MP3 restarts. A paused player stays paused until Play.
+	def controller(cpu, address, _size, _data):
+		calls.append(address)
+		assert cpu.reg_read(UC_ARM_REG_R0) == SERVER
+		if address == 0xf8ee5520:
+			sp = cpu.reg_read(UC_ARM_REG_SP)
+			assert get(sp + 28) == SERVER and get(sp + 32) == FORMAT
+			for i, reg in enumerate((UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_R7)):
+				cpu.reg_write(reg, get(sp + 36 + i * 4))
+			cpu.reg_write(UC_ARM_REG_SP, sp + 56)
+			cpu.reg_write(UC_ARM_REG_PC, get(sp + 52))
+		else:
+			cpu.reg_write(UC_ARM_REG_R1, 0)
+			cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+	pause, seek, play = 0xf8ee53c4, 0xf8ee5520, 0xf8ee5210
+	hooks = [cpu.hook_add(UC_HOOK_CODE, controller, begin=a, end=a) for a in (pause, seek, play)]
+	for codec, state in ((MP3, 0), (MP3, 1), (MP3, 2), (MP3, 3), (MP3, 4), (PCM16, 2)):
+		put(SERVER + 104, codec)
+		put(SERVER + 180, state)
+		calls = []
+		run(0xf8ee5518, RETURN, SERVER, FORMAT, 0)
+		assert calls == ([pause, seek, play] if codec == MP3 and state in (2, 3) else [seek])
+	for hook in hooks:
+		cpu.hook_del(hook)
+
+	for codec, samples, offset, expected in (
+		(MP3, 1152, 136256, 135745), (MP3, 1152, 400, 0),
+		(MP3, 576, 720, 720), (PCM16, 1152, 136256, 136256),
+	):
+		put(SERVER + 104, codec)
+		put(SERVER + 196, STREAM)
+		put(STREAM + 20, samples)
+		put(FORMAT, 17000000)
+		put(FORMAT + 4, 1)
+		cpu.reg_write(UC_ARM_REG_R4, SERVER + 192)
+		cpu.reg_write(UC_ARM_REG_R5, SERVER)
+		assert run(0xf8ee558c, 0xf8ee5594, offset, FORMAT, 0) == expected
+		assert get(SERVER + 200) == expected
+		assert get(SERVER + 112) == 17000000 and get(SERVER + 116) == 1
+
+	def output(cpu, address, _size, _data):
+		calls.append((address, cpu.reg_read(UC_ARM_REG_R0)))
+		cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+	suspend, stop = 0xf818fd6a, 0xf821def8
+	hooks = [cpu.hook_add(UC_HOOK_CODE, output, begin=a, end=a) for a in (suspend, stop)]
+	for codec, state in ((MP3, 1), (MP3, 2), (PCM16, 1)):
+		calls = []
+		put(SERVER + 112, FORMAT)
+		put(SERVER + 836, codec)
+		put(SERVER + 908, state)
+		cpu.reg_write(UC_ARM_REG_R4, SERVER)
+		cpu.reg_write(UC_ARM_REG_R5, SERVER + 896)
+		cpu.reg_write(UC_ARM_REG_R7, 0)
+		run(0xf821cd44, 0xf821cd4c, 0, 0, 0)
+		expected = [(stop, FORMAT)]
+		if codec == MP3 and state == 1:
+			expected.insert(0, (suspend, SERVER + 812))
+		assert calls == expected
+	for hook in hooks:
+		cpu.hook_del(hook)
+
+	for codec in (PCM16, MP3):
+		put(STACK + 44, STREAM)
+		put(STREAM + 88, codec)
+		put(SERVER + 72, MIX44)
+		put(MIX44 + 48, 2)
+		assert run(0xf83b3fc2, 0xf83b3fc6, SERVER, 0, 0) == (0 if codec == MP3 else 2)
+
+	# Finish the last MP3 at a fixed output position, including counter wrap.
+	eap_stop, written, origin = 0xf83b7cf2, 0xf83bafc0, 0xf83bafb8
+	progress, after = 0xf83bace0, 0xf83bab28
+
+	def drain(cpu, address, _size, _data):
+		calls.append(address)
+		arg = cpu.reg_read(UC_ARM_REG_R0)
+		if address == eap_stop:
+			assert arg == MIX44 and cpu.reg_read(UC_ARM_REG_R1) == 1
+		elif address == written:
+			cpu.reg_write(UC_ARM_REG_R0, 100)
+		elif address == origin:
+			cpu.reg_write(UC_ARM_REG_R0, initial)
+		elif address == progress:
+			assert arg == FORMAT and cpu.reg_read(UC_ARM_REG_R1) == 2
+			cpu.reg_write(UC_ARM_REG_R0, next(positions))
+		else:
+			assert address == after and arg == 10000
+		cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+	hooks = [cpu.hook_add(UC_HOOK_CODE, drain, begin=a, end=a) for a in (eap_stop, written, origin, progress, after)]
+	for codec, state, clients, initial, readings, waits in (
+		(MP3, 1, 1, 2160, [2170, 2245, 2265], 2),
+		(MP3, 1, 1, 0x7fffffe0, [0x7ffffff0, 0x80000044], 1),
+		(MP3, 1, 1, 0xffffffc0, [0xfffffff0, 37], 1),
+		(MP3, 1, 1, 0, [100], 0),
+		(MP3, 1, 1, 0, [20] * 16, 16),
+		(MP3, 3, 1, 0, [], 0),
+		(MP3, 1, 2, 0, [], 0),
+		(PCM16, 1, 1, 0, [], 0),
+	):
+		calls = []
+		positions = iter(readings)
+		put(SERVER + 72, MIX44)
+		put(SERVER + 92, FORMAT)
+		put(MIX44 + 48, clients)
+		put(STREAM + 88, codec)
+		put(STREAM + 120, state)
+		cpu.reg_write(UC_ARM_REG_R4, SERVER)
+		cpu.reg_write(UC_ARM_REG_R5, STREAM)
+		run(0xf83b43da, 0xf83b43de, MIX44, 1, 0)
+		assert cpu.reg_read(UC_ARM_REG_R4) == SERVER and cpu.reg_read(UC_ARM_REG_R5) == STREAM
+		assert calls.count(after) == waits
+		assert calls.count(progress) == len(readings)
+		assert calls.count(written) == calls.count(origin) == int(bool(readings))
+		assert calls[0] == eap_stop and calls.count(eap_stop) == 1
+	for hook in hooks:
+		cpu.hook_del(hook)
+
 	# Feed complete stereo frames through the linked Nokia MMF converter.
 	frame = 0x102000
 	length = 0x101000
@@ -375,7 +494,7 @@ def main():
 			assert get(MIX48 + 52) == get(MIX48 + 56) == 0
 			run(0xf83b79a6, release, 0, 0, 0)
 			assert not bindings and get(MIX48 + 48) == get(MIX44 + 48) == 0
-	print("PASS RM-170 MMF rates, MP3 frame continuity and buffers, slots, mixer switching, active clients, IPC failure and open fallback")
+	print("PASS RM-170 MMF rates, MP3 seek, drain, frame continuity and buffers, slots, mixer switching, active clients, IPC failure and open fallback")
 
 
 if __name__ == "__main__":

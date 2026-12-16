@@ -30,12 +30,25 @@ static void WaitL(TAudioObserver& aObserver) {
 	User::LeaveIfError(aObserver.iError);
 }
 
+typedef TInt (*TPosition)(CAudioPlayer*, TTimeIntervalMicroSeconds&);
+
+static void CheckPositionL(TPosition aGet, CAudioPlayer* aPlayer, TInt aExpectedUs) {
+	TTimeIntervalMicroSeconds position;
+	User::LeaveIfError(aGet(aPlayer, position));
+	TInt64 us = position.Int64();
+	if (us < aExpectedUs - 300000 || us > aExpectedUs + 300000) {
+		RDebug::Print(_L("Expected position near %d us, got %d"), aExpectedUs, TInt(us));
+		User::Leave(KErrCorrupt);
+	}
+}
+
 static void CheckL() {
 	RLibrary dll;
 	User::LeaveIfError(dll.Load(_L("MediaClientAudio.dll")));
 	CleanupClosePushL(dll);
 	TNewPlayer create = reinterpret_cast<TNewPlayer>(dll.Lookup(19));
-	if (!create)
+	TPosition position = reinterpret_cast<TPosition>(dll.Lookup(14));
+	if (!create || !position)
 		User::Leave(KErrNotSupported);
 
 	_LIT(KMusic, "z:\\resource\\tone.mp3");
@@ -46,6 +59,7 @@ static void CheckL() {
 	track->Play();
 	User::After(1500000);
 	CheckRateL(44100);
+	CheckPositionL(position, track, 1500000);
 	note->Play();
 	WaitL(midi);
 	CleanupStack::PopAndDestroy(note);
@@ -73,6 +87,7 @@ static void CheckL() {
 	track->Play();
 	User::After(1200000);
 	CheckRateL(48000);
+	CheckPositionL(position, track, 1200000);
 	WaitL(first);
 	WaitL(second);
 	CleanupStack::PopAndDestroy(2);
@@ -85,6 +100,7 @@ static void CheckL() {
 	track->Play();
 	User::After(1000000);
 	CheckRateL(48000);
+	CheckPositionL(position, track, 1000000);
 	WaitL(high);
 	CleanupStack::PopAndDestroy(track);
 	User::After(500000);

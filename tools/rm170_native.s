@@ -482,3 +482,164 @@ decode_direct:
 	pop {r5, r7}
 	bx ip
 .ltorg
+
+@ Active SetPosition only changes the next file offset. Reuse the controller's
+@ per-stream pause and play to cancel read-ahead and reset the played count.
+.global mp3_seek
+.equ CONTROLLER_PLAYING, 2
+.equ CONTROLLER_READING, 3
+.equ CONTROLLER_PAUSE, 0xf8ee53c5
+.equ CONTROLLER_PLAY, 0xf8ee5211
+.equ CONTROLLER_SEEK_BODY, 0xf8ee5521
+
+mp3_seek:
+	ldr r2, [r0, #104]
+	ldr r3, =MP3_FOURCC
+	cmp r2, r3
+	bne seek_position
+	movs r2, r0
+	adds r2, #180
+	ldr r2, [r2]
+	cmp r2, #CONTROLLER_PLAYING
+	beq seek_playing
+	cmp r2, #CONTROLLER_READING
+	bne seek_position
+seek_playing:
+	push {r4, r5, r6, lr}
+	movs r4, r0
+	movs r5, r1
+	ldr r3, =CONTROLLER_PAUSE
+	blx r3
+	movs r0, r4
+	movs r1, r5
+	bl seek_position
+	movs r0, r4
+	ldr r3, =CONTROLLER_PLAY
+	blx r3
+	pop {r4, r5, r6, pc}
+seek_position:
+	push {r0, r1, r4, r5, r6, r7, lr}
+	sub sp, #28
+	movs r4, r0
+	movs r5, r0
+	ldr r3, =CONTROLLER_SEEK_BODY
+	bx r3
+.ltorg
+
+.global cancel_mp3, stream_wait
+.equ AUDIO_PROXY, 812
+.equ PAUSE_STREAM, 0xf818fd6b
+.equ STOP_ADAPTER, 0xf821def8
+
+cancel_mp3:
+	@ DevSound sets state 2 on LastBuffer at F821BF44. Let EAP drain it.
+	ldr r0, [r5, #12]
+	cmp r0, #1
+	bne drain_stream
+	ldr r0, =AUDIO_PROXY
+	adds r0, r4, r0
+	ldr r1, [r0, #24]
+	ldr r2, =MP3_FOURCC
+	cmp r1, r2
+	bne drain_stream
+	ldr r3, =PAUSE_STREAM
+	blx r3
+drain_stream:
+	str r7, [r5, #24]
+	ldr r0, [r4, #112]
+	ldr r3, =STOP_ADAPTER
+	blx r3
+	ldr r3, =0xf821cd4d
+	bx r3
+
+stream_wait:
+	@ Use the selected stream at SP+44 even when the departing client is null.
+	ldr r1, [sp, #44]
+	ldr r1, [r1, #88]
+	ldr r2, =MP3_FOURCC
+	cmp r1, r2
+	bne normal_wait
+	movs r0, #0
+	bx lr
+normal_wait:
+	ldr r3, =0xf83b3d8f
+	bx r3
+.ltorg
+
+.global mp3_preroll
+mp3_preroll:
+	@ MPEG-1 Layer III main_data_begin can reference 511 preceding bytes.
+	ldr r2, [r5, #104]
+	ldr r3, =MP3_FOURCC
+	cmp r2, r3
+	bne mapped
+	ldr r2, [r4, #4]
+	ldr r2, [r2, #20]
+	ldr r3, =1152
+	cmp r2, r3
+	bne mapped
+	ldr r2, =511
+	subs r0, r0, r2
+	bcs mapped
+	movs r0, #0
+mapped:
+	ldr r3, =0xf8ee5595
+	mov ip, r3
+	ldmia r1!, {r2, r3}
+	str r2, [r5, #112]
+	str r3, [r5, #116]
+	str r0, [r4, #8]
+	bx ip
+.ltorg
+
+.global mp3_drain
+.equ STREAM_PLAYING, 1
+.equ MEDIA_POSITION, 2
+.equ DRAIN_POLL_US, 10000
+.equ DRAIN_RETRIES, 16
+.equ EAP_STOP, 0xf83b7cf3
+.equ EAP_WRITTEN, 0xf83bafc0
+.equ EAP_ORIGIN, 0xf83bafb8
+.equ MDAIF_VALUE, 0xf83bace0
+.equ USER_AFTER, 0xf83bab28
+
+mp3_drain:
+	push {r4, r5, r6, lr}
+	ldr r3, =EAP_STOP
+	blx r3
+	ldr r0, [r5, #88]
+	ldr r1, =MP3_FOURCC
+	cmp r0, r1
+	bne drain_done
+	@ A cancelled stream was already paused by cancel_mp3 (state 3).
+	ldr r0, [r5, #120]
+	cmp r0, #STREAM_PLAYING
+	bne drain_done
+	ldr r0, [r4, #SERVER_MIXER]
+	ldr r0, [r0, #CLIENTS]
+	cmp r0, #1
+	bne drain_done
+	@ Snapshot once. EAP keeps posting silence until the last route closes.
+	ldr r3, =EAP_WRITTEN
+	blx r3
+	movs r5, r0
+	ldr r3, =EAP_ORIGIN
+	blx r3
+	adds r5, r5, r0
+	movs r6, #DRAIN_RETRIES
+drain_check:
+	ldr r0, [r4, #92]
+	movs r1, #MEDIA_POSITION
+	ldr r3, =MDAIF_VALUE
+	blx r3
+	subs r0, r5, r0
+	cmp r0, #0
+	ble drain_done
+	ldr r0, =DRAIN_POLL_US
+	ldr r3, =USER_AFTER
+	blx r3
+	subs r6, #1
+	bne drain_check
+drain_done:
+	pop {r4, r5, r6, pc}
+.ltorg

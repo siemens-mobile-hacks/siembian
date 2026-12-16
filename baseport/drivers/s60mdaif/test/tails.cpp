@@ -2,7 +2,7 @@
 #include "../../isi/test/isc.h"
 #include "mdaif_test.h"
 
-static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
+static TInt Check(RMdaifTest& aDriver, RMdaifTest& aObserver, RIscTest& aIsc) {
 	_LIT(KFile, "AAMdaifDriver.ldd");
 	TInt r = User::LoadLogicalDevice(KFile);
 	if (r != KErrNone && r != KErrAlreadyExists)
@@ -137,6 +137,18 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 	if (aIsc.Exchange(start, started) != KErrNone)
 		return 15;
 	started[13] = 0;
+	TUint8* directory = NULL;
+	TMap lookup = { 0x08000000, 80, &directory, 0 };
+	if (aDriver.DoControl(2, &lookup) != KErrNone || !directory)
+		return 22;
+	const volatile TUint32& position = *reinterpret_cast<const volatile TUint32*>(directory + 12);
+	TUint32 expected = position;
+	directory = NULL;
+	if (aObserver.Open() != KErrNone || aObserver.DoControl(2, &lookup) != KErrNone || !directory)
+		return 23;
+	const volatile TUint32& peer = *reinterpret_cast<const volatile TUint32*>(directory + 12);
+	if (!expected || peer != expected)
+		return 24;
 	enum TTail { EFull, EShort, EPadded };
 	for (TInt trial = 0; trial < 6; ++trial) {
 		TInt rate = (trial & 1) ? 2 : 1;
@@ -162,6 +174,9 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 			if (aIsc.Exchange(write, done) != KErrNone)
 				return 18;
 		}
+		TUint32 progress = position - expected;
+		if (!progress || progress >= 240)
+			return 25;
 		if (tail != EFull) {
 			if (tail == EShort) {
 				write[14] = done[14] = 0x07;
@@ -176,6 +191,11 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 		User::After(240000);
 		if (aIsc.Exchange(stop, stopped) != KErrNone)
 			return 19;
+		expected += 240;
+		if (tail != EFull)
+			expected += tail == EShort ? 5 : 20;
+		if (position != expected || peer != expected)
+			return 26;
 	}
 	return KErrNone;
 }
@@ -183,7 +203,9 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 GLDEF_C TInt E32Main() {
 	RMdaifTest driver;
 	RIscTest isc;
-	TInt r = Check(driver, isc);
+	RMdaifTest observer;
+	TInt r = Check(driver, observer, isc);
+	observer.Close();
 	isc.Close();
 	driver.Close();
 	RDebug::Print(_L("PCM tails regression result %d"), r);

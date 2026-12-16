@@ -6,7 +6,6 @@
 _LIT(KMdaifName, "MdaifDriver");
 
 const TUint32 KMdaifDirectory = 0x08000000;
-const TInt KMdaifDirectorySize = 80;
 
 enum TMdaifControl {
 	EMdaifMap = 2
@@ -32,6 +31,7 @@ public:
 	TInt DoCreate(TInt, const TDesC8*, const TVersion& aVersion);
 	TInt Request(TInt aFunction, TAny* a1, TAny* a2);
 private:
+	TMdaifMapping iMapping;
 	DSharedIoBuffer* iDirectory;
 	DSharedIoBuffer* iBuffers;
 };
@@ -71,11 +71,16 @@ TInt DMdaifChannel::DoCreate(TInt, const TDesC8*, const TVersion& aVersion) {
 	if (r != KErrNone)
 		return r;
 
-	r = DSharedIoBuffer::New(iDirectory, Kern::RoundToPageSize(KMdaifDirectorySize), EMapAttrUserRo);
+	r = DSharedIoBuffer::New(iDirectory, Kern::RoundToPageSize(sizeof(TMdaifDirectory)), EMapAttrUserRo);
 	if (r != KErrNone)
 		return r;
 	memclr(reinterpret_cast<TAny*>(iDirectory->iAddress), iDirectory->iSize);
-	return iDirectory->UserMap(process);
+	r = iDirectory->UserMap(process);
+	if (r != KErrNone)
+		return r;
+	iMapping.iBase = iBuffers->iAddress;
+	iMapping.iDirectory = reinterpret_cast<TMdaifDirectory*>(iDirectory->iAddress);
+	return Mdaif::MapDirectory(iMapping);
 }
 
 TInt DMdaifChannel::Request(TInt aFunction, TAny* a1, TAny*) {
@@ -95,7 +100,7 @@ TInt DMdaifChannel::Request(TInt aFunction, TAny* a1, TAny*) {
 	if (r != KErrNone)
 		return r;
 	if (map.iAddress == KMdaifDirectory && !map.iWritable) {
-		if (map.iSize != KMdaifDirectorySize)
+		if (map.iSize != sizeof(TMdaifDirectory))
 			return KErrArgument;
 		return Kern::ThreadRawWrite(client, map.iResult, &iDirectory->iUserAddress, sizeof(TLinAddr));
 	}

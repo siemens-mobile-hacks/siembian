@@ -182,6 +182,8 @@ python3 tools/test-rm170-native.py build/simba-hybrid-rm170-sg2-16m.bin
 
 For a standalone rebuild of the audio drivers and emulator image,
 use the same RM-170 v07.36 inputs with `--rm170-native`.
+After updating the DSP or ISI exports, run `tools/build-kernel.sh` once
+to refresh the import libraries for the standalone audio drivers.
 
 ```sh
 tools/build-hybrid.sh --rm170-native
@@ -192,6 +194,19 @@ Audio tests and standalone builds share one locked directory, `build/audio/`
 by default. Set `SIMBA_AUDIO_TEST_DIR` to override it. Each run replaces
 `test.bin`. Keep the bootstrap, host tools and link libraries in `build/`.
 Do not flash the emulator image to a handset.
+
+The read-only MDAIF directory exposes media progress in entry 2.
+It advances by five for every 240 stereo frames released by the DSP
+input at either mixer rate. MMF uses the difference from the EAP
+counter to estimate queued audio. Receiver audio and DSP fill do
+not advance the media counter. DSP input release precedes physical
+speaker output.
+
+On E71, the factory speaker script waits 200 ms before setting the
+amplifier gain. MDAIF can play silent PCM0 buffers during this wait
+once the DSP input is configured. The first buffer with a nonzero
+sample waits for the gain update. Volume changes during active
+playback keep the refill path running.
 
 On an idle mixer, a stereo 44.1 kHz MP3 can use a second EAP engine
 and feed speaker PCM0 at 44.1 kHz without sample rate conversion.
@@ -211,6 +226,21 @@ The MMF stereo downsampler selects samples without interpolation or
 anti-alias filtering. Other compressed formats and rates have no
 equivalent compatibility path. The speaker rate query is a snapshot.
 Two clients opening simultaneously can race.
+
+During active MP3 playback, seeking restarts that controller's stream.
+Paused players stay paused. The native adapter suspends the stream
+before stopping it while DevSound is still accepting data. After the
+last input buffer, the mixer retains its normal drain. The adapter
+also skips AudioServer's 150 ms wait when the selected stream is MP3.
+MPEG-1 Layer III seeks allow up to 511 bytes of decoder preroll.
+The audible start can differ from the requested time by several frames.
+
+When the last native MP3 stream finishes, AudioServer takes a snapshot
+of the EAP write position and waits for MDAIF to release those frames.
+It checks every 10 ms for up to 16 intervals. This count tracks DSP
+input consumption. It cannot measure the exact speaker output time.
+Paused streams and streams with another mixer client skip this wait.
+The original mixer option keeps the donor's seek and stop behavior.
 
 MIDI uses the independent DSP synthesizer. Its pitch and event timing
 follow the active PCM clock during mixed playback. Starting MIDI first
@@ -243,11 +273,15 @@ NumPy to diagnose MP3 playback separately. Select one variant per run.
 The guest plays a 24 s reference, seeks to 17 s during a second
 playback, compares a 2 s track with a silence-padded copy, then
 pauses and resumes the short track. The host checks both channels
-in 10 ms windows. It compares elapsed time since Play returned with
+in 10 ms windows and measures the final 100 ms tone in 5 ms windows.
+The WAV can omit the pause while the DAC is off,
+so the checker looks for a repeated opening tone across the whole
+paused track. It compares elapsed time since Play returned with
 time since the first audible marker. The reported difference includes
-startup uncertainty. The command exits unsuccessfully while the
-position, seek, resume or tail checks fail, even if the guest exits
-cleanly. Inspect `boot.log` and `test.wav` in the audio build directory
+startup uncertainty and any silence when restarting the stream. Both
+the call and the marker delay must be within 300 ms. The command
+fails if any position, seek, resume or tail check fails, even when
+the guest exits cleanly. Inspect `boot.log` and `test.wav` in the audio build directory
 before the next run. Restore regular startup with `--rm170-native`.
 
 #### EL71 keys in S60
