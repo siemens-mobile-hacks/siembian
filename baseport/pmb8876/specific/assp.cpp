@@ -54,6 +54,7 @@ void Pmb8876Assp::MsTimerTick(TAny* aAssp) {
 	TPU_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
 	Pmb8876Assp& me = *static_cast<Pmb8876Assp*>(aAssp);
 	static_cast<NTimerQ*>(me.iTimerQ)->Tick();
+	Pmb8876ClockTick();
 	me.MsTick();
 }
 

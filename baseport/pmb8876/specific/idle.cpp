@@ -23,10 +23,12 @@ void Pmb8876IdleInit() {
 
 // A DMA transfer needs the SDRAM, so it rules out the light sleep
 static void Sleep() {
+	TUint32 start = STM_TIM0;
 	if (DMAC_EN_CHAN == 0)
 		Pmb8876LightSleep();
 	else
 		Pmb8876WaitForInterrupt();
+	Pmb8876ClockIdle(STM_TIM0 - start);
 }
 
 // The TPU keeps counting with its interrupt masked, and the GPTU counts at the same rate from the sleep start, so the

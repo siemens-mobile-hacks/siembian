@@ -1,4 +1,5 @@
 #include "pmb8876_priv.h"
+#include "governor.h"
 
 // The CPU profiles of the phone firmware: only the ARM and AHB clocks and the EBU clock source change, so no other
 // module needs to be reprogrammed. The EBU must be told when its clock is not the AHB clock (SCU_EBUCLC2) and runs
@@ -16,7 +17,10 @@ const TUint32 KCguPhaseConfig = (1 << CGU_CON0_PHASE1_K1_SHIFT) | (3 << CGU_CON0
 
 static const TUint KCpuLevelHz[] = {52000000, 104000000, 208000000};
 
-static TPmb8876CpuLevel CpuLevel = ECpu104MHz;
+static volatile TPmb8876CpuLevel CpuLevel = ECpu104MHz;
+static TCpuGovernor Governor;
+static TUint32 LastTickUs;
+static TUint32 IdleUs;
 static TBool EbuClockAsync;
 static TNanoWaitHandler KernelNanoWait;
 
@@ -67,9 +71,17 @@ static void SelectCpu104MHz() {
 	SetSdramClockMode(EFalse);
 }
 
-// The kernel calibrates its delay loop once, at the boot CPU clock
+// A clock switch in the tick ISR can shorten a calibrated loop. Time longer waits on the 1 MHz STM.
 static void NanoWait(TUint32 aInterval) {
-	KernelNanoWait((TUint64) aInterval * KCpuLevelHz[CpuLevel] / KHwCpuHz);
+	if (aInterval <= 1000) {
+		KernelNanoWait((aInterval << CpuLevel) / 2);
+		return;
+	}
+
+	TUint32 start = STM_TIM0;
+	TUint32 us = (aInterval - 1) / 1000 + 1;
+	while (STM_TIM0 - start <= us)
+		;
 }
 
 // The phase shifter output needs about a microsecond after power-up
@@ -87,11 +99,24 @@ static void SelectCpu208MHz() {
 void Pmb8876ClockInit() {
 	CGU_CON0 = KCguPhaseConfig;
 	KernelNanoWait = Kern::SetNanoWaitHandler(NanoWait);
+	LastTickUs = STM_TIM0;
 }
 
-EXPORT_C void Pmb8876Assp::SetCpuLevel(TPmb8876CpuLevel aLevel) {
+void Pmb8876ClockIdle(TUint32 aIdleUs) {
+	IdleUs += aIdleUs;
+}
+
+void Pmb8876ClockTick() {
+	TUint32 now = STM_TIM0;
+	TUint32 elapsed = now - LastTickUs;
+	LastTickUs = now;
+	TPmb8876CpuLevel level = Governor.Sample(CpuLevel, elapsed, elapsed - IdleUs);
+	IdleUs = 0;
+	if (level == CpuLevel)
+		return;
+
 	TInt irq = NKern::DisableAllInterrupts();
-	switch (aLevel) {
+	switch (level) {
 		case ECpu52MHz:
 			SelectCpu52MHz();
 			break;
@@ -102,7 +127,7 @@ EXPORT_C void Pmb8876Assp::SetCpuLevel(TPmb8876CpuLevel aLevel) {
 			SelectCpu208MHz();
 			break;
 	}
-	CpuLevel = aLevel;
+	CpuLevel = level;
 	NKern::RestoreInterrupts(irq);
 }
 

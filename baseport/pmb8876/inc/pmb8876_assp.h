@@ -4,12 +4,6 @@
 #include <assp.h>
 #include <pmb8876_norflash.h>
 
-enum TPmb8876CpuLevel {
-	ECpu52MHz,
-	ECpu104MHz,
-	ECpu208MHz
-};
-
 class Pmb8876Assp : public Asic {
 public:
 	IMPORT_C Pmb8876Assp();
@@ -26,7 +20,6 @@ public:
 public:
 	virtual void WaitForRtcOscillator(TUint32 aDelayUs) = 0;
 	IMPORT_C TInt SetPowerOnAlarm(TInt aSecondsFrom2000);
-	IMPORT_C static void SetCpuLevel(TPmb8876CpuLevel aLevel);
 	IMPORT_C static TUint CpuClockInKHz();
 	IMPORT_C static TUint16 RunNorCommand(TNorCommand& aCommand);
 	IMPORT_C static TUint32 NorFlashSize();

@@ -10,7 +10,6 @@
 #include <pmb8876_dif.h>
 #include <pmb8876_display.h>
 #include <pmic.h>
-#include <pmb8876_cpuvote.h>
 #include <display_frame.h>
 
 const TInt KConfigLcdBitsPerPixel = 16;
@@ -50,7 +49,6 @@ const TInt KDmaDesCount = 16;
 const TUint8 KDmaDfcPriority = 3;
 
 _LIT(KLitLcd, "LCD");
-_LIT8(KLitLcd8, "LCD");
 
 NONSHARABLE_CLASS(DLcdPowerHandler) : public DPowerHandler {
 public:
@@ -86,7 +84,6 @@ private:
 private:
 	MDisplayPanel* iPanel;
 	TDifBus iBus;
-	TCpuClockVote iCpuVote;
 	TInt iDmaOffset;
 	TInt iDmaBytes;
 	TInt iDmaRowBytes;
@@ -179,13 +176,10 @@ TInt DLcdPowerHandler::Create() {
 	iPanel = DisplayBoardPanel();
 	if (iPanel == NULL)
 		return KErrNotSupported;
-	TInt r = iCpuVote.Create(KLitLcd8);
-	if (r != KErrNone)
-		return r;
 	const TDisplayGeometry& geometry = iPanel->Geometry();
 	TInt offsetBetweenLines = geometry.iWidth * KConfigLcdBitsPerPixel / 8;
 
-	r = Kern::DynamicDfcQCreate(iDfcQ, KLcdDfcQPriority, KLitLcd);
+	TInt r = Kern::DynamicDfcQCreate(iDfcQ, KLcdDfcQPriority, KLitLcd);
 	if (r != KErrNone)
 		return r;
 
@@ -275,7 +269,6 @@ void DLcdPowerHandler::PowerUp() {
 }
 
 void DLcdPowerHandler::PowerUpLcd() {
-	iCpuVote.Request(ECpu104MHz);
 	iBus.Configure(iPanel->BusTiming());
 	iPanel->Initialise(iBus);
 	Refresh();
@@ -290,7 +283,6 @@ void DLcdPowerHandler::PowerDownLcd() {
 	iPanelOn = EFalse;
 	UpdateBacklight();
 	iPanel->SwitchOff(iBus);
-	iCpuVote.Release();
 }
 
 void DLcdPowerHandler::StopTransfer() {

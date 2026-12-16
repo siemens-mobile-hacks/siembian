@@ -3,7 +3,6 @@
 #include <assp.h>
 #include <pmb8876.h>
 #include <pmb8876_assp.h>
-#include <pmb8876_cpuvote.h>
 #include <pmb8876_clock.h>
 #include <pmb8876_uart.h>
 
@@ -27,14 +26,13 @@ struct TUsartPort {
 	TInt iRxIrq;
 	TInt iTxIrq;
 	TInt iCtsIrq;
-	TLitC8<sizeof("USART0")> iName;
 	TBool iDebug;
 	TUint32 iControl;
 };
 
 static const TUsartPort KUsartPorts[] = {
-	{KHwBaseUsart0, VIC_USART0_RX_IRQ, VIC_USART0_TX_IRQ, VIC_USART0_CTS_IRQ, { 6, "USART0" }, ETrue, USART_CON_FEN},
-	{KHwBaseUsart1, VIC_USART1_RX_IRQ, VIC_USART1_TX_IRQ, VIC_USART1_CTS_IRQ, { 6, "USART1" }, EFalse, 0},
+	{KHwBaseUsart0, VIC_USART0_RX_IRQ, VIC_USART0_TX_IRQ, VIC_USART0_CTS_IRQ, ETrue, USART_CON_FEN},
+	{KHwBaseUsart1, VIC_USART1_RX_IRQ, VIC_USART1_TX_IRQ, VIC_USART1_CTS_IRQ, EFalse, 0},
 };
 
 const TInt KUsartPortCount = sizeof(KUsartPorts) / sizeof(KUsartPorts[0]);
@@ -98,10 +96,8 @@ private:
 	TBool iBound;
 	TUsartWiring iWiring;
 	TBool iDebugUartClaimed;
-	TBool iCpuVoteRegistered;
 	TInt iInInterrupt;
 	TDynamicDfcQue* iDfcQ;
-	TCpuClockVote iCpuVote;
 };
 
 static void GetCommCaps(TDes8& aCaps, TUsartWiring aWiring) {
@@ -172,8 +168,6 @@ DCommPmb8876::~DCommPmb8876() {
 	}
 	if (iDebugUartClaimed)
 		Pmb8876Assp::ReleaseDebugUart();
-	if (iCpuVoteRegistered)
-		iCpuVote.Close();
 	if (iDfcQ != NULL)
 		iDfcQ->Destroy();
 }
@@ -184,10 +178,6 @@ TInt DCommPmb8876::DoCreate(TInt aUnit) {
 	TInt r = Kern::DynamicDfcQCreate(iDfcQ, KUartDfcThreadPriority, KUartDfcThreadName);
 	if (r != KErrNone)
 		return r;
-	r = iCpuVote.Create(iPort->iName);
-	if (r != KErrNone)
-		return r;
-	iCpuVoteRegistered = ETrue;
 	if (iPort->iDebug) {
 		r = Pmb8876Assp::ClaimDebugUart();
 		if (r != KErrNone)
@@ -223,7 +213,6 @@ TDfcQue* DCommPmb8876::DfcQ(TInt aUnit) {
 }
 
 TInt DCommPmb8876::Start() {
-	iCpuVote.Request(ECpu104MHz);
 	iTransmitting = EFalse;
 	USART_ICR(iPort->iBase) = USART_ICR_RX | USART_ICR_TX | USART_ICR_CTS;
 	TUint32 mask = USART_IMSC_RX | USART_IMSC_TX;
@@ -253,7 +242,6 @@ void DCommPmb8876::Stop(TStopMode aMode) {
 	if (aMode == EStopEmergency)
 		return;
 	Kern::PollingWait(IsTxIdle, this, 3, 100);
-	iCpuVote.Release();
 }
 
 // The module has no break command: TXINV inverts the idle (mark) level of TXD into a break

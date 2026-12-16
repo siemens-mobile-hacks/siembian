@@ -7,7 +7,6 @@
 #include <pmb8876_dma.h>
 #include <pmb8876_clock.h>
 #include <pmb8876_mci.h>
-#include <pmb8876_cpuvote.h>
 
 const TUint KMciClockInKhz = 26000;
 const TUint KMciIdentificationKhz = 400;
@@ -32,7 +31,6 @@ const TInt KMciMaxCurrentUa = 100000;
 const TInt KMciInactivitySeconds = 5;
 const TInt KMciNotLockedSeconds = 5;
 _LIT(KMciDeviceName, "SDCard0");
-_LIT8(KMciCpuVoteName, "MCI");
 static const TInt KMciDriveNumbers[] = {1};
 
 class DPmb8876MciStack : public DSDStack {
@@ -80,7 +78,6 @@ private:
 	TBool iWrite;
 	TBool iNoCrc;
 	TDfc iCompletionDfc;
-	TCpuClockVote iCpuVote;
 	TUint32 iBlockedOn;
 	TMMCErr iCompletionErr;
 };
@@ -133,9 +130,6 @@ TInt DPmb8876MciStack::Init() {
 	if (r != KErrNone)
 		return r;
 	iCompletionDfc.SetDfcQ(MMCSocket()->DfcQ());
-	r = iCpuVote.Create(KMciCpuVoteName);
-	if (r != KErrNone)
-		return r;
 	r = Interrupt::Bind(VIC_MCI_INTR0_IRQ, Isr, this);
 	if (r != KErrNone)
 		return r;
@@ -242,7 +236,6 @@ void DPmb8876MciStack::ASSPReset() {
 void DPmb8876MciStack::DoPowerDown() {
 	ASSPReset();
 	MCI_POWER = MCI_POWER_CTRL_POWER_OFF;
-	iCpuVote.Release();
 }
 
 // The card clock and the command and data lines start once the card supply is on; CMD and DAT0 need their
@@ -265,7 +258,6 @@ TMMCErr DPmb8876MciStack::DoPowerUpSM() {
 		MCI_POWER = MCI_POWER_CTRL_POWER_UP;
 		Kern::NanoWait(KMciPowerRampUs * 1000);
 		MCI_POWER = MCI_POWER_CTRL_POWER_ON;
-		iCpuVote.Request(ECpu104MHz);
 		WaitWriteGap();
 		ReportPowerUp();
 	SMF_END

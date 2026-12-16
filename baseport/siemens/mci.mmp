@@ -17,7 +17,6 @@ library				VariantTarget(kapmb8876,lib)
 library				epbussd.lib
 library				elocd.lib
 library				dma2.lib
-library				resman.lib
 epocallowdlldata
 uid					0x1000008d 0x100039e8
 capability			all

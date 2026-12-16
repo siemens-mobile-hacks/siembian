@@ -12,6 +12,16 @@ static void TestL() {
 	if (r != KErrAlreadyExists)
 		User::LeaveIfError(r);
 
+	for (TInt i = 0; i < 2; ++i) {
+		RBusDevComm uart0;
+		User::LeaveIfError(uart0.Open(0));
+		CleanupClosePushL(uart0);
+		RBusDevComm uart1;
+		User::LeaveIfError(uart1.Open(1));
+		CleanupClosePushL(uart1);
+		CleanupStack::PopAndDestroy(2, &uart0);
+	}
+
 	HBufC8* data = HBufC8::NewLC(KTransferSize);
 	data->Des().Fill('Z', KTransferSize);
 	RBusDevComm port;

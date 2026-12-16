@@ -17,7 +17,6 @@ sourcepath			specific
 source				board_display.cpp
 
 library				dma2.lib
-library				resman.lib
 library				VariantTarget(pmic,lib)
 deffile				./~/lcd.def
 nostrictdef

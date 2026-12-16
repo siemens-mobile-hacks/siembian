@@ -1,0 +1,54 @@
+#ifndef PMB8876_GOVERNOR_H
+#define PMB8876_GOVERNOR_H
+
+enum TPmb8876CpuLevel {
+	ECpu52MHz,
+	ECpu104MHz,
+	ECpu208MHz
+};
+
+const TUint32 KCpuBusyTickUs = 2100;
+const TUint32 KCpuBurstUs = 24000;
+const TUint32 KCpuWindowUs = 96000;
+
+class TCpuGovernor {
+public:
+	TPmb8876CpuLevel Sample(TPmb8876CpuLevel aLevel, TUint32 aElapsedUs, TUint32 aBusyUs) {
+		// At 52 MHz respond to one busy tick. At 104 MHz allow periodic decoder bursts.
+		if (aLevel != ECpu208MHz && aBusyUs >= KCpuBusyTickUs && aBusyUs * 2 >= aElapsedUs)
+			iBurstUs += aBusyUs;
+		else
+			iBurstUs = 0;
+		if (iBurstUs && (aLevel == ECpu52MHz || iBurstUs >= KCpuBurstUs)) {
+			iBurstUs = 0;
+			iElapsedUs = 0;
+			iBusyUs = 0;
+			return ECpu208MHz;
+		}
+
+		// Each window runs at one frequency. Express demand in microseconds at 52 MHz.
+		iElapsedUs += aElapsedUs;
+		iBusyUs += aBusyUs;
+		if (iElapsedUs < KCpuWindowUs)
+			return aLevel;
+
+		TUint32 work = iBusyUs << aLevel;
+		TUint32 elapsed = iElapsedUs;
+		iElapsedUs = 0;
+		iBusyUs = 0;
+
+		// Hysteresis in 52 MHz units: 1.5 / 1 for the high band and 5/8 / 3/8 for the middle band.
+		if (work * 2 >= elapsed * 3 || (aLevel == ECpu208MHz && work >= elapsed))
+			return ECpu208MHz;
+		if (work * 8 >= elapsed * 5 || (aLevel != ECpu52MHz && work * 8 >= elapsed * 3))
+			return ECpu104MHz;
+		return ECpu52MHz;
+	}
+
+private:
+	TUint32 iElapsedUs;
+	TUint32 iBusyUs;
+	TUint32 iBurstUs;
+};
+
+#endif
