@@ -50,6 +50,14 @@ static void CheckL() {
 	WaitL(midi);
 	CleanupStack::PopAndDestroy(note);
 	CheckRateL(44100);
+	for (TInt i = 0; i < 2; ++i) {
+		TAudioObserver alert = TAudioObserver();
+		CAudioPlayer* wav = OpenLC(create, i ? _L("z:\\resource\\alert.wav") : _L("z:\\resource\\voice.wav"), alert, 10);
+		wav->Play();
+		WaitL(alert);
+		CleanupStack::PopAndDestroy(wav);
+		CheckRateL(44100);
+	}
 	WaitL(music);
 	CleanupStack::PopAndDestroy(track);
 	User::After(500000);

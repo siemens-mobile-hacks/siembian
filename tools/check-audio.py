@@ -772,6 +772,20 @@ def check_eq_rate_change(wav):
 	print("PCM0 kept its one-frame EQ delay through both PCM1 rate changes")
 
 
+def check_wav_overlay(wav, start, hz):
+	window = [1 - math.cos(2 * math.pi * i / 960) for i in range(960)]
+	for channel in range(2):
+		levels = []
+		for ms in range(start - 50, start + 300, 5):
+			block = struct.unpack_from("<1920h", wav, 44 + ms * 192)[channel::2]
+			side = [v * w for v, w in zip(block, window)]
+			levels.append((amplitude(side, hz), amplitude(side, 1000)))
+		peak = max(tone for tone, music in levels)
+		hits = [i for i, (tone, music) in enumerate(levels) if tone > max(10, peak / 2) and music > 100]
+		if not 200 <= len(hits) * 5 <= 220 or hits[-1] - hits[0] + 1 != len(hits):
+			raise ValueError(f"Expected continuous 210 ms WAV at {hz} Hz on channel {channel}, got {len(hits) * 5} ms")
+
+
 def check_mp3_duration(wav, start, level, window):
 	# Check the two-second 48 kHz track through its end.
 	for ms in range(100, 2101, 100):
@@ -790,7 +804,7 @@ def check_capture(wav, mode, control=None):
 		window = [1 - math.cos(2 * math.pi * i / 2400) for i in range(2400)]
 		start = 0
 		notes = []
-		for hz, standalone in ((440, False), (659, False),
+		for hz, standalone in ((440, False), (659, False), (1200, False), (1600, False),
 				(1320, True), (1320, False), (1800, True)):
 			minimum = 100 if hz == 1320 else 10
 			hits = 0
@@ -804,8 +818,11 @@ def check_capture(wav, mode, control=None):
 				hits = hits + 1 if carrier_ok and alert > max(minimum, 3 * detuned) else 0
 				start += 10
 				if hits == 5:
+					onset = start - hits * 10
+					if hz in (1200, 1600):
+						check_wav_overlay(wav, onset, hz)
 					if hz == 1800:
-						check_mp3_duration(wav, start, alert, window)
+						check_mp3_duration(wav, onset, alert, window)
 					print(f"At {start} ms: 1000 Hz {music:.1f}, {hz} Hz {alert:.1f}")
 					if hz < 1000:
 						notes.append(start)

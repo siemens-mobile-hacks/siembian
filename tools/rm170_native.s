@@ -4,7 +4,7 @@
 .text
 .global init_mixer, add_mixer, close_peer, select_rate, common_rate, open_result, check_slot, check_rate
 
-.global start_error, wait_open
+.global start_error, wait_open, pcm_capabilities
 
 .equ START_OBSERVER, 32
 .equ LINK_STATE, 76
@@ -39,6 +39,124 @@
 .equ LINK_OUT, 104
 .equ OTHER_SLOTS, 0xf83b0ae3
 .equ INVALID_RATE, 0xf8406d3b
+
+.equ DEV_SOUND_CAPABILITIES, 0xf82177cd
+.equ SOUND_GROUP, 6
+.equ SPEAKER_RATE_HZ, 0x80
+.equ NATIVE_RATES, 0x2a
+
+.global pcm_rate, pcm_request, pcm_first_buffer, pcm_next_buffer
+.equ SOURCE_HZ, 76
+.equ SOURCE_CHANNELS, 80
+.equ TARGET_RATE, 96
+.equ TARGET_CHANNELS, 104
+.equ CONVERT, 112
+.equ TARGET_HZ, 116
+.equ REQUEST_SIZE, 32
+.equ NEXT_CONFIG, 0xf8b4fd93
+.equ REQUEST_CALLBACK, 0xf8b4fea5
+.equ NEW_BUFFER, 0xf8b500cc
+.equ LEAVE, 0xf8b5000c
+
+pcm_rate:
+	cmp r0, #0
+	bge rate_selected
+	ldr r1, [sp, #100]
+	cmp r1, #NATIVE_RATES
+	bne unsupported
+	ldr r1, [r4, #SOURCE_HZ]
+	ldr r2, =8000
+	cmp r1, r2
+	bne unsupported
+	ldr r1, [r4, #SOURCE_CHANNELS]
+	ldr r2, [r4, #TARGET_CHANNELS]
+	cmp r1, r2
+	bne unsupported
+	movs r1, #2
+	str r1, [r4, #TARGET_RATE]
+	ldr r1, =11025
+	str r1, [r4, #TARGET_HZ]
+rate_selected:
+	ldr r3, =NEXT_CONFIG
+	bx r3
+unsupported:
+	ldr r3, =NEXT_CONFIG
+	mov lr, r3
+	movs r0, r7
+	ldr r3, =LEAVE
+	bx r3
+
+pcm_request:
+	movs r7, r0
+	ldr r0, [r5, #CONVERT]
+	cmp r0, #0
+	beq request
+	ldr r0, [r5, #SOURCE_HZ]
+	ldr r1, [r5, #TARGET_HZ]
+	cmp r0, r1
+	bhs request
+	@ 8000 to 11025 expands PCM in the same DevSound buffer. Request half, aligned to stereo frames.
+	ldr r0, [r6, #REQUEST_SIZE]
+	lsrs r0, r0, #3
+	lsls r0, r0, #2
+	str r0, [r6, #REQUEST_SIZE]
+request:
+	ldr r0, [r5, #36]
+	ldr r1, [r0]
+	ldr r2, [r1, #24]
+	ldr r3, =REQUEST_CALLBACK
+	bx r3
+
+pcm_first_buffer:
+	ldr r3, =0xf8b4f7ff
+	b pcm_buffer
+pcm_next_buffer:
+	ldr r3, =0xf8b4f8bf
+pcm_buffer:
+	mov lr, r3
+	ldr r1, [r0]
+	lsls r1, r1, #4
+	lsrs r1, r1, #4
+	ldr r2, [r4, #SOURCE_HZ]
+	ldr r3, [r4, #TARGET_HZ]
+	cmp r2, r3
+	bhs allocate
+	lsls r1, r1, #1
+	ldr r2, [r0, #4]
+	cmp r1, r2
+	bls allocate
+	movs r0, #8
+	mvns r0, r0
+	ldr r3, =LEAVE
+	bx r3
+allocate:
+	movs r0, r1
+	ldr r3, =NEW_BUFFER
+	bx r3
+.ltorg
+
+.thumb_func
+pcm_capabilities:
+	push {r3, r4, r5, lr}
+	movs r4, r0
+	ldr r3, =DEV_SOUND_CAPABILITIES
+	blx r3
+	movs r0, #SOUND_GROUP
+	movs r1, #SPEAKER_RATE_HZ
+	movs r2, #0
+	movs r3, #0
+	ldr r5, =HAL_FUNCTION
+	blx r5
+	ldr r1, =44100
+	cmp r0, r1
+	bne keep_rates
+	ldr r0, [r4]
+	movs r1, #NATIVE_RATES
+	ands r0, r1
+	str r0, [r4]
+keep_rates:
+	movs r0, r4
+	pop {r3, r4, r5, pc}
 
 start_error:
 	ldr r0, [r5, #START_OBSERVER]

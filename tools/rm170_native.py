@@ -9,7 +9,7 @@ DRIVER = 0xF83B29D0
 CODE = 0x3B2B00
 
 
-def install(core, out, dropped, directory):
+def install(core, out, dropped, directory, hal_function):
 	if hashlib.sha256(core).hexdigest() != CORE_SHA256:
 		raise SystemExit("native playback requires the RM-170 v07.36 donor with the SIP startup fix")
 	if DRIVER not in dropped or dropped[DRIVER][0][-1].lower() != "aamdaifdriver.ldd":
@@ -19,7 +19,7 @@ def install(core, out, dropped, directory):
 	obj = directory / "native.o"
 	elf = directory / "native.elf"
 	binary = directory / "native.bin"
-	subprocess.run(["arm-none-eabi-as", source, "-o", obj], check=True)
+	subprocess.run(["arm-none-eabi-as", "--defsym", f"HAL_FUNCTION={hal_function}", source, "-o", obj], check=True)
 	subprocess.run(["arm-none-eabi-ld", "-Ttext", hex(0xF8000000 + CODE), "-e", "0", "-o", elf, obj], check=True)
 	subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", "-j", ".text", elf, binary], check=True)
 	symbols = {}
@@ -45,6 +45,17 @@ def install(core, out, dropped, directory):
 			raise SystemExit(f"Thumb call to {name} out of range")
 		patch(offset, original, struct.pack("<HH", 0xf000 | ((delta >> 11) & 2047), 0xf800 | (delta & 2047)))
 
+	def jump(offset, original, name):
+		# ldr r3, [pc, #0] / bx r3 / Thumb address, followed by padding
+		code = struct.pack("<HHI", 0x4b00, 0x4718, 0xF8000001 + symbols[name])
+		patch(offset, original, code + bytes(len(bytes.fromhex(original)) - len(code)))
+
+	jump(0xB4FD88, "0028 02da 3800 00f0 3ee9", "pcm_rate")
+	jump(0xB4FE9C, "0700 686a 0168 8a69", "pcm_request")
+	jump(0xB4F7F4, "0068 0001 0009 00f0 68ec", "pcm_first_buffer")
+	jump(0xB4F8B4, "0068 0001 0009 00f0 08ec", "pcm_next_buffer")
+	# MMFAudioOutput calls MMFDevSound::Capabilities through this import.
+	patch(0xB500A0, "cd77 21f8", struct.pack("<I", 0xF8000001 + symbols["pcm_capabilities"]))
 	# A rejected start can arrive before an error observer is registered.
 	# Wake the waiting factory in the stopped state and release the slot before leaving.
 	call(0x3B0DF0, "286a 0168", "start_error")

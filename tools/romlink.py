@@ -294,7 +294,14 @@ def main() -> None:
 	if args.rm170_native:
 		from pathlib import Path
 		import rm170_native
-		rm170_native.install(donor.data, out, dropped, Path(args.output).parent)
+		euser = ours_by_name.get("euser.dll")
+		if not euser or ours.u32(euser[3] + IMG_EXPORT_DIR_COUNT) < 1213:
+			raise SystemExit("native playback requires euser.dll export 1213 (UserSvr::HalFunction)")
+		hal_function = exports(ours, euser[3])[1213 - 1]
+		code = ours.u32(euser[3] + IMG_CODE_ADDRESS)
+		if not code <= (hal_function & ~1) < code + ours.u32(euser[3] + IMG_CODE_SIZE):
+			raise SystemExit("invalid UserSvr::HalFunction address in euser.dll")
+		rm170_native.install(donor.data, out, dropped, Path(args.output).parent, hal_function)
 
 	# Merged root directory: the donor tree without dropped files, then ours, our --keep-both names renamed.
 	tree = {}

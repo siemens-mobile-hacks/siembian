@@ -3,7 +3,7 @@ import argparse
 from pathlib import Path
 import struct
 
-from romlink import ROM_BASE, Rom
+from romlink import ROM_BASE, Rom, exports
 from unicorn import Uc, UC_ARCH_ARM, UC_HOOK_CODE, UC_MODE_ARM
 from unicorn.arm_const import (
 	UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2,
@@ -56,6 +56,87 @@ def main():
 		assert cpu.reg_read(UC_ARM_REG_PC) == end
 		assert cpu.reg_read(UC_ARM_REG_SP) == STACK
 		return cpu.reg_read(UC_ARM_REG_R0)
+
+	euser = next(addr for path, _, _, addr, _ in rom.files() if path[-1].lower() == "euser.dll")
+	hal = exports(rom, euser)[1213 - 1] & ~1
+
+	caps = FORMAT
+
+	def capabilities(cpu, _address, _size, _data):
+		assert cpu.reg_read(UC_ARM_REG_R0) == caps and cpu.reg_read(UC_ARM_REG_R1) == STREAM
+		cpu.mem_write(caps, struct.pack("<4I", rates, 2, 3, 4096))
+		cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+	def speaker_rate(cpu, _address, _size, _data):
+		assert cpu.reg_read(UC_ARM_REG_R0) == 6 and cpu.reg_read(UC_ARM_REG_R1) == 0x80
+		assert cpu.reg_read(UC_ARM_REG_R2) == cpu.reg_read(UC_ARM_REG_R3) == 0
+		cpu.reg_write(UC_ARM_REG_R0, hz)
+		cpu.reg_write(UC_ARM_REG_PC, cpu.reg_read(UC_ARM_REG_LR))
+
+	cpu.hook_add(UC_HOOK_CODE, capabilities, begin=0xf82177cc, end=0xf82177cc)
+	cpu.hook_add(UC_HOOK_CODE, speaker_rate, begin=hal, end=hal)
+	for hz, rates, expected in ((44100, 0x67f, 0x2a), (44100, 0x60, 0x20),
+			(48000, 0x67f, 0x67f), (0, 0x67f, 0x67f), (-5, 0x67f, 0x67f)):
+		cpu.reg_write(UC_ARM_REG_R0, FORMAT)
+		cpu.reg_write(UC_ARM_REG_R1, STREAM)
+		cpu.reg_write(UC_ARM_REG_SP, STACK)
+		cpu.reg_write(UC_ARM_REG_LR, RETURN | 1)
+		cpu.emu_start(0xf8b5009c, RETURN, count=100)
+		assert cpu.reg_read(UC_ARM_REG_PC) == RETURN and cpu.reg_read(UC_ARM_REG_SP) == STACK
+		assert cpu.reg_read(UC_ARM_REG_R0) == FORMAT
+		assert cpu.mem_read(FORMAT, 16) == struct.pack("<4I", expected, 2, 3, 4096)
+
+	leave = 0xf8b5000c
+	allocate = 0xf8b500cc
+	cpu.reg_write(UC_ARM_REG_R4, STREAM)
+	cpu.reg_write(UC_ARM_REG_R7, -5)
+	for source, mask, channels, output_channels, target in (
+		(8000, 0x2a, 1, 1, 11025), (8000, 0x2a, 2, 2, 11025),
+		(8000, 0x2a, 1, 2, 0), (8000, 0x2a, 2, 1, 0),
+		(8000, 0x20, 1, 1, 0), (6000, 0x2a, 1, 1, 0),
+	):
+		put(STACK + 100, mask)
+		put(STREAM + 76, source)
+		put(STREAM + 80, channels)
+		put(STREAM + 104, output_channels)
+		put(STREAM + 116, 0)
+		result = run(0xf8b4fd88, 0xf8b4fd92 if target else leave, -1, 0, 0)
+		if target:
+			assert get(STREAM + 96) == 2 and get(STREAM + 116) == target
+		else:
+			assert result == 0xfffffffb
+			assert cpu.reg_read(UC_ARM_REG_LR) == 0xf8b4fd93
+
+	put(STREAM + 36, SERVER)
+	put(SERVER, SERVER + 4)
+	put(SERVER + 28, RETURN | 1)
+	cpu.reg_write(UC_ARM_REG_R5, STREAM)
+	for source, target, size, request in (
+		(8000, 11025, 2048, 1024), (8000, 11025, 2047, 1020),
+		(48000, 44100, 2048, 2048),
+	):
+		put(STREAM + 76, source)
+		put(STREAM + 112, 1)
+		put(STREAM + 116, target)
+		put(FORMAT + 32, size)
+		cpu.reg_write(UC_ARM_REG_SP, STACK)
+		cpu.reg_write(UC_ARM_REG_R0, 42)
+		cpu.reg_write(UC_ARM_REG_R6, FORMAT)
+		cpu.emu_start(0xf8b4fe9d, RETURN, count=100)
+		assert cpu.reg_read(UC_ARM_REG_PC) == RETURN
+		assert cpu.reg_read(UC_ARM_REG_LR) == 0xf8b4fea9
+		assert cpu.reg_read(UC_ARM_REG_R7) == 42
+		assert cpu.reg_read(UC_ARM_REG_R1) == FORMAT and get(FORMAT + 32) == request
+
+		for entry, resume in ((0xf8b4f7f4, 0xf8b4f7ff), (0xf8b4f8b4, 0xf8b4f8bf)):
+			put(FORMAT, 0x20000000 | request)
+			put(FORMAT + 4, size)
+			expected = request * 2 if source == 8000 else request
+			assert run(entry, allocate, FORMAT, 0, 0) == expected
+			assert cpu.reg_read(UC_ARM_REG_LR) == resume
+			if source == 8000:
+				put(FORMAT + 4, expected - 1)
+				assert run(entry, leave, FORMAT, 0, 0) == 0xfffffff7
 
 	for rate, kind, direction, slot in (
 		(32, 0, 1, 6), (64, 0, 1, 6), (32, 3, 1, 0), (64, 3, 1, 0),
@@ -211,7 +292,7 @@ def main():
 			assert get(MIX48 + 52) == get(MIX48 + 56) == 0
 			run(0xf83b79a6, release, 0, 0, 0)
 			assert not bindings and get(MIX48 + 48) == get(MIX44 + 48) == 0
-	print("PASS RM-170 slots, mixer switching, active clients, IPC failure and open fallback")
+	print("PASS RM-170 MMF rates, slots, mixer switching, active clients, IPC failure and open fallback")
 
 
 if __name__ == "__main__":
