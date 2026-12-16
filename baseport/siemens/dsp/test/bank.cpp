@@ -92,6 +92,15 @@ static TInt CheckSlots() {
 		if (ThePacket[2 + i] != expected)
 			return 21;
 	}
+	TheSynth.StartSlot(ThePacket, 0, 50, 1200);
+	if (ThePacket[0] != 0x1000 || ThePacket[1] != 0x4001 || ThePacket[62] != 0x901f || ThePacket[63] != 0x4001)
+		return 29;
+	TheSynth.StartSlot(ThePacket, 0, 50, 1200);
+	if (ThePacket[0] != 0x9020 || ThePacket[1] != 0x4001)
+		return 30;
+	TheSynth.StartSlot(ThePacket, 15, 50, 1200);
+	if (ThePacket[0] != 0x9000 || ThePacket[1] != 0x5f01)
+		return 31;
 	TheSynth.StartSlot(ThePacket, 15, 50, 1200);
 	if (TheSynth.Event(0x80, 69, 0) != KErrNone || ThePacket[0] != 0x8000)
 		return 25;

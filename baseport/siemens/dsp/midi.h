@@ -26,6 +26,7 @@ private:
 		TBool iHeld;
 		const TUint16* iInstrument;
 	};
+	void ResetPass();
 	TUint16* Append(TInt aCount, TInt aLast);
 	TInt NoteOn(TInt aChannel, TInt aKey, TInt aVelocity);
 	TInt NoteOff(TInt aChannel, TInt aKey);

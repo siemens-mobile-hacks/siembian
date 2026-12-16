@@ -32,18 +32,22 @@ const TUint16 KEmpty = 0xb800;
 
 void TMidiSynth::Reset(TInt aRateHz) {
 	memclr(iVoices, sizeof(iVoices));
+	iRateHz = aRateHz;
+	iMasterVolume = 15;
+	iVolumeVoice = KVoices;
+	iBalance = 0;
+	iPitchCents = 0;
+	ResetPass();
+}
+
+void TMidiSynth::ResetPass() {
 	memclr(iChannels, sizeof(iChannels));
 	for (TInt i = 0; i < 16; ++i) {
 		iChannels[i].iVolume = 100;
 		iChannels[i].iPan = 64;
 	}
-	iRateHz = aRateHz;
-	iMasterVolume = 15;
-	iVolumeVoice = KVoices;
-	iBalance = 0;
 	iPanVoice = KVoices;
 	iPitchVoice = KVoices;
-	iPitchCents = 0;
 	iNext = 0;
 	iUpdate = 0;
 }
@@ -59,13 +63,7 @@ TBool TMidiSynth::EndPass() {
 		words[1] = KEnd | i;
 		iVoices[i].iVelocity = 0;
 	}
-	TInt volume = iMasterVolume;
-	TInt balance = iBalance;
-	TInt pitch = iPitchCents;
-	Reset(iRateHz);
-	iMasterVolume = volume;
-	iBalance = balance;
-	iPitchCents = pitch;
+	ResetPass();
 	return ETrue;
 }
 
@@ -228,9 +226,15 @@ TInt TMidiSynth::NoteOff(TInt aChannel, TInt aKey) {
 }
 
 TInt TMidiSynth::Update(TInt aChannel, TInt aControl, TInt& aVoice) {
+	TBool mute = aChannel == KAllChannels && aControl == EVolume && !iMasterVolume;
 	for (; aVoice < KVoices; ++aVoice) {
 		TVoice& voice = iVoices[aVoice];
-		if (!voice.iVelocity || (aChannel != KAllChannels && voice.iChannel != aChannel) || (aControl == ESustain && !voice.iHeld))
+		// Released voices can still sound on the DSP after a repeat.
+		if (!voice.iVelocity && !(mute && voice.iInstrument))
+			continue;
+		if (aChannel != KAllChannels && voice.iChannel != aChannel)
+			continue;
+		if (aControl == ESustain && !voice.iHeld)
 			continue;
 		TInt size = aControl == EPitchBend ? 4 : (aControl == EVolume || aControl == EPan ? 2 : 1);
 		TUint16* words = Append(size, 0);
@@ -240,6 +244,8 @@ TInt TMidiSynth::Update(TInt aChannel, TInt aControl, TInt& aVoice) {
 			Pitch(words, aVoice);
 		} else if (aControl == EVolume) {
 			Volume(words, aVoice);
+			if (!voice.iVelocity)
+				voice.iInstrument = NULL;
 		} else if (aControl == EPan) {
 			Pan(words, aVoice);
 		} else {
