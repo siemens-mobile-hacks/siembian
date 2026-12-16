@@ -161,10 +161,66 @@ export SIMBA_DONOR=/path/to/RM-170
 tools/build-hybrid.sh --rm170
 ```
 
-Audio tests reuse `build/audio/` under a single lock. Set
-`SIMBA_AUDIO_TEST_DIR` to select a different output directory, for example
-`export SIMBA_AUDIO_TEST_DIR="/tmp/simba-$(id -u)"`. Keep the bootstrap,
-host tools and link libraries in `build/`.
+The regular `--rm170` build keeps Nokia's 48 kHz media mixer. Use this
+build for normal playback. It uses the DSP and ISI drivers from the
+kernel build. After changing those drivers, refresh them before running
+`tools/build-hybrid.sh --rm170` again.
+
+```sh
+python3 tools/mmpbuild.py build -I baseport/siemens baseport/siemens/dsp.mmp baseport/siemens/isi.mmp
+```
+
+#### Experimental native playback
+
+With the same RM-170 v07.36 inputs, build an emulator fullflash and
+check the linked code with the Python Unicorn package installed.
+
+```sh
+tools/build-hybrid.sh --rm170-native
+python3 tools/test-rm170-native.py "${SIMBA_AUDIO_TEST_DIR:-build/audio}/test.bin"
+```
+
+Audio tests and native builds share one locked directory, `build/audio/`
+by default. Set `SIMBA_AUDIO_TEST_DIR` to override it. Each run replaces
+`test.bin`. Keep the bootstrap, host tools and link libraries in `build/`.
+Do not flash the emulator image to a handset.
+
+On an idle mixer, a stereo 44.1 kHz MP3 can use a second EAP engine
+and feed speaker PCM0 at 44.1 kHz without sample rate conversion.
+The second engine costs RAM even while idle. If opening the native
+link fails, the mixer retries once at 48 kHz. A running mixer keeps
+its rate until idle.
+
+| Playback order | Speaker | Conversion |
+| --- | --- | --- |
+| 44.1 kHz stereo MP3 alone or with another such track | 44.1 kHz | Neither track needs conversion |
+| 44.1 kHz stereo MP3 then 48 kHz stereo MP3 | 44.1 kHz | Nokia MMF converts the second track after decoding |
+| 48 kHz stereo MP3 then 44.1 kHz stereo MP3 | 48 kHz | Nokia EAP converts the second track |
+| Native music then 48 kHz PCM16 WAV | 44.1 kHz | MMF converts the alert to 44.1 kHz |
+| Native music then 8 kHz PCM16 WAV with unchanged channel count | 44.1 kHz | MMF requests half a buffer and converts the alert to 11.025 kHz |
+
+The MMF stereo downsampler selects samples without interpolation or
+anti-alias filtering. Other compressed formats and rates have no
+equivalent compatibility path. The speaker rate query is a snapshot.
+Two clients opening simultaneously can race.
+
+MIDI uses the independent DSP synthesizer. Its pitch and event timing
+follow the active PCM clock during mixed playback. Starting MIDI first
+keeps the speaker at 48 kHz when music joins.
+
+At 44.1 kHz the user EQ runs in software before the DSP. Bypassing
+it leaves the factory speaker script and ASP calibration active.
+Measure user EQ gain at the PCM input to the DSP. Speaker captures
+include level-dependent factory processing and differ between rates.
+
+Run `tools/build-hybrid.sh --rm170-native-test` with ffmpeg available
+to build and boot the MMF regression. It checks the speaker rate,
+MIDI in both start orders, WAV alerts and simultaneous stereo MP3s
+in the combinations above. The host checks captured tones and
+durations. The Unicorn test exercises mixer selection, recovery and
+decoded frame conversion with simulated DevSound, HAL, IPC and decoder
+calls. Rebuild with `--rm170-native` after testing to restore regular
+startup.
 
 #### EL71 keys in S60
 
