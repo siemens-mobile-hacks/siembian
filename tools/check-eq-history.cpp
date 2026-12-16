@@ -101,20 +101,20 @@ int main() {
 		if (fit.Fit(gains) != KErrNone)
 			return 1;
 		if (&profile == profiles) {
-			// EL71 software EQ before extracting the shared band recurrence, revision 5b845af.
-			const TInt16 expected[] = {
-				32767, -2455, -5885, 4437, 3160, 456, 1734, 1737, 598, 258, 104, -265, -475, -527, -576, -602
+			const TInt16 expected[][16] = {
+				{ 32767, -2455, -5885, 4437, 3160, 456, 1734, 1737, 598, 258, 104, -265, -475, -527, -576, -602 },
+				{ 32767, -3425, -4508, 5927, 1800, 631, 2484, 1064, 186, 260, -241, -558, -553, -630, -663, -623 }
 			};
-			TUint16 impulse[2 * (sizeof(expected) / sizeof(expected[0]))] = { 32767 };
-			auto software = initial;
-			software.Process(impulse, sizeof(impulse) / sizeof(impulse[0]));
-			int index = 0;
-			for (TInt16 sample : expected) {
-				if (TInt16(impulse[index]) != sample || impulse[index + 1] != 0) {
-					fprintf(stderr, "Software EQ impulse mismatch at frame %d\n", index / 2);
-					return 1;
+			for (int rate = 0; rate < 2; ++rate) {
+				TUint16 impulse[32] = { 32767 };
+				auto software = initial;
+				software.Process(impulse, 32, rate == 1);
+				for (int frame = 0; frame < 16; ++frame) {
+					if (TInt16(impulse[2 * frame]) != expected[rate][frame] || impulse[2 * frame + 1] != 0) {
+						fprintf(stderr, "Software EQ impulse mismatch at %d Hz frame %d\n", rate ? 44100 : 48000, frame);
+						return 1;
+					}
 				}
-				index += 2;
 			}
 			if (CheckTransitions(initial, fit, effects))
 				return 1;

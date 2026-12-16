@@ -2,7 +2,6 @@
 #include "isi.h"
 #include "tone.h"
 
-const TInt KRate = 48000;
 const TInt KSequenceOffset = EIsiData + 30;
 const TInt KDefaultUnitMs = 10;
 
@@ -29,7 +28,7 @@ static const TUint16 KNoteHz[] = {
 const TInt KNoteCount = sizeof(KNoteHz) / sizeof(KNoteHz[0]);
 const TInt KDrainBlocks = 13;
 
-static TInt Sine(TInt& aPhase, TInt aFrequency) {
+static TInt Sine(TInt& aPhase, TInt aFrequency, TInt aRateHz) {
 	static const TInt16 KQuarter[] = {
 		0, 101, 201, 301, 401, 501, 601, 700, 799, 897, 995, 1092,
 		1189, 1285, 1380, 1474, 1567, 1660, 1751, 1842, 1931, 2019, 2106, 2191,
@@ -38,10 +37,10 @@ static TInt Sine(TInt& aPhase, TInt aFrequency) {
 		3784, 3822, 3857, 3889, 3920, 3948, 3973, 3996, 4017, 4036, 4052, 4065,
 		4076, 4085, 4091, 4095, 4096
 	};
-	TInt index = aPhase * 256 / KRate;
+	TInt index = aRateHz == 44100 ? aPhase * 256 / 44100 : aPhase * 256 / 48000;
 	aPhase += aFrequency;
-	if (aPhase >= KRate)
-		aPhase -= KRate;
+	if (aPhase >= aRateHz)
+		aPhase -= aRateHz;
 	TInt offset = index & 63;
 	TInt sample = KQuarter[(index & 64) ? 64 - offset : offset];
 	return (index & 128) ? -sample : sample;
@@ -94,7 +93,7 @@ static TBool ValidateNotes(const TUint8* aCode, TInt aLength) {
 	return loop < 0 && notes > 0;
 }
 
-TBool TTone::Start(const TIsiFrame& aRequest) {
+TBool TTone::Start(const TIsiFrame& aRequest, TInt aRateHz) {
 	if (IsActive() || aRequest.iLength < KSequenceOffset + 5)
 		return EFalse;
 	const TUint8* data = aRequest.iData + EIsiData;
@@ -134,7 +133,7 @@ TBool TTone::Start(const TIsiFrame& aRequest) {
 		++pos;
 		iFrequency[0] = code[pos] | (code[pos + 1] << 8);
 		iFrequency[1] = code[pos + 2] | (code[pos + 3] << 8);
-		if (!iFrequency[0] || iFrequency[0] >= KRate / 2 || iFrequency[1] >= KRate / 2)
+		if (!iFrequency[0] || iFrequency[0] >= aRateHz / 2 || iFrequency[1] >= aRateHz / 2)
 			return EFalse;
 		for (TInt i = 0; i < 2; ++i) {
 			if (iFrequency[i] && (iFrequency[i] < 51 || iFrequency[i] >= 4000))
@@ -153,6 +152,7 @@ TBool TTone::Start(const TIsiFrame& aRequest) {
 	iRequest.iSenderSession = aRequest.iSenderSession;
 	iRequest.iLength = KSequenceOffset + length;
 	memcpy(iRequest.iData, aRequest.iData, iRequest.iLength);
+	iRateHz = aRateHz;
 	iRemaining = 0;
 	iTail = 0;
 	return ETrue;
@@ -228,13 +228,13 @@ void TTone::Mix(TUint16* aBuffer, TInt aWords) {
 	}
 	for (TInt i = 0; i < aWords; i += 2) {
 		if (!iRemaining && Next() && iRemaining > 0)
-			iRemaining *= KRate / 1000;
+			iRemaining = (iRemaining * (iRateHz / 100) + 5) / 10;
 		if (!iRemaining) {
 			if (++iTail == KDrainBlocks)
 				Stop(ETrue);
 			return;
 		}
-		TInt sample = Sine(iPhase[0], iFrequency[0]) + Sine(iPhase[1], iFrequency[1]);
+		TInt sample = Sine(iPhase[0], iFrequency[0], iRateHz) + Sine(iPhase[1], iFrequency[1], iRateHz);
 		for (TInt channel = 0; channel < 2; ++channel) {
 			TInt value = TInt16(aBuffer[i + channel]) + sample;
 			aBuffer[i + channel] = Max(-32768, Min(32767, value));

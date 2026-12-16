@@ -69,11 +69,11 @@ def run_guest(directory, mode, image="test.bin"):
 		trace = (directory / "emu.log").read_text(errors="replace")
 		mono = re.findall(r"WRITE\[1\] 42: (..)", trace)
 	if mode == "tails":
-		if mono != ["02", "00"] * 11:
+		if mono != ["02", "00"] * 17:
 			raise ValueError(f"Expected one speaker enable and disable per stream, got {mono}")
 	elif mode in ("click", "isi", "mixer"):
 		triggers = [value for value in mono if int(value, 16) & 8]
-		expected = ["0A"] * 4 if mode == "mixer" else ["08"] * 2
+		expected = ["0A"] * 6 if mode == "mixer" else ["08"] * 2
 		if triggers != expected:
 			raise ValueError(f"Unexpected PASIC click writes {triggers}")
 		print(f"PASIC triggers {triggers}")
@@ -1165,6 +1165,24 @@ def check_dtmf_sequence(wav, mixer_start):
 		print(f"Channel {channel}: digit 9, rest, held digit 7 over continuous PCM")
 
 
+def check_native_speaker_response(wav, end):
+	# These are end-to-end speaker measurements with factory ASP settings, not EQ coefficients.
+	bass = 0.662 if os.environ.get("BOARD") == "siemens-e71" else 0.436
+	bands = ((1, bass, 0.06), (5, 1.356, 0.04), (20, 0.564, 0.015), (78, 1.455, 0.02), (305, 0.518, 0.012))
+	window = [1 - math.cos(2 * math.pi * i / 9600) for i in range(9600)]
+	for channel in range(2):
+		levels = []
+		for ms in (end - 850, end - 350):
+			raw = struct.unpack_from("<19200h", wav, 44 + ms * 192)
+			levels.append([v * w for v, w in zip(raw[channel::2], window)])
+		for cycles, expected, tolerance in bands:
+			hz = cycles * 44100 / 960
+			plain, filtered = (amplitude(side, hz) for side in levels)
+			if plain < 2 or abs(filtered / plain - expected) > tolerance:
+				raise ValueError(f"Native speaker response at {hz} Hz on channel {channel}: {plain:.2f} to {filtered:.2f}")
+			print(f"Native speaker after factory processing, channel {channel}: {hz:.2f} Hz {20 * math.log10(filtered / plain):+.2f} dB")
+
+
 def check_mixer(wav, control):
 	# The mono fixture changes volume after twelve 40 ms buffers. Check two periods per window.
 	for start in range(100, 1000, 4):
@@ -1193,21 +1211,55 @@ def check_mixer(wav, control):
 	end = (len(wav) - 44) // 192
 	window = [1 - math.cos(2 * math.pi * i / 2400) for i in range(2400)]
 	onsets = []
-	for ms in range(2200, end - 50, 5):
+	check_native_speaker_response(wav, end)
+	eq_start = end - 1000
+	for ms in range(2200, eq_start, 5):
 		samples = struct.unpack_from("<4800h", wav, 44 + ms * 192)
 		left = [x * w for x, w in zip(samples[::2], window)]
-		if amplitude(left, 697) > max(10, 0.05 * amplitude(left, 1000)):
+		media = max(amplitude(left, 1000), amplitude(left, 44100 / 48))
+		if min(amplitude(left, 697), amplitude(left, 1209)) > max(10, 0.03 * media):
 			if not onsets or ms - last > 100:
 				onsets.append(ms + 25)
 			last = ms
-	if len(onsets) < 3:
+	if len(onsets) < 4:
 		raise ValueError(f"Missing DTMF onsets: {onsets}")
-	mixer_start, repeat = onsets[-2:]
+	mixer_start, repeat, native = onsets[-3:]
 	second = repeat - mixer_start
 	check_tones(wav, mixer_start - 630, (697, 1000, 1209))
 	check_dtmf_sequence(wav, mixer_start)
 	for onset in (mixer_start, repeat):
 		check_click(wav, onset + 130, onset + 300, 1000)
+	carrier = 44100 / 48
+	check_click(wav, native + 140, native + 320, carrier)
+	native_window = [1 - math.cos(2 * math.pi * i / 3840) for i in range(3840)]
+	for offset, expected in ((80, (697, 1209)), (365, (852, 1477)), (580, ())):
+		samples = struct.unpack_from("<7680h", wav, 44 + (native + offset) * 192)
+		for channel in range(2):
+			side = [v * w for v, w in zip(samples[channel::2], native_window)]
+			for hz in (carrier, 697, 1209, 852, 1477):
+				level = amplitude(side, hz)
+				if (level > 10) != (hz == carrier or hz in expected):
+					raise ValueError(f"Unexpected native {hz} Hz level {level:.1f} at {native + offset} ms on channel {channel}")
+	print("DTMF and KeyClick over native 44.1 kHz PCM")
+	window_10ms = [1 - math.cos(2 * math.pi * i / 480) for i in range(480)]
+	for channel in range(2):
+		levels = []
+		for ms in range(native + 650, eq_start):
+			samples = struct.unpack_from("<960h", wav, 44 + ms * 192)
+			side = [v * w for v, w in zip(samples[channel::2], window_10ms)]
+			levels.append(amplitude(side, 5000))
+		peak = max(levels, default=0)
+		if peak < 10:
+			raise ValueError(f"Missing software tone on channel {channel}")
+		active = [i for i, level in enumerate(levels) if level > peak / 2]
+		if not 149 <= len(active) <= 153 or active[-1] - active[0] + 1 != len(active):
+			raise ValueError(f"Discontinuous or mistimed software tone on channel {channel}, {len(active)} ms")
+		center = native + 650 + active[0] + 35
+		samples = struct.unpack_from("<7680h", wav, 44 + center * 192)
+		side = [v * w for v, w in zip(samples[channel::2], native_window)]
+		if amplitude(side, carrier) < 10 or amplitude(side, 5000) < peak / 2:
+			raise ValueError(f"Incorrect PCM or software tone pitch on channel {channel}")
+		print(f"Native software tone on channel {channel}, 5000 Hz for {len(active)} ms")
 	reference = {}
 	for offset, expected in [
 		(80, (1000, 697, 1209)),
@@ -1483,6 +1535,42 @@ def check_tails(wav):
 				raise ValueError(f"MDAIF EQ transition phase {phase:.4f} on channel {channel} at {ms} ms")
 		print(f"MDAIF EQ trial {trial} channel {channel} restored bypass and re-enabled EQ")
 
+	reference_tail = {}
+	for tail, padded in ((0, False), (240, False), (240, True)):
+		for rate, other in ((44100, 48000), (48000, 44100)):
+			start = next((i for i in range(cursor, len(right)) if abs(right[i]) > 10), None)
+			if start is None:
+				raise ValueError(f"Missing {rate} Hz stream")
+			frames = 12 * 960 + tail
+			end = start + round(frames * 48000 / rate)
+			tone = right[start + 960:end - 960]
+			level = amplitude(tone, rate / 24)
+			if level < 10 or amplitude(tone, other / 24) > level * 0.1:
+				raise ValueError(f"Wrong PCM pitch at {rate} Hz")
+			if amplitude(right[end - 480:end - 96], rate / 24) < level * 0.8:
+				raise ValueError(f"Truncated {rate} Hz stream")
+			padding = (720 if padded else 80) if tail else 0
+			drained = end + round(padding * 48000 / rate)
+			if end + 2400 > len(right) or max(map(abs, right[drained + 144:end + 2400])) > 10:
+				raise ValueError(f"Repeated {rate} Hz tail")
+			if tail:
+				# The speaker can retain a DC offset while the DSP plays the zero padding.
+				levels = []
+				for i in range(end + 48, drained + 48, 48):
+					window = right[i:i + 96]
+					mean = sum(window) / len(window)
+					levels.append(amplitude([v - mean for v in window], rate / 24) / level)
+				if max(levels) > 0.1:
+					raise ValueError(f"Repeated {rate} Hz tone after final block: {levels}")
+				if padded:
+					if abs(levels[0] - reference_tail[rate]) > 0.05:
+						raise ValueError(f"Different {rate} Hz decay with explicit padding")
+				else:
+					reference_tail[rate] = levels[0]
+				print(f"{rate} Hz padded={padded}, residual {max(levels):.3f}")
+			cursor = end + 2400
+			print(f"MDAIF {rate} Hz, {frames} frames, {rate / 24} Hz tone")
+
 
 def check_underrun(wav):
 	end = (len(wav) - 44) // 192
@@ -1512,9 +1600,9 @@ def check_underrun(wav):
 		mono = []
 		for ms in range(2240, end - 4, 4):
 			block = struct.unpack_from("<384h", wav, 44 + ms * 192)[channel::2]
-			# A partial onset cannot distinguish 500 Hz from 1 kHz. Measure a full 2 ms from the first signal.
+			# A partial onset or decaying tail cannot establish the frequency. Require a full 2 ms of signal.
 			start = next((i for i in range(96) if abs(block[i]) > 10), None)
-			if start is None:
+			if start is None or max(map(abs, block[start + 95:])) <= 10:
 				mono.append("-")
 				continue
 			old = amplitude(block[start:start + 96], 500)

@@ -32,9 +32,9 @@ enum TMdaifOperation {
 };
 
 const TUint16 KMdaifRate8000 = 0x0002;
+const TUint16 KMdaifRate44100 = 0x0100;
 const TUint16 KMdaifRate48000 = 0x0200;
 const TInt KMdaifTimeoutMs = 100;
-const TInt KMdaifRefillMs = 7;
 const TInt KReceiverDrainBlocks = 3;
 const TInt KSpeakerPrimeWords = KMdaifBufferSize / sizeof(TInt32);
 const TInt KSpeakerPrimeMs = 24;
@@ -86,7 +86,7 @@ private:
 	};
 	TInt iSlot;
 	TRoute iRoute;
-	TBool iReceiver;
+	TUint16 iRate;
 	TBool iReceiverMuted;
 	TBool iAttached;
 	TBool iOpening;
@@ -269,7 +269,7 @@ TInt TMdaifPlayback::Stop(TInt aSlot) {
 		iServer.iEqualizer.Reset();
 		iServer.iFilter = DMdaifServer::EBypass;
 	}
-	iReceiver = EFalse;
+	iRate = 0;
 	iReceiverMuted = EFalse;
 	Detach();
 	TInt close = Pmb8876Dsp::ClosePlayback(iChannel);
@@ -279,7 +279,7 @@ TInt TMdaifPlayback::Stop(TInt aSlot) {
 }
 
 TBool TMdaifPlayback::SetReceiverGain(const TUint8* aData, TInt aLength) {
-	if (!iReceiver || aLength != 26 || GetUint16(aData + 8) != 10)
+	if (iRate != KMdaifRate8000 || aLength != 26 || GetUint16(aData + 8) != 10)
 		return EFalse;
 	TUint16 gain = GetUint16(aData + 10);
 	TInt exponent = TInt16(GetUint16(aData + 12));
@@ -329,11 +329,11 @@ void TMdaifPlayback::FinishPlaybackOpen(TInt aResult) {
 	if (HasTone() && !MixesTone() && (aResult != KErrNone || iServer.iTone.Apply() != KErrNone))
 		iServer.EndTone(ETrue);
 	if (aResult != KErrNone) {
-		iReceiver = EFalse;
+		iRate = 0;
 		Detach();
 		return;
 	}
-	if (iSlot == KMdaifMediaSlot && iChannel)
+	if (iSlot == KMdaifMediaSlot && (iChannel || iRate == KMdaifRate44100))
 		iServer.iFilter = DMdaifServer::ESoftware;
 	iStarted = NKern::TickCount();
 	iSubmitted = iStarted;
@@ -347,15 +347,18 @@ TInt TMdaifPlayback::Start(const TIsiFrame& aRequest) {
 		return KErrInUse;
 	const TUint8* data = aRequest.iData + EIsiData;
 	TBool receiver = iRoute == EReceiver;
-	if (receiver && (GetUint16(data + 4) != 0 || GetUint16(data + 8) != KMdaifRate8000))
+	TUint16 rate = GetUint16(data + 8);
+	if (receiver && (GetUint16(data + 4) != 0 || rate != KMdaifRate8000))
 		return KErrArgument;
-	if (!receiver && (GetUint16(data + 4) != 1 || GetUint16(data + 8) != KMdaifRate48000))
+	if (!receiver && (GetUint16(data + 4) != 1 || (rate != KMdaifRate48000 && rate != KMdaifRate44100)))
 		return KErrArgument;
 	TInt slot = GetUint16(data);
 	if (slot != (receiver ? KMdaifVoiceSlot : KMdaifMediaSlot))
 		return KErrArgument;
 	if (iSlot >= 0 && iSlot != slot)
 		return KErrArgument;
+	if (rate == KMdaifRate44100 && (iChannel || (iSlot < 0 && MixesTone())))
+		return KErrInUse;
 	if (Stop(slot) != KErrNone)
 		return KErrArgument;
 	NKern::FMWait(&TheMapLock);
@@ -375,8 +378,8 @@ TInt TMdaifPlayback::Start(const TIsiFrame& aRequest) {
 		}
 	}
 	if (r == KErrNone && !MixesTone())
-		r = receiver ? Pmb8876Dsp::OpenReceiver() : Pmb8876Dsp::OpenPlayback(iChannel, 48000);
-	iReceiver = receiver;
+		r = receiver ? Pmb8876Dsp::OpenReceiver() : Pmb8876Dsp::OpenPlayback(iChannel, rate == KMdaifRate44100 ? 44100 : 48000);
+	iRate = rate;
 	if (r == KRequestPending) {
 		iOpening = ETrue;
 		iRequest = aRequest;
@@ -420,18 +423,19 @@ TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 		return EFalse;
 	if (GetUint16(data + 2))
 		return EFalse;
-	if (GetUint16(data + 8) != (iReceiver ? 0 : 1))
+	TBool receiver = iRate == KMdaifRate8000;
+	if (GetUint16(data + 8) != (receiver ? 0 : 1))
 		return EFalse;
-	if (GetUint16(data + 10) != (iReceiver ? KMdaifRate8000 : KMdaifRate48000))
+	if (GetUint16(data + 10) != iRate)
 		return EFalse;
 	TUint32 position = GetUint16(data + 4);
-	TInt blockBytes = iReceiver ? KMdaifReceiverBytes : KMdaifBlockBytes;
+	TInt blockBytes = receiver ? KMdaifReceiverBytes : KMdaifBlockBytes;
 	TUint32 size = Mdaif::BufferSize(iSlot);
 	if (position >= size || position % blockBytes)
 		return EFalse;
 
 	TBool priming = iWords && NeedsPriming();
-	if (!iReceiver) {
+	if (!receiver) {
 		NKern::FMWait(&TheMapLock);
 		if (!iAttached) {
 			NKern::FMSignal(&TheMapLock);
@@ -542,7 +546,8 @@ void DMdaifServer::HandleTone(const TIsiFrame& aRequest) {
 	switch (aRequest.iData[EIsiMessage]) {
 		case ETonePlayReq: {
 			TMdaifPlayback& stream = iPrimary.iSlot < 0 && iSecondary.iSlot >= 0 ? iSecondary : iPrimary;
-			TBool accepted = !stream.iOpening && !stream.iReceiver && iTone.Start(aRequest);
+			TInt rateHz = stream.iRate == KMdaifRate44100 ? 44100 : 48000;
+			TBool accepted = !stream.iOpening && stream.iRate != KMdaifRate8000 && iTone.Start(aRequest, rateHz);
 			if (accepted) {
 				iToneStream = &stream;
 				iDraining = EFalse;
@@ -713,7 +718,7 @@ TInt DMdaifServer::ProcessEffects(TUint16* aBuffer, TInt aWords) {
 	if (iFilter == ESplit)
 		iHistory.Process(iEqualizer, iFit, aBuffer);
 	else
-		iEqualizer.Process(aBuffer, aWords);
+		iEqualizer.Process(aBuffer, aWords, iPrimary.iRate == KMdaifRate44100);
 	return KErrNone;
 }
 
@@ -724,7 +729,7 @@ TBool TMdaifPlayback::NeedsPriming() const {
 }
 
 TInt TMdaifPlayback::Pump() {
-	if (iReceiver)
+	if (iRate == KMdaifRate8000)
 		return PumpReceiver();
 	if (NeedsPriming() && iPending && iWords <= KSpeakerPrimeWords && !MixesTone()) {
 		TUint32 elapsed = NKern::TickCount() - iSubmitted;
@@ -783,7 +788,8 @@ TInt TMdaifPlayback::Pump() {
 			return WaitForBuffer();
 	}
 
-	TInt r = iWords >= KDspPcmWords ? WaitForBuffer() : iTimer.OneShot(NKern::TimerTicks(KMdaifRefillMs), iDfc);
+	TInt refillMs = iRate == KMdaifRate44100 ? 8 : 7;
+	TInt r = iWords >= KDspPcmWords ? WaitForBuffer() : iTimer.OneShot(NKern::TimerTicks(refillMs), iDfc);
 	if (r == KErrNone && iPending)
 		CompleteWrite();
 	return r;

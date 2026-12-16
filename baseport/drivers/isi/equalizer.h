@@ -6,7 +6,7 @@ public:
 	TBool Configure(const TUint8* aData, TInt aLength);
 	void Reset();
 	void GetGains(TInt (&aGainQ12)[5]) const;
-	void Process(TUint16* aBuffer, TInt aWords);
+	void Process(TUint16* aBuffer, TInt aWords, TBool aRate44 = EFalse);
 	void ProcessResidual(TUint16* aBuffer, TInt aWords, const TInt* aPass, const TInt* aLow, TBool aHalf);
 private:
 	struct TBand {

@@ -62,12 +62,17 @@ inline TInt TMdaifEqualizer::TBand::Advance(TInt aIndex, TInt aChannel, TInt aIn
 		TInt iA2;
 		TInt iA3;
 	};
-	static const TCoefficients KCoefficients[KBands] = {
+	static const TCoefficients KCoefficients[2 * KBands] = {
 		{16320, 64, 0},
 		{16137, 243, 4},
 		{15410, 919, 55},
 		{12625, 3031, 728},
-		{4094, 5336, 6954}
+		{4094, 5336, 6954},
+		{16314, 70, 0},
+		{16116, 264, 4},
+		{15325, 995, 65},
+		{12310, 3228, 846},
+		{3313, 5129, 7942}
 	};
 	const TCoefficients& c = KCoefficients[aIndex];
 	TInt& bp = iBandPass[aChannel];
@@ -79,9 +84,10 @@ inline TInt TMdaifEqualizer::TBand::Advance(TInt aIndex, TInt aChannel, TInt aIn
 	return pass;
 }
 
-void TMdaifEqualizer::Process(TUint16* aBuffer, TInt aWords) {
+void TMdaifEqualizer::Process(TUint16* aBuffer, TInt aWords, TBool aRate44) {
 	if (!iEnabled)
 		return;
+	TInt base = aRate44 ? KBands : 0;
 	for (TInt i = 0; i < aWords; ++i) {
 		TInt channel = i & 1;
 		TInt input = TInt16(aBuffer[i]);
@@ -90,7 +96,7 @@ void TMdaifEqualizer::Process(TUint16* aBuffer, TInt aWords) {
 			TBand& band = iBands[j];
 			if (!band.iGain)
 				continue;
-			TInt pass = band.Advance(j, channel, input);
+			TInt pass = band.Advance(base + j, channel, input);
 			output += (band.iGain * pass) >> 12;
 		}
 		aBuffer[i] = Clip(output);

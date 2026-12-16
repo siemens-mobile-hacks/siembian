@@ -13,7 +13,7 @@ enum TToneMessage {
 
 class TTone {
 public:
-	TBool Start(const TIsiFrame& aRequest);
+	TBool Start(const TIsiFrame& aRequest, TInt aRateHz);
 	void Mix(TUint16* aBuffer, TInt aWords);
 	void Stop(TBool aNotify);
 	TBool IsActive() const;
@@ -32,6 +32,7 @@ private:
 	TInt iPosition;
 	TInt iUnit;
 	TInt iRemaining;
+	TInt iRateHz;
 	TInt iPhase[2];
 	TInt iFrequency[2];
 	TInt iTail;

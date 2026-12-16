@@ -125,6 +125,58 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 		if (aIsc.Exchange(KStop, KStopped) != KErrNone)
 			return 10;
 	}
+	if (aIsc.Exchange(KBypass, KApplied) != KErrNone)
+		return 14;
+	_LIT8(KRejected, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\xf0\x01\x34\x00\x00\x00\x00");
+	TBuf8<24> start(KStart);
+	TBuf8<16> started(KStarted);
+	TBuf8<24> stop(KStop);
+	TBuf8<16> stopped(KStopped);
+	start[18] = started[14] = 4;
+	started[13] = 1;
+	if (aIsc.Exchange(start, started) != KErrNone)
+		return 15;
+	started[13] = 0;
+	enum TTail { EFull, EShort, EPadded };
+	for (TInt trial = 0; trial < 6; ++trial) {
+		TInt rate = (trial & 1) ? 2 : 1;
+		TInt tail = trial / 2;
+		start[18] = started[14] = stop[18] = stopped[14] = rate;
+		if (aIsc.Exchange(start, started) != KErrNone)
+			return 16;
+		write[14] = done[14] = 0;
+		write[15] = done[15] = 0;
+		write[20] = rate == 1 ? 2 : 1;
+		if (aIsc.Exchange(write, KRejected) != KErrNone)
+			return 17;
+		write[20] = rate;
+		write[15] = 1;
+		if (aIsc.Exchange(write, KRejected) != KErrNone)
+			return 20;
+		write[15] = 0;
+		for (TInt i = 0; i < 960; ++i) {
+			TInt32* left = ring + (i / 240) * 480 + i % 240;
+			*left = left[240] = KWave[i % 12] * ((i / 12) & 1 ? -256 : 256);
+		}
+		for (TInt n = 0; n < 12; ++n) {
+			if (aIsc.Exchange(write, done) != KErrNone)
+				return 18;
+		}
+		if (tail != EFull) {
+			if (tail == EShort) {
+				write[14] = done[14] = 0x07;
+				write[15] = done[15] = 0x80;
+			} else {
+				Mem::FillZ(address + 1920, 7680 - 1920);
+			}
+			if (aIsc.Exchange(write, done) != KErrNone)
+				return 21;
+		}
+		Mem::Fill(address, 7680, 0x55);
+		User::After(240000);
+		if (aIsc.Exchange(stop, stopped) != KErrNone)
+			return 19;
+	}
 	return KErrNone;
 }
 

@@ -138,7 +138,9 @@ static TInt CheckReceiver(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
 	return KErrNone;
 }
 
-static TInt CheckEffects(RIscTest& aIsc, TBool aBoost) {
+enum TEqProfile { EBoost, ECut, EAlternating };
+
+static TInt CheckEffects(RIscTest& aIsc, TEqProfile aProfile) {
 	_LIT8(KHeader, "\x00\x00\x6c\xf3\xba\x01\x00\x25\x04\x51\x00\x00\x00\x03\x00\x02\x00\x32\x01\x94");
 	_LIT8(KApplied, "\x00\x6c\x00\xf3\x06\x00\x25\x00\x04\x52\x00\x00");
 	_LIT8(KRejected, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x04\xf0\x01\x51\x00\x00\x00\x00");
@@ -148,14 +150,17 @@ static TInt CheckEffects(RIscTest& aIsc, TBool aBoost) {
 		effects[310 + 24 * band] = 0x3f;
 		effects[311 + 24 * band] = 0x80;
 	}
-	if (aBoost) {
+	if (aProfile == EBoost) {
 		effects[358] = 0x40;
 		effects[359] = 0;
 	}
 #ifndef AUDIO_CONTROL
-	else {
+	else if (aProfile == ECut) {
 		effects[358] = 0x3e;
 		effects[359] = 0;
+	} else {
+		for (TInt band = 0; band < 5; ++band)
+			effects[311 + 24 * band] = band & 1 ? 0xc0 : 0;
 	}
 #endif
 	effects[420] = 0;
@@ -210,7 +215,15 @@ static TInt CheckCaptureSlots(RMdaifTest& aDriver, RIscTest& aIsc) {
 	return KErrNone;
 }
 
-static TInt CheckMixer(RIscTest& aIsc, RIscTest& aTone, TInt aPeriod) {
+static const TInt16 KTone[] = {
+	0, 535, 1060, 1567, 2048, 2493, 2896, 3250, 3547, 3784, 3956, 4061,
+	4096, 4061, 3956, 3784, 3547, 3250, 2896, 2493, 2048, 1567, 1060, 535
+};
+
+static TInt CheckMixer(RIscTest& aIsc, RIscTest& aTone, TInt aPeriod, TInt32* aRing) {
+	_LIT8(KSoftwareTone, "\x00\x00\x6c\x77\x2e\x00\x00\x25\x00\x01\x00\x02\x00\x00\x00\x14"
+		"\xff\xff\x00\x00\x00\x01\x00\x00\xff\xff\xff\xff\xfe\x00\x00\x00"
+		"\x01\x00\x00\x10\x00\x0b\x01\x00\x11\x01\x12\x88\x13\x00\x00\x41\x97\x0b\x00\x00");
 	TBuf8<56> digits(KDigit);
 	digits[41] = 2;
 	digits[45] = 150;
@@ -227,16 +240,20 @@ static TInt CheckMixer(RIscTest& aIsc, RIscTest& aTone, TInt aPeriod) {
 	_LIT8(KWrite, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x03\x34\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x02\x00\x00\x00");
 	_LIT8(KDone, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\x35\x00\x00\x00\x00\x00\x00");
 	TBuf8<24> stream(KStream);
-	for (TInt pass = 0; pass < 2; ++pass) {
+	TBuf8<16> reply(KReply);
+	TBuf8<24> write(KWrite);
+	for (TInt pass = 0; pass < 3; ++pass) {
+		TBool native = pass == 2;
+		stream[18] = reply[14] = write[20] = native ? 1 : 2;
 		stream[13] = 2;
-		if (aIsc.Exchange(stream, KReply) != KErrNone)
+		if (aIsc.Exchange(stream, reply) != KErrNone)
 			return 44;
-		if (pass && CheckEffects(aIsc, EFalse) != KErrNone)
+		if (pass == 1 && CheckEffects(aIsc, ECut) != KErrNone)
 			return 63;
 		if (aTone.Exchange(digits, playing) != KErrNone)
 			return 60;
 		for (TInt i = 0; i < 15; ++i) {
-			if (aIsc.Exchange(KWrite, KDone) != KErrNone)
+			if (aIsc.Exchange(write, KDone) != KErrNone)
 				return 46;
 		}
 		TAny* enable = reinterpret_cast<TAny*>(1);
@@ -254,18 +271,50 @@ static TInt CheckMixer(RIscTest& aIsc, RIscTest& aTone, TInt aPeriod) {
 				return 61;
 			if (i == 4)
 				sent = User::NTickCount();
-			if (aIsc.Exchange(KWrite, KDone) != KErrNone)
+			if (aIsc.Exchange(write, KDone) != KErrNone)
 				return 48;
 		}
 		TUint32 elapsed = (User::NTickCount() - sent) * aPeriod;
 		RDebug::Print(_L("PCM pass %d with DTMF: %d us"), pass, elapsed);
-		if (elapsed < 340000 || elapsed > 390000)
+		if (native ? (elapsed < 360000 || elapsed > 405000) : (elapsed < 340000 || elapsed > 390000))
 			return 50;
+		if (native) {
+			if (aTone.Exchange(KSoftwareTone, playing) != KErrNone)
+				return 69;
+			for (TInt i = 0; i < 16; ++i) {
+				if (aIsc.Exchange(write, KDone) != KErrNone)
+					return 70;
+			}
+			if (aTone.Receive(ended) != KErrNone)
+				return 71;
+		}
 		stream[13] = 1;
-		if (aIsc.Exchange(stream, KReply) != KErrNone)
+		if (aIsc.Exchange(stream, reply) != KErrNone)
 			return 49;
 	}
-	return KErrNone;
+
+	static const TInt KCycles[] = { 1, 5, 20, 78, 305 };
+	for (TInt i = 0; i < 960; ++i) {
+		TInt sample = 0;
+		for (TInt band = 0; band < 5; ++band) {
+			TInt phase = ((i * KCycles[band] + 10) / 20) % 48;
+			TInt value = phase < 24 ? KTone[phase] : -KTone[phase - 24];
+			sample += band == 0 ? 6 * value : value;
+		}
+		TInt offset = i / 240 * 480 + i % 240;
+		aRing[offset] = aRing[offset + 240] = sample * 32;
+	}
+	stream[13] = 2;
+	if (aIsc.Exchange(stream, reply) != KErrNone)
+		return 72;
+	for (TInt i = 0; i < 48; ++i) {
+		if (i == 24 && CheckEffects(aIsc, EAlternating) != KErrNone)
+			return 73;
+		if (aIsc.Exchange(write, KDone) != KErrNone)
+			return 74;
+	}
+	stream[13] = 1;
+	return aIsc.Exchange(stream, reply);
 }
 
 static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TInt aPeriod) {
@@ -279,10 +328,6 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 
 	if (SetVolume(aIsc) != KErrNone)
 		return 27;
-	static const TInt16 KTone[] = {
-		0, 535, 1060, 1567, 2048, 2493, 2896, 3250, 3547, 3784, 3956, 4061,
-		4096, 4061, 3956, 3784, 3547, 3250, 2896, 2493, 2048, 1567, 1060, 535
-	};
 	for (TInt i = 0; i < 1920; ++i)
 		aRing[i] = KTone[i % 24] * ((i / 24) & 1 ? -256 : 256);
 
@@ -309,7 +354,7 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 		if (duration == 10) {
 			if (aIsc.Exchange(KStopTone, KToneStopped) != KErrNone || aIsc.Receive(KEnded) != KErrNone)
 				return 42;
-			if (CheckEffects(aIsc, ETrue) != KErrNone)
+			if (CheckEffects(aIsc, EBoost) != KErrNone)
 				return 28;
 			TBuf8<56> sequence(KDigit);
 			sequence[37] = 15;
@@ -344,7 +389,7 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 	if (aIsc.Exchange(KWrite, KRejected) != KErrNone)
 		return 22;
 	RIscTest tone;
-	TInt mix = CheckMixer(aIsc, tone, aPeriod);
+	TInt mix = CheckMixer(aIsc, tone, aPeriod, aRing);
 	tone.Close();
 	if (mix != KErrNone)
 		return mix;
