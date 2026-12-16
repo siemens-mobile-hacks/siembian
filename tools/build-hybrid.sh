@@ -15,14 +15,20 @@ if [ ! -d "${SIMBA_DONOR:-}" ]; then
 	echo "SIMBA_DONOR must name the directory of the donor firmware's FPSX files" >&2
 	exit 1
 fi
+native=
 audio_test=
 standalone=
 include=build/epoc32/include
+if [ "$#" -eq 1 ] && { [ "$1" = --rm170-native ] || [ "$1" = --rm170-native-test ]; }; then
+	if [ "$1" = --rm170-native-test ]; then audio_test=native; fi
+	native=--rm170-native
+	set -- --rm170
+fi
 case "${1:-}" in
 	--rm170-midi|--rm133-midi) audio_test=midi ;;
 	--rm170-smf|--rm133-smf) audio_test=smf ;;
 esac
-if [ -n "$audio_test" ] && [ -n "${SIMBA_AUDIO_TEST_DIR:-}" ]; then
+if [ -n "$native" ] || { [ -n "$audio_test" ] && [ -n "${SIMBA_AUDIO_TEST_DIR:-}" ]; }; then
 	. tools/audio-build.sh
 	standalone=--standalone
 	include="$testdir/include"
@@ -70,7 +76,7 @@ if [ "$#" -eq 1 ] && {
 	fi
 	accel=baseport/drivers/s60display/accel
 	python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$accel/scdv.mmp"
-	set -- --rofs "$DONOR/rofs.img" --keep-both scdv.dll --share scdv.dll "$accel/donor.def" "$accel/scdvu.def"
+	set -- $native --rofs "$DONOR/rofs.img" --keep-both scdv.dll --share scdv.dll "$accel/donor.def" "$accel/scdvu.def"
 elif [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ -n "$audio_test" ]; }; then
 	NAME=hybrid
 	if [ -n "$audio_test" ]; then NAME="hybrid-${1#--}"; fi
@@ -84,21 +90,32 @@ elif [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ -n "$audio_test" ]; }; then
 	cat "$ROM/system.oby" "$OUT/donor.oby" > "$OUT/files.oby"
 	set -- --drop usbuinotif.dll --drop drmbb5keystorage.dll
 else
-	echo "usage: tools/build-hybrid.sh [--rm133-midi | --rm133-smf | --rm170 | --rm170-midi | --rm170-smf | --rm170-test | --rm170-bt | --rm170-power | --rm170-sd]" >&2
+	echo "usage: tools/build-hybrid.sh [--rm133-midi | --rm133-smf | --rm170 | --rm170-native | --rm170-native-test | --rm170-midi | --rm170-smf | --rm170-test | --rm170-bt | --rm170-power | --rm170-sd]" >&2
 	exit 1
 fi
 python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/controller.mmp"
 printf '%s\n' 'file= build/epoc32/release/armv5/urel/baemmfmidicontroller.dll \sys\bin\BAEMmfMidiController.dll' >> "$OUT/files.oby"
 if [ -n "$audio_test" ]; then
-	test_mmp=mmf
-	test_exe=mmfmidi
-	if [ "$audio_test" = smf ]; then
-		test_mmp=smf
-		test_exe=smfaudio
-	fi
+	case "$audio_test" in
+		midi) test_mmp=mmf; test_exe=mmfmidi ;;
+		smf) test_mmp=smf; test_exe=smfaudio ;;
+		native)
+			test_mmp=native
+			test_exe=nativeaudio
+			ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=1000:sample_rate=44100:duration=6" -ac 2 -b:a 128k "$OUT/tone.mp3"
+			printf 'MThd\000\000\000\006\000\000\000\001\000dMTrk\000\000\000\020\000\300\050\000\220Ed\206\100\200E\000\000\377/\000' > "$OUT/long.mid"
+			ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=1800:sample_rate=48000:duration=2" -ac 2 -b:a 128k "$OUT/high.mp3"
+			for file in tone.mp3 high.mp3 long.mid; do
+				printf '%s\n' "data= $OUT/$file \resource\\$file" >> "$OUT/files.oby"
+			done
+			;;
+	esac
 	python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/test/$test_mmp.mmp"
 	printf '%s\n' 'file= build/epoc32/release/armv5/urel/'"$test_exe"'.exe \sys\bin\sysstart.exe' >> "$OUT/files.oby"
-	if [ "$audio_test" = smf ]; then
+	if [ "$audio_test" = native ]; then
+		# A4 then E5, 500 ms per note.
+		printf 'MThd\000\000\000\006\000\000\000\001\000dMTrk\000\000\000\024\000\220E\177d\200E\000\000\220L\177d\200L\000\000\377/\000' > "$OUT/simbatest.mid"
+	elif [ "$audio_test" = smf ]; then
 		# Sustain A4 across the live balance change with GM violin.
 		printf 'MThd\000\000\000\006\000\000\000\001\000dMTrk\000\000\000\017\000\300\050\000\220Edd\200E\000\000\377/\000' > "$OUT/simbatest.mid"
 	else
@@ -114,7 +131,7 @@ sed -e "s/^romsize=.*/romsize=$OURS_SIZE/" -e "s/^romlinearbase=.*/romlinearbase
 	-e "s|^romname=.*|romname=$OUT/ours.img|" \
 	-e "/^romchecksum=/r $OUT/files.oby" "$ROM/hybrid.oby" > "$OUT/ours.oby"
 if [ -n "$standalone" ]; then
-	sed -E -i "s@build/epoc32/release/armv5/urel/(_sg2_dsp.dll|_sg2_isi.dll|btpower.ldd|hci.dll|scdv.dll|baemmfmidicontroller.dll|mmfmidi.exe|smfaudio.exe)@$OUT/urel/\\1@g" "$OUT/ours.oby"
+	sed -E -i "s@build/epoc32/release/armv5/urel/(_sg2_dsp.dll|_sg2_isi.dll|btpower.ldd|hci.dll|scdv.dll|baemmfmidicontroller.dll|nativeaudio.exe|mmfmidi.exe|smfaudio.exe)@$OUT/urel/\\1@g" "$OUT/ours.oby"
 fi
 build/hosttools/rombuild -logfile="$OUT/rombuild.log" "$OUT/ours.oby"
 python3 tools/romlink.py "$DONOR/core.rom" "$OUT/ours.img" "$OUT/hybrid.img" --keep-both drtaeabi.dll \
@@ -127,3 +144,6 @@ fi
 python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/hybrid.img" "$flash" \
 	--flash-size "$FLASH_SIZE" --rom-size "$ROM_SIZE"
 echo "built $flash"
+if [ "$audio_test" = native ]; then
+	exec python3 tools/check-audio.py "$OUT" native
+fi

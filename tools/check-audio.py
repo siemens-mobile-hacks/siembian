@@ -12,7 +12,7 @@ import time
 
 def run_guest(directory, mode, image="test.bin"):
 	result = {
-		"mmf": "MMF MIDI", "smf": "Audio MIDI",
+		"native": "Native audio", "mmf": "MMF MIDI", "smf": "Audio MIDI",
 		"equalizer": "EQ", "drain": "PCM drain", "drain-short": "PCM drain",
 		"bank": "MIDI playback", "player": "MIDI client", "irq": "Audio IRQ", "recovery": "MIDI recovery", "shared": "MIDI shared",
 		"click": "Key click", "script": "Audio script", "startup": "Mdaif startup", "mixer": "Mdaif startup", "rates": "PCM rate",
@@ -25,7 +25,7 @@ def run_guest(directory, mode, image="test.bin"):
 	cmd = ["tools/run.sh", flash, serial, "--rw"]
 	wav = flash.with_suffix(".wav")
 	wav.unlink(missing_ok=True)
-	capture = mode in ("equalizer", "drain", "drain-short", "mmf", "smf", "bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators", "pulses")
+	capture = mode in ("native", "equalizer", "drain", "drain-short", "mmf", "smf", "bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators", "pulses")
 	if mode in ("click", "isi", "mixer", "tails"):
 		cmd.extend(["--trace-io", "PMIC"])
 	if capture:
@@ -33,7 +33,7 @@ def run_guest(directory, mode, image="test.bin"):
 	with (directory / "emu.log").open("w") as log:
 		process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
 		try:
-			deadline = time.monotonic() + (180 if mode == "equalizer" else 90)
+			deadline = time.monotonic() + (180 if mode in ("native", "equalizer") else 90)
 			while process.poll() is None and time.monotonic() < deadline:
 				if serial.exists():
 					output = serial.read_text(errors="replace")
@@ -79,7 +79,7 @@ def run_guest(directory, mode, image="test.bin"):
 		print(f"PASIC triggers {triggers}")
 	if mode in ("mmf", "smf") and "Mdaif:" in output:
 		raise RuntimeError("Audio player rendered MIDI through PCM")
-	if mode in ("mixer", "shared"):
+	if mode in ("native", "mixer", "shared"):
 		if re.search(r"\b[1-9]\d* silence blocks", output):
 			raise ValueError("Unexpected silence during PCM playback")
 	if mode == "equalizer" and "EQ profile fits 10, peak fallbacks 6" not in output:
@@ -772,10 +772,49 @@ def check_eq_rate_change(wav):
 	print("PCM0 kept its one-frame EQ delay through both PCM1 rate changes")
 
 
+def check_mp3_duration(wav, start, level, window):
+	# Check the two-second 48 kHz track through its end.
+	for ms in range(100, 2101, 100):
+		offset = 44 + (start + ms) * 192
+		block = struct.unpack_from("<4800h", wav, offset)[1::2]
+		tone = amplitude([v * w for v, w in zip(block, window)], 1800)
+		if (tone > level / 2) != (ms <= 1900) and ms != 2000:
+			raise ValueError(f"Unexpected 1800 Hz level {tone:.1f} at {start + ms} ms")
+
+
 def check_capture(wav, mode, control=None):
 	if (wav[:4] != b"RIFF" or wav[8:16] != b"WAVEfmt " or wav[36:40] != b"data"
 			or struct.unpack_from("<HHIIHH", wav, 20) != (1, 2, 48000, 192000, 4, 16)):
 		raise ValueError("Expected 48 kHz stereo S16LE capture")
+	if mode == "native":
+		window = [1 - math.cos(2 * math.pi * i / 2400) for i in range(2400)]
+		start = 0
+		notes = []
+		for hz, standalone in ((440, False), (659, False),
+				(1320, True), (1320, False), (1800, True)):
+			minimum = 100 if hz == 1320 else 10
+			hits = 0
+			while 44 + (start + 50) * 192 <= len(wav):
+				block = struct.unpack_from("<4800h", wav, 44 + start * 192)[1::2]
+				side = [v * w for v, w in zip(block, window)]
+				music = amplitude(side, 1000)
+				alert = amplitude(side, hz)
+				detuned = amplitude(side, hz * 44100 / 48000)
+				carrier_ok = music < 10 if standalone else music > 100
+				hits = hits + 1 if carrier_ok and alert > max(minimum, 3 * detuned) else 0
+				start += 10
+				if hits == 5:
+					if hz == 1800:
+						check_mp3_duration(wav, start, alert, window)
+					print(f"At {start} ms: 1000 Hz {music:.1f}, {hz} Hz {alert:.1f}")
+					if hz < 1000:
+						notes.append(start)
+					break
+			else:
+				raise ValueError(f"Missing expected {hz} Hz playback")
+		if abs(notes[1] - notes[0] - 500) > 20:
+			raise ValueError(f"Expected 500 ms between MIDI notes, got {notes}")
+		return
 	if mode == "equalizer":
 		bypass = check_equalizer(wav)
 		check_sweep(wav, bypass)

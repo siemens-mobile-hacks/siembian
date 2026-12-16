@@ -158,6 +158,7 @@ def main() -> None:
 	parser.add_argument("donor", help="donor XIP core ROM linked at 0xF8000000")
 	parser.add_argument("ours", help="our rombuild ROM")
 	parser.add_argument("output")
+	parser.add_argument("--rm170-native", action="store_true", help="experimental native-rate stereo MP3 on E50 v07.36")
 	parser.add_argument("--rofs", help="ROFS volume to compress and append to the ROM")
 	parser.add_argument("--keep-both", action="append", default=[],
 		help="a file name present in both ROMs that each side keeps for itself; ours gets the --rename prefix")
@@ -289,6 +290,11 @@ def main() -> None:
 				patched += 1
 			elif not shared:
 				unresolved.setdefault("/".join(path), set()).add(target_exports[target])
+
+	if args.rm170_native:
+		from pathlib import Path
+		import rm170_native
+		rm170_native.install(donor.data, out, dropped, Path(args.output).parent)
 
 	# Merged root directory: the donor tree without dropped files, then ours, our --keep-both names renamed.
 	tree = {}

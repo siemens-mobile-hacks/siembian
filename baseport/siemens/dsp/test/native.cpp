@@ -1,0 +1,108 @@
+#include <e32debug.h>
+#include <e32svr.h>
+#include <u32hal.h>
+#include "audio_player.h"
+#include "../sound_hal.h"
+
+static CAudioPlayer* OpenLC(TNewPlayer aNew, const TDesC& aFile, TAudioObserver& aObserver, TInt aPriority) {
+	CAudioPlayer* player = aNew(aFile, aObserver, aPriority, 0, NULL);
+	CleanupStack::PushL(player);
+	while (!aObserver.iInitialized)
+		CActiveScheduler::Start();
+	User::LeaveIfError(aObserver.iError);
+	if (aObserver.iDuration <= 0)
+		User::Leave(KErrCorrupt);
+	User::LeaveIfError(player->SetVolume(player->MaxVolume() * 7 / 10));
+	return player;
+}
+
+static void CheckRateL(TInt aExpected) {
+	TInt rate = UserSvr::HalFunction(EHalGroupSound, KSoundHalSpeakerRateHz, NULL, NULL);
+	if (rate != aExpected) {
+		RDebug::Print(_L("Expected %d Hz, got %d Hz"), aExpected, rate);
+		User::Leave(KErrCorrupt);
+	}
+}
+
+static void WaitL(TAudioObserver& aObserver) {
+	while (!aObserver.iPlayed)
+		CActiveScheduler::Start();
+	User::LeaveIfError(aObserver.iError);
+}
+
+static void CheckL() {
+	RLibrary dll;
+	User::LeaveIfError(dll.Load(_L("MediaClientAudio.dll")));
+	CleanupClosePushL(dll);
+	TNewPlayer create = reinterpret_cast<TNewPlayer>(dll.Lookup(19));
+	if (!create)
+		User::Leave(KErrNotSupported);
+
+	_LIT(KMusic, "z:\\resource\\tone.mp3");
+	TAudioObserver music = TAudioObserver();
+	TAudioObserver midi = TAudioObserver();
+	CAudioPlayer* track = OpenLC(create, KMusic, music, 0);
+	CAudioPlayer* note = OpenLC(create, _L("z:\\resource\\simbatest.mid"), midi, 10);
+	track->Play();
+	User::After(1500000);
+	CheckRateL(44100);
+	note->Play();
+	WaitL(midi);
+	CleanupStack::PopAndDestroy(note);
+	CheckRateL(44100);
+	WaitL(music);
+	CleanupStack::PopAndDestroy(track);
+	User::After(500000);
+	CheckRateL(0);
+
+	TAudioObserver first = TAudioObserver();
+	TAudioObserver second = TAudioObserver();
+	CAudioPlayer* song = OpenLC(create, _L("z:\\resource\\long.mid"), first, 0);
+	track = OpenLC(create, KMusic, second, 10);
+	song->Play();
+	User::After(1500000);
+	CheckRateL(48000);
+	track->Play();
+	User::After(1200000);
+	CheckRateL(48000);
+	WaitL(first);
+	WaitL(second);
+	CleanupStack::PopAndDestroy(2);
+	User::After(500000);
+	CheckRateL(0);
+
+	_LIT(KHigh, "z:\\resource\\high.mp3");
+	TAudioObserver high = TAudioObserver();
+	track = OpenLC(create, KHigh, high, 0);
+	track->Play();
+	User::After(1000000);
+	CheckRateL(48000);
+	WaitL(high);
+	CleanupStack::PopAndDestroy(track);
+	User::After(500000);
+	CheckRateL(0);
+
+	TAudioObserver replay = TAudioObserver();
+	track = OpenLC(create, KMusic, replay, 0);
+	track->Play();
+	User::After(1500000);
+	CheckRateL(44100);
+	WaitL(replay);
+	CleanupStack::PopAndDestroy(track);
+	User::After(500000);
+	CheckRateL(0);
+	CleanupStack::PopAndDestroy(&dll);
+}
+
+GLDEF_C TInt E32Main() {
+	CTrapCleanup* cleanup = CTrapCleanup::New();
+	if (!cleanup)
+		return KErrNoMemory;
+	CActiveScheduler scheduler;
+	CActiveScheduler::Install(&scheduler);
+	TRAPD(r, CheckL());
+	CActiveScheduler::Install(NULL);
+	delete cleanup;
+	RDebug::Print(_L("Native audio regression result %d"), r);
+	return r;
+}

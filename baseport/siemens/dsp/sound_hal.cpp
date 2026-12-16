@@ -3,6 +3,7 @@
 #include <siemens_board.h>
 #include <siemens_eeprom.h>
 #include <pasic.h>
+#include "sound_hal.h"
 
 struct TClickSettings {
 	TUint8 iGain;
@@ -41,6 +42,8 @@ static void ReadClickSettings() {
 static TInt SoundHal(TAny* /*aPtr*/, TInt aFunction, TAny* aValue, TAny* /*a2*/) {
 	TInt result;
 	switch (aFunction) {
+		case KSoundHalSpeakerRateHz:
+			return DspSpeakerRateHz();
 		case ESoundHalSetKeyClickEnabled:
 		case ESoundHalSetKeyClickOverridden:
 		case ESoundHalSetKeyClickLoud:
