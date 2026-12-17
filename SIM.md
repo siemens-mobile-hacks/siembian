@@ -146,7 +146,8 @@ The card keeps CHV1 enablement separate from verification pending. Selector 02 r
 - [x] Compare the BSP deadlines with the card clock and the applicable specification.
 - [ ] Distinguish probing, absent, malformed or unsupported ATR, transport failure, PIN required, blocked and ready. If probing asynchronously, defer dependent calls or return a verified pending state. Never publish absent or ready prematurely.
 - [x] Check partial ATR and a late card response in the guest, parity and overflow in the host test, and DMA and supply shutdown in the register trace.
-- [ ] Check cancellation with a pending interrupt. Validate the command polling loop independently of ATR reception.
+- [x] Check shutdown with pending SIM interrupts and reopen the card.
+- [ ] Validate the command polling loop and DMA cancellation during an outstanding transfer independently of ATR reception.
 
 Temporary STM readings immediately before releasing reset, inside the
 receive interrupt and after WaitForAtr gave the following results in µs.
@@ -237,6 +238,27 @@ released at 7.379 s and the supply bit cleared at 8.381 s of guest time.
 The guest checked again 350 ms later, past the configured 1.2 s response delay.
 This checks shutdown in the model. It does not force an already pending interrupt
 or measure the physical rail.
+
+### Closing a card with pending interrupts
+
+Build [simirq.mmp](baseport/siemens/test/simirq.mmp) with
+`python3 tools/mmpbuild.py build -I baseport/siemens baseport/siemens/test/simirq.mmp`.
+Use a TextShell ROM with system.oby and load the extension in place of isi.dll
+at priority 0x09880001. Boot with the default virtual SIM and PIN off.
+
+```text
+extension[0x09880001]= build/epoc32/release/armv5/urel/_sg2_simirqtest.dll \sys\bin\simirqtest.dll
+```
+
+The [guest](baseport/siemens/test/simirq.cpp) opens the card and sets OK and ERR through SIM_ISR.
+It unmasks OK at the peripheral while the VIC line remains disabled after ATR reception.
+Before close, SIM_RIS read 05 and SIM_MIS read 04. After close, SIM_RIS read 00.
+The guest checks the controller, DMA and interrupt enables before reopening the card.
+The second open binds the interrupt again, receives a new ATR and selects the GSM directory.
+
+Expected output is `SIM IRQ regression result 0`. Omitting the SIM_ICR write in
+the driver destructor in a diagnostic build produced result 3 for a pending event
+after close. Restoring the write returned 0. No command was in flight during close.
 
 ## Read-only PIN status
 
