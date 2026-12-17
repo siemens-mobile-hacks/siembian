@@ -52,7 +52,7 @@ static TInt CheckRefresh(RIscTest& aChannel) {
 		return 3;
 #ifdef TEST_TRANSPORT
 	_LIT8(KErase, "\x00\x00\x6c\x09\x06\x00\x00\x07\x0b\xbc\x04\x00");
-	_LIT8(KPartial, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0b\xbd\x04\x10");
+	_LIT8(KPartial, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0b\xbd\x04\x1c");
 	TBuf8<12> erase(KErase);
 	TBuf8<12> result(KPartial);
 #ifdef TEST_SINGLE_SMS

@@ -653,7 +653,19 @@ Without injection the capacity check stops the test with result 1.
 BC/05 replaces byte zero with the requested status. RAP3 calls 0x2ce780
 with offset zero and length one. Simba reads the full record even for
 a cached free slot and preserves bytes 1 through 175. Changing the status
-to 00 leaves those bytes intact. BC/04 erases the message body.
+to 00 leaves those bytes intact.
+
+RAP3 BC/04 at 0x2d9dc2 requests a zero status for each selected slot,
+including free slots. The partial update at 0x2ce7c2 reads the record,
+replaces byte zero and passes all 176 bytes to the card callback at
+0x2ce80c. In Unicorn with synthetic records, bytes 1 through 175 were
+unchanged for both single and bulk deletion. Simba currently erases
+the body of occupied messages and skips free slots.
+
+BC/03 initializes the failure status to 1C at 0x2da578 and replaces it
+with 01 on successful update. BC/04 returns 1C at 0x2d9e22 on the first
+failed update. Simba also returns 01 if readback confirms a single
+write after transport loss. See [single SMS record recovery](#single-sms-record-recovery).
 
 With the 2D empty response and the --smsp fixture, RM-170 Messaging
 listed slot 20, AB, ABCDEFGH and Delivery report. Opening SIM messages
@@ -930,7 +942,7 @@ generate fresh storage with sms_fixture.py --smsp. Enable CHV1 in the PIN
 fixture only. Set gsm-sim.refresh-menu=on and gsm-sim.drop-record-response=1.
 For the absent case also set gsm-sim.atr-skip=1 and gsm-sim.atr=none.
 No guest selects Reset. Each starts a bulk delete and expects BD/04 status
-10 when the response to the first write is lost. Run sms_fixture.py
+1C when the response to the first write is lost. Run sms_fixture.py
 --verify-interrupted-clear STORAGE after each boot.
 
 All three guests returned zero. Only SMS 1 was erased and the other 19
@@ -953,17 +965,24 @@ It never resends UPDATE RECORD.
 
 Use the transport profiles above with the corresponding single-record
 guests. The single.mmp guest expects BD/04 status 01 after dropping the
-first reply. singlepin.mmp and singleabsent.mmp expect status 10 despite
+first reply. singlepin.mmp and singleabsent.mmp expect status 1C despite
 the persisted deletion. All three guests returned zero and storage checks
 found only slot 1 erased. For singledrop.mmp replace drop-record-response
-with gsm-sim.drop-record-command=1. The guest received 10, read the
+with gsm-sim.drop-record-command=1. The guest received 1C, read the
 original message after recovery and returned zero. All 20 SMS and three
 SMSP records remained unchanged.
 
+For BC/03 build [smsdrop.mmp](baseport/drivers/isi/test/smsdrop.mmp)
+as `isismsdroptest.exe` with fresh disposable sms_fixture.py --smsp
+storage and gsm-sim.drop-record-command=1. The guest tries to replace
+the first incoming SMS with a submitted message and expects BD/03
+status 1C. Expect `ISI SMS write regression result 0` and compare
+all files in the saved card against the original fixture.
+
 With fresh sms_fixture.py --smsp storage, smswrite.mmp also passed with
-drop-record-response=9 (first new SMS after clearing eight occupied slots)
-and 13 (mark slot 5 read after the leap-day check). The verifier matched all 20 EF_SMS records
-after each run.
+drop-record-response=12 (first write after clearing 11 occupied slots),
+16 (mark slot 5 read after the leap-day check) and 20 (reset slot 8
+status to zero). The verifier matched all 20 EF_SMS records after each run.
 
 With the single.mmp card profile and an uninstrumented RM-170 hybrid,
 open Messaging > Options > SIM messages. Delete ABCDEFGH (slot 1, third

@@ -982,10 +982,8 @@ void DSimServer::HandleSms(const TIsiFrame& aRequest) {
 			data[1] = ESimInvalidFile;
 		} else if (r == KErrNotSupported) {
 			data[1] = ESimSmsStoreUnavailable;
-		} else if (payload[0] == ESimSmsSetStatus) {
-			data[1] = ESimNotOk;
 		} else {
-			data[1] = ESimUpdateImpossible;
+			data[1] = ESimNotOk;
 		}
 	} else if (payload[0] == ESimSmsInfo) {
 		TInt count = iCard.SmsCapacity();

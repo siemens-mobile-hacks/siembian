@@ -1,0 +1,9 @@
+target isismsdroptest.exe
+targettype exe
+sourcepath .
+source smswrite.cpp
+macro TEST_LOST_COMMAND
+library euser.lib
+capability MultimediaDD ReadUserData WriteUserData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

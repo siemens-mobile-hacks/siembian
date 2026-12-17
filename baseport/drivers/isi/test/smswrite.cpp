@@ -17,7 +17,13 @@ static TInt WriteRecord(RIscTest& aChannel, TInt aIndex, const TDesC8& aMessage,
 }
 
 static TInt CheckUpdates(RIscTest& aChannel) {
-#ifdef TEST_MISSING_SMS
+#ifdef TEST_LOST_COMMAND
+	if (CheckRecord(aChannel, 1, KDeliver))
+		return 1;
+	if (WriteRecord(aChannel, 1, KSubmit, 0x1C))
+		return 2;
+	return KErrNone;
+#elif defined(TEST_MISSING_SMS)
 	_LIT8(KInfo, "\x00\x00\x6c\x09\x06\x00\x00\x07\x0e\xbc\x01\x00");
 	_LIT8(KNoStore, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x0e\xbd\x01\x14\x00\x00\x00\x00");
 	_LIT8(KNoRecord, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x0e\xbd\x02\x14\x01\x00\x00\x00");
