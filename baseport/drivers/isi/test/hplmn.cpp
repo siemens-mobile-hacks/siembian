@@ -4,6 +4,7 @@
 
 static TInt CheckIdentity() {
 	_LIT8(KThree, "\x00\x00\x00\x03");
+	_LIT8(KExplicitTwo, "\x00\x00\x00\x02");
 	_LIT8(KLegacy, "\x00\x00\x00");
 	_LIT8(KUnknown, "\x00\x00\x00\xff");
 	_LIT8(KOdd, "\x07\x39\x01\x62\x17\x32\x54\x76\xff");
@@ -13,15 +14,26 @@ static TInt CheckIdentity() {
 	TBuf8<3> home;
 	if (DecodeSimIdentity(KOdd, KThree, home) || home != KPlmn)
 		return 11;
-	if (DecodeSimIdentity(KEven, KLegacy, home) || home != KTwo)
+	if (DecodeSimIdentity(KEven, KLegacy, home) || home != KPlmn)
 		return 12;
-	if (DecodeSimIdentity(KEven, KUnknown, home) || home.Length())
+	if (DecodeSimIdentity(KEven, KUnknown, home) || home != KPlmn)
 		return 13;
 	_LIT8(KShort, "\x04\x31\x01\x62\xf7\xff\xff\xff\xff");
 	if (DecodeSimIdentity(KShort, KThree, home) != KErrCorrupt)
 		return 14;
 	if (DecodeSimIdentity(KShort, KLegacy, home) || home != KTwo)
 		return 15;
+
+	if (DecodeSimIdentity(KEven, KExplicitTwo, home) || home != KTwo)
+		return 18;
+
+	_LIT8(KOther, "\x07\x31\x21\x62\x17\x32\x54\xf6\xff");
+	_LIT8(KOtherPlmn, "\x13\xf2\x62");
+	if (DecodeSimIdentity(KOther, KNullDesC8, home) || home != KOtherPlmn)
+		return 16;
+	_LIT8(KReserved, "\x00\x00\x00\xf3");
+	if (DecodeSimIdentity(KOther, KReserved, home) || home != KOtherPlmn)
+		return 17;
 
 	struct TMutation {
 		TUint8 iIndex;
@@ -46,7 +58,7 @@ static TInt CheckHomeNetwork(RIscTest& aChannel) {
 		return 1;
 
 	_LIT8(KHome, "\x00\x00\x6c\x09\x06\x00\x00\x07\x00\x19\x2f\x00");
-	_LIT8(KHomeReply, "\x00\x6c\x00\x09\x09\x00\x07\x00\x00\x1a\x2f\x01\x13\x70\x62");
+	_LIT8(KHomeReply, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x00\x1a\x2f\x01\x13\x70\x62\x00");
 	return aChannel.Exchange(KHome, KHomeReply);
 }
 

@@ -16,11 +16,20 @@ static TInt DecodeSimIdentity(const TDesC8& aImsi, const TDesC8& aAdmin, TDes8& 
 			return KErrCorrupt;
 	}
 
-	if (aAdmin.Length() < 3)
-		return KErrNone;
-	TInt mncLength = aAdmin.Length() == 3 ? 2 : (aAdmin[3] & 0x0F);
-	if (mncLength != 2 && mncLength != 3)
-		return KErrNone;
+	TInt mncLength = aAdmin.Length() >= 4 ? aAdmin[3] : 0;
+	if (mncLength != 2 && mncLength != 3) {
+		static const TUint16 KThreeDigitMncMcc[] = {
+			302, 310, 311, 316, 334, 338, 342, 344, 346, 348, 708, 722, 732
+		};
+		TInt mcc = (aImsi[1] >> 4) * 100 + (aImsi[2] & 0x0F) * 10 + (aImsi[2] >> 4);
+		mncLength = 2;
+		for (TUint i = 0; i < sizeof(KThreeDigitMncMcc) / sizeof(KThreeDigitMncMcc[0]); ++i) {
+			if (KThreeDigitMncMcc[i] == mcc && digits > 6) {
+				mncLength = 3;
+				break;
+			}
+		}
+	}
 	if (digits <= 3 + mncLength)
 		return KErrCorrupt;
 

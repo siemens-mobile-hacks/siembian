@@ -121,6 +121,14 @@ offset 44. A virtual card boot recorded 97 20 and the subsequent PN_SECURITY
 01 with 02 04, which reports whether PIN1 is enabled. After verification
 the former returns 20 while the latter still reports enabled.
 
+In the RM-170 RAP3 NOR image, dispatch entry 30DD30 selects the
+constructor at 2DBF08. The 09/97 handler at 2DBED4 calls 2D3800
+and stores the result in byte 3 of a four-byte response. Without
+a PIN object 2D3800 returns 20. Otherwise 2D4140 reads the state byte
+at object offset 16. In Unicorn, supplying 02, 20, 22 and 23 as
+object states produced those values unchanged. This verifies the
+query path only. The test did not derive PIN states from a real card.
+
 DF GSM SELECT response bytes 19 and 20 (one-based) describe CHV1 and
 UNBLOCK CHV1. See [GSM 11.11 section 9.2.1](https://www.etsi.org/deliver/etsi_ts/100900_100999/100977/08.14.00_60/ts_100977v081400p.pdf#page=42).
 The low nibble holds remaining attempts. Treat a zero unblock counter as
@@ -222,7 +230,29 @@ With the normal image and a fresh C: the prompt appeared by STM 32.74 s, four ma
 
 NOKIATSY.DLL sends 19 2F 00 at 0xf81c2abc and 0xf81ccf8e. Both consumers at 0xf81c3428 and 0xf81cd30e check service 2F and status 01 before reading ISIMSG field 135 (three bytes at offset 12). The MCC and MNC decoders at 0xf81dad72 and 0xf81dadca use PLMN semi-octet order.
 
-The card layer reads EF_AD (6FAD) under DF GSM and takes the MNC length from the low nibble of byte four. For the legacy three-byte file it assumes two digits, matching the virtual SIM. A missing EF_AD or an unknown MNC length leaves HPLMN unavailable.
+In the RM-170 v07.36 RAP3 NOR image the 19/2F constructor at 2DB228
+sets the reply size through 2DB1DC. The handler at 2DB216 returns
+eight bytes including the transaction byte. The three PLMN octets
+are followed by one zero. The 1D/2D constructor at 2D8C0C uses 2D8BBC
+for the thirteen-byte IMSI reply. A failed identity read in 2DB1FA
+or 2D8BDA returns status 24 and keeps the zero-filled field. No-card
+and pending PIN states are handled before these reads in Simba.
+
+The GSM path at 2D108A reads EF_IMSI and checks the entire fourth
+byte of EF_AD for 02 or 03. Otherwise 2D0F84 uses a forty-byte MCC
+table (persistent group 117, item 19, decimal). Its factory defaults
+at 30C9B5 give three MNC digits for 302, 310, 311, 316, 334, 338,
+342, 344, 346, 348, 708, 722 and 732. All other MCCs default to two.
+Simba uses the factory list. For a six-digit IMSI without an explicit
+MNC length, Simba retains two MNC digits to leave one subscriber digit.
+This is a Simba validation rule. Custom modem settings are outside this model.
+
+Unicorn ran the donor handlers with synthetic IMSI and EF_AD reads
+and simulated persistent storage. The donor allocated and cleared
+the reply through 2C659A using a stub allocator. For MCC 310 the PLMN
+was 13 70 62 with no fourth byte and 13 F0 62 with explicit 02.
+MCC 312 returned 13 F2 62 by default. These checks cover the handler
+logic without a physical modem.
 
 [DecodeSimIdentity](baseport/drivers/isi/simidentity.h) checks the nine-byte
 EF_IMSI before publishing subscriber information or updating history.
@@ -242,9 +272,9 @@ EF_IMSI bytes. The history test checks the exact 12- and 13-digit encodings
 with a shared prefix and verifies the previous-subscriber response after
 switching between them. The hplmn guest covers bad length, type, parity,
 non-decimal digits, invalid padding and the three-digit MNC boundary.
-Exercise legacy three-digit network codes with virtual profiles.
+The guest also checks legacy and reserved EF_AD values and an explicit two-digit override.
 
-On a fresh E50 boot with the virtual 310-267 card and PIN off, channel 7 received five-byte 1A payloads at ticks 4764 and 7105 (transactions 04 and 00). City selection was visible at STM 38.86 s. With PIN enabled S60 reached standby and Menu after verification and setup. Before PN_CALL support the prompt accepted buffered input late. In a separate trace the verify request arrived at tick 25003 after input had finished by STM 41.48 s. The ISI reply followed 396 ms after the request. HPLMN queries preceded verification and no retry was seen through tick 26803. Check when the client refreshes its home identity after unlock. Do not expose protected files early.
+Before correcting the reply size, on a fresh E50 boot with the virtual 310-267 card and PIN off, channel 7 received five-byte 1A payloads at ticks 4764 and 7105 (transactions 04 and 00). City selection was visible at STM 38.86 s. With PIN enabled S60 reached standby and Menu after verification and setup. Before PN_CALL support the prompt accepted buffered input late. In a separate trace the verify request arrived at tick 25003 after input had finished by STM 41.48 s. The ISI reply followed 396 ms after the request. HPLMN queries preceded verification and no retry was seen through tick 26803. Check when the client refreshes its home identity after unlock. Do not expose protected files early.
 
 ## SIM startup queries in RM-170 v07.36
 
@@ -407,7 +437,7 @@ With both services active, generate the same fixture with `--fdn-active` instead
 
 Use `phonebook_fixture.py --fdn-shared` for invalidated ADN with b3 set. Run `fdnshared.mmp` twice on the same disposable storage and run `phonebook_fixture.py --verify-fdn-shared STORAGE` after each boot. Both ISI runs passed with FDN still active. The verifier checked all 276 records and the persisted ADN flags. On RM-170 with GSM off and fresh `--fdn-shared` storage, Contacts > Options > SIM contacts > SIM directory displayed "Fixed dialling active. Unable to perform operation." Fixed dialling contacts showed "Fixed dial active" and both F and АБ. The JSON file remained byte-identical. The UI restriction persists with b3 set even though the ISI client can access ADN. Keep the FDN status independent of directory access.
 
-[GSM 11.11](https://www.etsi.org/deliver/etsi_ts/100900_100999/100977/08.14.00_60/ts_100977v081400p.pdf) section 9.3 distinguishes validity (b1) from permitted access while invalidated (b3). The FDN capability procedure uses b1 for status. Local directory access also considers b3. If IMSI is invalidated and FDN is confirmed active, keep local SIM services available. IMSI, subscriber comparison and the home network return unavailable. Leave IMSI and LOCI invalidated.
+[GSM 11.11](https://www.etsi.org/deliver/etsi_ts/100900_100999/100977/08.14.00_60/ts_100977v081400p.pdf) section 9.3 distinguishes validity (b1) from permitted access while invalidated (b3). The FDN capability procedure uses b1 for status. Local directory access also considers b3. If IMSI is invalidated and FDN is confirmed active, keep local SIM services available. IMSI and home network reads return 24 with zero-filled fields. Subscriber comparison returns 2B without adding an unreadable identity to history. Leave IMSI and LOCI invalidated.
 
 ### Fixed dialling setting
 
@@ -470,6 +500,15 @@ This is a startup hint, not proof of the user's identity.
 | Same as last | 12 | 2A |
 | Previously seen, after another SIM | 12 | 2B |
 
+RAP3 entry 30DF30 selects 2D8CF2 for 3B/FA. The handler at 2D8CCE
+returns 2A for a match and 2B otherwise. The comparison at 2D0ED6
+uses the eight bytes after the EF_IMSI length octet and persistent
+group 117, item 6 (decimal). The first decision is cached. In Unicorn,
+a failed file read with a different nonzero saved value produced 2B.
+Simba reports 2B for a present card with no readable identity at
+startup, without replacing the saved subscriber. This is separate
+from ownership and from the disconnected status 06.
+
 On ordinary RM-170 startup, EStart launches simstore.exe after C: mounts.
 The SIM server checks the history once on its DFC queue. A locked card defers
 identification until PIN verification. The file worker waits asynchronously,
@@ -483,6 +522,16 @@ edit a fullflash. A changed list is flushed to a temporary file and replaced
 through RFs. File errors do not prevent startup. A bad CRC loses the history.
 The ordinary E50 image needs a writable C: across boots (use --rw only on a
 disposable emulator copy). TextShell guests without simstore have no history.
+
+With the same initialized C: restored before each boot, default virtual
+files, PIN enabled and GSM off, the RM-170 UI accepted the PIN on both
+cards. After verification, the known subscriber gave 12/2A at NOKIADSY
+F81B63B6 and F81B62AA, SAE F971CC64 received 2 and NcnList F94EF5B4
+received 0. Contacts opened directly. Changing only the synthetic IMSI
+gave 13/2B, SAE 1 and NcnList 1. Contacts offered to copy SIM entries.
+PbkEng at F956B028 read ownership 2 and 1 respectively. No copy was
+confirmed. These observations cover subscriber recognition after PIN
+entry, independently of the size of the recent-subscriber list.
 
 Run `python3 tools/test-sim-history.py` with SIMBA_BASE_FULLFLASH set to a
 clean v45 emulator base image. The runner rebuilds build/simcheck.bin and boots only virtual

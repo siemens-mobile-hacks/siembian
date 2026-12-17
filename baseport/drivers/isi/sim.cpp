@@ -1040,6 +1040,13 @@ static TSimStatus UpdateCphsFlags(TSimCard& aCard, TSimService aService, const T
 	return r == KErrArgument ? ESimInvalidFile : ESimUpdateImpossible;
 }
 
+static void AppendIdentity(TDes8& aReply, const TDesC8& aIdentity, TInt aSize) {
+	aReply.Append(aIdentity.Length() ? ESimOk : ESimDataNotAvailable);
+	aReply.Append(aIdentity);
+	while (aReply.Length() < aSize)
+		aReply.Append(0);
+}
+
 static void AppendCphsFlags(TDes8& aReply, TSimCphsBlock aBlock, const TDesC8& aFile) {
 	TUint8 service = aReply[0];
 	aReply.FillZ(aFile.Length() ? 14 : 6);
@@ -1277,20 +1284,15 @@ void DSimServer::HandleRequest(const TIsiFrame& aRequest) {
 				data.Append(KPresent);
 			}
 		} else if (message == ESimCompareImsiReq) {
-			if (SimSubscriberUnchanged())
-				data.Append(ESimImsiEqual);
-			else
-				data.Append(iCard.iPinRequired || iCard.iImsi.Length() ? ESimImsiNotEqual : ESimDataNotAvailable);
+			data.Append(SimSubscriberUnchanged() ? ESimImsiEqual : ESimImsiNotEqual);
 		} else if (iCard.iPinRequired) {
 			data.Append(PinStatus());
 		} else if (message == ESimPinStatusReq) {
 			data.Append(ESimNoPinRequired);
-		} else if (message == ESimReadHplmnReq && iCard.iHplmn.Length()) {
-			data.Append(ESimOk);
-			data.Append(iCard.iHplmn);
-		} else if (message == ESimReadImsiReq && iCard.iImsi.Length()) {
-			data.Append(ESimOk);
-			data.Append(iCard.iImsi);
+		} else if (message == ESimReadHplmnReq) {
+			AppendIdentity(data, iCard.iHplmn, 6);
+		} else if (message == ESimReadImsiReq) {
+			AppendIdentity(data, iCard.iImsi, 11);
 		} else if ((message == ESimFlagsReq && entry.iService == ESimWriteFlags) ||
 			(message == ESimIndicatorsReq && entry.iService == ESimWriteIndicators)) {
 			if (!IsiRouter::IsAttached(aRequest))
