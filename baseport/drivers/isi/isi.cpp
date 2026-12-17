@@ -464,5 +464,6 @@ DECLARE_STANDARD_EXTENSION() {
 		r = CallStart();
 	if (r == KErrNone)
 		r = IscInstallDevices();
+	Kern::Printf("ISI: startup result %d", r);
 	return r;
 }

@@ -116,7 +116,30 @@ void DSiemensPowerController::PowerDown(TTimeK aWakeupTime) {
 		NKern::Sleep(KMaxTInt);
 }
 
+static void LogTurnoffReason() {
+	TPasicTurnoffReason reason;
+	TInt r = Pasic::ReadTurnoffReason(reason);
+	if (r != KErrNone) {
+		Kern::Printf("PASIC: cannot read previous shutdown reason (%d)", r);
+		return;
+	}
+	const char* name;
+	switch (reason) {
+		case EPasicWatchdogMaxTime: name = "watchdog timeout"; break;
+		case EPasicWatchdogMinTime: name = "watchdog triggered too early"; break;
+		case EPasicShutdownByRegister: name = "software power off"; break;
+		case EPasicUndervoltageVbatt: name = "VBAT undervoltage"; break;
+		case EPasicOvervoltageVbatt: name = "VBAT overvoltage"; break;
+		case EPasicUndervoltageReg1: name = "REG1 undervoltage"; break;
+		case EPasicUndervoltageReg2a: name = "REG2A undervoltage"; break;
+		case EPasicUndervoltageReg3: name = "REG3 undervoltage"; break;
+		default: name = "no reason stored"; break;
+	}
+	Kern::Printf("PASIC: previous shutdown: %s", name);
+}
+
 DECLARE_STANDARD_EXTENSION() {
+	LogTurnoffReason();
 	SiemensBoard* board = static_cast<SiemensBoard*>(Arch::TheAsic());
 	if (!board->iStartRequested) {
 		Kern::Printf("Siemens: switching off before startup");

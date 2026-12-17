@@ -116,9 +116,12 @@ TInt DPmb8876Sim::Activate() {
 	r = WaitForAtr();
 	SIM_IMSC = 0;
 	Interrupt::Disable(VIC_SIM_OK_IRQ);
-	r = SimAtrResult(r, SIM_STAT, iAtr, iAtrLength, sizeof(iAtr));
-	if (r != KErrNone)
+	TUint status = SIM_STAT;
+	r = SimAtrResult(r, status, iAtr, iAtrLength, sizeof(iAtr));
+	if (r != KErrNone) {
+		Kern::Printf("SIM: ATR failed %d, received %d bytes, status %08x", r, iAtrLength, status);
 		return r;
+	}
 
 	SIM_IRQEN = SIM_IRQEN_ENOVR | SIM_IRQEN_ENT0END;
 	SIM_CON = (SIM_CON | SIM_CON_SIMT0) & ~(SIM_CON_ERROFF | SIM_CON_RPTOFF);
@@ -187,9 +190,13 @@ TInt DPmb8876Sim::Command(TUint8 aIns, TUint8 aP1, TUint8 aP2, const TDesC8& aSe
 		r = Kern::PollingWait(CommandComplete, this, 1, 1000);
 	}
 	SIM_DMAE = 0;
+	TUint simStatus = r == KErrTimedOut ? SIM_STAT : 0;
+	TInt pending = iPending;
 	iChannel->CancelAll();
 	if (tx)
 		memclr(buffer + KSimHeaderSize, tx);
+	if (r == KErrTimedOut)
+		Kern::Printf("SIM: T=0 timeout, INS %02x, status %08x, pending DMA %d", aIns, simStatus, pending);
 	if (r != KErrNone)
 		return r;
 	if (iPending < 0 || (SIM_STAT & KSimErrors))

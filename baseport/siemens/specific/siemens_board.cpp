@@ -15,6 +15,7 @@ const TInt KHwidBase = 0x20;
 const TInt KBandHigh = 1;
 const TInt KBandLow = 2;
 
+// EL71 v45 A01A3320 and E71 v45 A01A34DC compare GetAkku(0, 3) strictly against 0xC80.
 const TInt KMinimumStartupMv = 3200;
 
 // The PMIC switches the phone off unless its watchdog input sees an edge at least every few seconds, and no
@@ -89,8 +90,15 @@ static TBool PowerKeyPressed() {
 void SiemensBoard::Init1() {
 	iWatchdogTime = *reinterpret_cast<const TUint32*>(Kern::SuperPage().iMachineData);
 	Pmb8876Assp::Init1();
-	iStartRequested = PowerKeyPressed() || (SCU_RST_SR & (SCU_RST_SR_HDRST | SCU_RST_SR_SFTRST));
+	TBool key = PowerKeyPressed();
+	TUint32 reset = SCU_RST_SR;
 	ReadHardwareId();
+	if (iHwid == KHwidEl71) {
+		GPIO_PIN(GPIO_DSPIN1) = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW;
+		GPIO_PIN(GPIO_I2S1_CLK1) = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW;
+	}
+	iStartRequested = key || (reset & (SCU_RST_SR_HDRST | SCU_RST_SR_SFTRST));
+	Kern::Printf("Startup: power key %d, SCU_RST_SR %08x", key, reset);
 	for (TUint i = 0; i < sizeof(KModels) / sizeof(KModels[0]); ++i) {
 		if (KModels[i].iHwid == iHwid) {
 			iModel = &KModels[i];
@@ -124,13 +132,16 @@ void SiemensBoard::Init3() {
 	Pmb8876Assp::Init3();
 	SiemensEeprom::Init();
 	TInt voltage = SiemensBatteryInit(iHwid);
+	Kern::Printf("Startup: alarm %d, normal boot requires VBAT > %d mV", iAlarmStartup, KMinimumStartupMv);
 	if (voltage < 0) {
-		Kern::Printf("Siemens: battery measurement failed (%d)", voltage);
+		Kern::Printf("Startup cancelled: battery measurement failed (%d)", voltage);
 		iStartRequested = EFalse;
 	} else if (iAlarmStartup) {
 		iStartRequested = ETrue;
+	} else if (!iStartRequested) {
+		Kern::Printf("Startup cancelled: no power key, restart or RTC alarm");
 	} else if (voltage <= KMinimumStartupMv) {
-		Kern::Printf("Siemens: startup voltage too low (%d mV)", voltage);
+		Kern::Printf("Startup cancelled: VBAT %d mV <= %d mV", voltage, KMinimumStartupMv);
 		iStartRequested = EFalse;
 	}
 	Kern::Printf("Siemens %s, HWID %02X, bluetooth %d, band %d", iModel->iName, iHwid, iBluetooth, iBand);

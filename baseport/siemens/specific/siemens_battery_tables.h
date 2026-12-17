@@ -25,6 +25,10 @@ struct TPwlTable {
 struct TBatteryDef {
 	TInt iId;
 	TInt iResistor;
+	TInt iDefinitionCapacityMah;
+	const char* iVendor;
+	const char* iName;
+	TInt iModelCapacityMah;
 	TPwlTable iCapacity;
 };
 

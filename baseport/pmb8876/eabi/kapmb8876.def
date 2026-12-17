@@ -39,3 +39,4 @@ EXPORTS
 	_ZN12Pmb8876Usart9BindBreakER4TDfc @ 38 NONAME
 	_ZN12Pmb8876Usart11EnableBreakEi @ 39 NONAME
 	_ZN13RealTimeClock9IsTimeSetEv @ 40 NONAME
+	_ZN11Pmb8876Assp18MeasureAdcSequenceEPK8TAdcStepi @ 41 NONAME

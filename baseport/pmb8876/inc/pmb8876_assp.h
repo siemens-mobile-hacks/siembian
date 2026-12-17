@@ -4,6 +4,12 @@
 #include <assp.h>
 #include <pmb8876_norflash.h>
 
+struct TAdcStep {
+	TUint32 iControl;
+	TInt iSettleNs;
+	TInt* iSample;
+};
+
 class Pmb8876Assp : public Asic {
 public:
 	IMPORT_C Pmb8876Assp();
@@ -25,6 +31,7 @@ public:
 	IMPORT_C static TUint32 NorFlashSize();
 	IMPORT_C static TInt ClaimDebugUart();
 	IMPORT_C static void ReleaseDebugUart();
+	IMPORT_C static TInt MeasureAdcSequence(const TAdcStep* aSteps, TInt aCount);
 	IMPORT_C static TInt MeasureAdc(TUint32 aControl, TInt aSettleNs);
 protected:
 	TBool iAlarmStartup;

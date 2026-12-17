@@ -692,11 +692,17 @@ static TPasicTurnoffReason DecodeTurnoffReason(TUint8 aRaw) {
 }
 
 EXPORT_C TInt Pasic::ReadTurnoffReason(TPasicTurnoffReason& aReason) {
-	TPasicLock lock;
-	TInt r = ReadChip(D1094XX_TURNOFF_REASON, PasicShadow[D1094XX_TURNOFF_REASON]);
-	if (r == KErrNone)
-		aReason = DecodeTurnoffReason(PasicShadow[D1094XX_TURNOFF_REASON]);
-	return r;
+	TUint8 raw;
+	{
+		TPasicLock lock;
+		TInt r = ReadChip(D1094XX_TURNOFF_REASON, PasicShadow[D1094XX_TURNOFF_REASON]);
+		if (r != KErrNone)
+			return r;
+		raw = PasicShadow[D1094XX_TURNOFF_REASON];
+	}
+	aReason = DecodeTurnoffReason(raw);
+	Kern::Printf("PASIC: TURNOFF_REASON %02x", raw);
+	return KErrNone;
 }
 
 EXPORT_C TInt Pasic::ReadUsbPresent(TBool& aPresent) {

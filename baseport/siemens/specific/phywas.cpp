@@ -91,6 +91,25 @@ enum TPhyWasType {
 	EAtc = 24
 };
 
+// EL71 v45 DataCableController selects DCA-100/510 after RX qualification, not by signature alone.
+static const char* AccessoryName(TInt aType) {
+	switch (aType) {
+		case EMono: return "Headset mono (HHS-100/110)";
+		case EStereo: return "Headset stereo (HHS-150)";
+		case ESerial: return "Data Cable (DCA-510)";
+		case EBootBox:
+		case ESerialRx: return "Boot-Box";
+		case EUsbPowered: return "USB Cable (DCA-140)";
+		case EUsbUnpowered: return "USB Cable (DCA-140 HUB down)";
+		case EUsbNc: return "USB Cable (DCA-140 no HUB)";
+		case ETty: return "TTY";
+		case EMusic: return "Music Cable (IHM-100)";
+		case ECheckRx: return "Data Cable (DCA-100)";
+		case EAtc: return "ATC-Device";
+		default: return "unknown device";
+	}
+}
+
 static TInt Decode(TUint aCode, TBool aUsbPresent) {
 	switch (aCode) {
 		case 0x11: return 18;
@@ -504,7 +523,7 @@ void DPhyWas::Connect(TInt aType) {
 		Scan();
 		return;
 	}
-	Kern::Printf("PhyWAS %02x type %d", iCode, aType);
+	Kern::Printf("PhyWAS %s (code %02x, type %d)", AccessoryName(aType), iCode, aType);
 	Publish(accessory, iHeadset && iButtonDown);
 }
 

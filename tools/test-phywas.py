@@ -1,24 +1,24 @@
 # Check EL71 v45 accessory signatures on a disposable Simba fullflash.
 import argparse
+from contextlib import ExitStack
 import os
 from pathlib import Path
 import shutil
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 
 PROFILES = {
-	"headset-mono": "1b type 4",
-	"headset-stereo": "13 type 5",
-	"music-cable": "5b type 19",
-	"tty": "51 type 15",
-	"data-cable": "dd type 6",
-	"usb-cable": "5d type 9",
-	"usb-cable-nc": "4c type 11",
-	"boot-box": "88 type 7",
-	"atc-device": "ee type 24",
+	"headset-mono": "Headset mono (HHS-100/110) (code 1b, type 4)",
+	"headset-stereo": "Headset stereo (HHS-150) (code 13, type 5)",
+	"music-cable": "Music Cable (IHM-100) (code 5b, type 19)",
+	"tty": "TTY (code 51, type 15)",
+	"data-cable": "Data Cable (DCA-510) (code dd, type 6)",
+	"usb-cable": "USB Cable (DCA-140) (code 5d, type 9)",
+	"usb-cable-nc": "USB Cable (DCA-140 no HUB) (code 4c, type 11)",
+	"boot-box": "Boot-Box (code 88, type 7)",
+	"atc-device": "ATC-Device (code ee, type 24)",
 }
 
 
@@ -52,8 +52,8 @@ def wait_marker(process, log, marker, offset=0):
 def build_test_rom(root, flash, uart):
 	target = "baseport/drivers/serial/test/uarttx.mmp" if uart else "baseport/siemens/test/phywastest.mmp"
 	subprocess.run([sys.executable, "tools/mmpbuild.py", "build", "-I", "baseport/siemens", target], check=True)
-	image = root / "test.img"
-	oby = root / "test.oby"
+	image = root / "phywas.img"
+	oby = root / "phywas.oby"
 	lines = Path("build/rom/textshell.oby").read_text().splitlines()
 	rom_size = next(line.split("=")[1] for line in lines if line.startswith("romsize="))
 	lines[0] = f"romname={image}"
@@ -62,8 +62,8 @@ def build_test_rom(root, flash, uart):
 	else:
 		lines.append(r"extension[0x09880001]= build/epoc32/release/armv5/urel/_sg2_phywastest.dll \sys\bin\phywastest.dll")
 	oby.write_text("\n".join(lines) + "\n")
-	subprocess.run(["build/hosttools/rombuild", f"-logfile={root}/rom.log", oby], check=True)
-	subprocess.run([sys.executable, "tools/mkflash.py", flash, image, root / "test.bin",
+	subprocess.run(["build/hosttools/rombuild", f"-logfile={root}/phywas-rom.log", oby], check=True)
+	subprocess.run([sys.executable, "tools/mkflash.py", flash, image, root / "phywas.bin",
 		"--flash-size", str(flash.stat().st_size), "--rom-size", rom_size], check=True)
 
 
@@ -92,13 +92,14 @@ def test_uart(process, log, control):
 	if b"UART busy" in data or not data[start:].startswith(b"Z" * 16384 + b"UART TX result 0"):
 		raise RuntimeError(f"Unexpected UART output after unplug, tail {data[-80:]!r}")
 	plug(control, "data-cable")
-	wait_marker(process, log, b"PhyWAS dd type 6", len(data))
+	wait_marker(process, log, b"PhyWAS Data Cable (DCA-510) (code dd, type 6)", len(data))
 	print("PASS clean UART TX during unplug and debug output after close", flush=True)
 
 
 def test_board(root, board):
-	include = Path("include/siemens-sg2-elka.toml")
-	base = (board.parent / include).read_text()
+	include = board.parent / "include/siemens-sg2-elka.toml"
+	mixins = include.parent / "mixins"
+	base = (mixins / "siemens-accessory-nano.toml").read_text()
 	profiles = """accessories = {
 	test-44 = { gpio = { AC_RX = 0, AC_CTS = 0, AC_RTS = 1, AC_DCD = 0 }, },
 	test-cc = { gpio = { AC_RX = 1, AC_CTS = 0, AC_RTS = 1, AC_DCD = 0 }, },
@@ -106,9 +107,12 @@ def test_board(root, board):
 	test-5d = { gpio = { AC_RX = "AC_TX", AC_CTS = 0, AC_RTS = 0, AC_DCD = 0 }, },
 	test-57 = { gpio = { AC_RX = 0, AC_CTS = "AC_TX", AC_RTS = 0, AC_DCD = 0 }, },
 	test-5f = { gpio = { AC_RX = "AC_TX", AC_CTS = "AC_TX", AC_RTS = 0, AC_DCD = 0 }, },"""
-	(root / include.parent).mkdir()
-	(root / include).write_text(base.replace("accessories = {", profiles, 1))
-	return shutil.copyfile(board, root / board.name)
+	(root / "phywas-accessory.toml").write_text(base.replace("accessories = {", profiles, 1))
+	shared = include.read_text().replace("mixins/siemens-accessory-nano.toml", "phywas-accessory.toml")
+	(root / "phywas-shared.toml").write_text(shared.replace("mixins/", os.path.relpath(mixins, root) + "/"))
+	target = root / "phywas-board.toml"
+	target.write_text(board.read_text().replace("include/" + include.name, "phywas-shared.toml"))
+	return target
 
 
 def main():
@@ -122,9 +126,19 @@ def main():
 	parser.add_argument("--el71-board", type=Path, help="Copy siemens-el71.toml and add serial, VBUS and button profiles")
 	args = parser.parse_args()
 	standalone = args.standalone or args.subscriptions or args.uart
-	with tempfile.TemporaryDirectory(dir="/tmp/codex") as directory:
-		root = Path(directory)
-		flash = root / "test.bin"
+	root = Path("build").resolve()
+	outputs = ["phywas.bin", "phywas.bin.esn", "phywas-serial.log", "phywas-monitor.sock"]
+	if args.subscriptions or args.uart:
+		outputs.extend(["phywas.img", "phywas.oby", "phywas-rom.log"])
+	if args.el71_board:
+		outputs.extend(["phywas-accessory.toml", "phywas-shared.toml", "phywas-board.toml"])
+	with ExitStack() as cleanup:
+		for name in outputs:
+			path = root / name
+			if path.exists() or path.is_symlink():
+				parser.error(f"Test output already exists: {path}")
+			cleanup.callback(path.unlink, missing_ok=True)
+		flash = root / "phywas.bin"
 		if args.subscriptions or args.uart:
 			build_test_rom(root, args.fullflash, args.uart)
 		else:
@@ -133,8 +147,8 @@ def main():
 			rom = flash.read_bytes()
 			if "eshell.exe".encode("utf-16le") not in rom or "isi.dll".encode("utf-16le") in rom:
 				raise ValueError("Expected a TextShell image without ISI")
-		log = root / "serial.log"
-		monitor = root / "monitor.sock"
+		log = root / "phywas-serial.log"
+		monitor = root / "phywas-monitor.sock"
 		initial = "headset-stereo" if standalone else "none"
 		if args.uart:
 			initial = "data-cable"
@@ -202,17 +216,17 @@ def main():
 				print("PASS VBUS during settling", flush=True)
 
 				if args.el71_board:
-					check("test-5d", "5d type 10")
-					check("usb-cable", "disconnected", "5d type 9")
-					check("test-5d", "disconnected", "5d type 10")
+					check("test-5d", "USB Cable (DCA-140 HUB down) (code 5d, type 10)")
+					check("usb-cable", "disconnected", "USB Cable (DCA-140) (code 5d, type 9)")
+					check("test-5d", "disconnected", "USB Cable (DCA-140 HUB down) (code 5d, type 10)")
 					check("none", "disconnected")
 					print("PASS VBUS without signature change", flush=True)
-					check("test-44", "44 type 23")
+					check("test-44", "Data Cable (DCA-100) (code 44, type 23)")
 					plug(control, "test-cc")
 					check("none", "disconnected")
-					check("test-cc", "cc type 6")
+					check("test-cc", "Data Cable (DCA-510) (code cc, type 6)")
 					check("none", "disconnected")
-					check("test-99", "99 type 8")
+					check("test-99", "Boot-Box (code 99, type 8)")
 					check("none", "disconnected")
 					print("PASS serial RX qualification", flush=True)
 					for headset, pressed in [("headset-mono", "test-5f"), ("headset-stereo", "test-57")]:
