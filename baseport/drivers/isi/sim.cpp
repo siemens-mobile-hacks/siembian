@@ -66,6 +66,7 @@ enum TSimService {
 	ESimWriteIndicators = 0x03,
 	ESimReadIndicators = 0x04,
 	ESimProviderDisplay = 0x01,
+	ESimServiceTable = 0x11,
 	ESimCbTopicInfo = 0x25,
 	ESimProviderName = 0x2C,
 	ESimImsi = 0x2D,
@@ -157,6 +158,7 @@ enum TSimStatus {
 	ESimCipherIndicatorDisabled = 0x31,
 	ESimInvalidFile = 0x45,
 	ESimServiceUnavailable = 0x50,
+	ESimUnknownService = 0xFA,
 	ESimNotReady = 0xFB
 };
 
@@ -1019,19 +1021,59 @@ void DSimServer::HandleSms(const TIsiFrame& aRequest) {
 		ResumeCard();
 }
 
-static TBool IsiServiceActive(const TSimCard& aCard, TUint8 aSelector) {
+static TSimStatus ServiceStatus(const TSimCard& aCard, TUint8 aSelector) {
 	static const TUint8 KSstService[] = {
-		0, 1, EAdnService, 15, 4, 0, 0, 43, 9, 10, 11, 19, 0, 0, 12, 13,
-		14, 0, 16, 17, 18, 0, 0, 0, 0, 0, 26, 27, 0, EProactiveSimService, 0, 0,
-		0, 0, 0, 0, EMoSmsControlService, 38, 0, 0, 41
+		0, 1, EAdnService, 15, 4, 0, 6, 7, 9, 10, 11, 19, 32, 0, ESmspService, 13,
+		14, 0, 16, 17, 18, 21, 22, 23, 24, 0, 26, 27, 0, EProactiveSimService, 30, 31,
+		33, 34, 35, 36, EMoSmsControlService, 0, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49
 	};
-	if (aSelector == 0x72)
-		return aCard.ServiceActive(EFdnService);
-	if (aSelector == 0x73)
-		return aCard.ServiceActive(25);
-	if (aSelector == 0x74)
-		return aCard.ServiceActive(28);
-	return aSelector < sizeof(KSstService) && aCard.ServiceActive(KSstService[aSelector]);
+	TInt service;
+	switch (aSelector) {
+		case 0x25:
+		case 0x34:
+		case 0x37:
+			return ESimOk;
+		case 0x0D:
+		case 0x32:
+		case 0x33:
+		case 0x35:
+		case 0x36:
+		case 0x38:
+			return ESimServiceUnavailable;
+		case 0x71:
+			service = 5;
+			break;
+		case 0x72:
+			service = EFdnService;
+			break;
+		case 0x73:
+			service = 25;
+			break;
+		case 0x74:
+			service = 28;
+			break;
+		default:
+			if (aSelector >= sizeof(KSstService) || !KSstService[aSelector])
+				return ESimUnknownService;
+			service = KSstService[aSelector];
+	}
+	return aCard.ServiceActive(service) ? ESimOk : ESimServiceUnavailable;
+}
+
+static void AppendServiceTable(const TSimCard& aCard, TDes8& aReply) {
+	static const TUint8 KSstService[] = {
+		0, EAdnService, EFdnService, 4, 5, 6, 7, 0, 9, 10, 11, ESmspService, 13, 14, 15, 16,
+		17, 18, 19, 0, 21, 22, 24, 23, 26, 25, 27, 28
+	};
+	TBuf8<12> table;
+	table.FillZ(12);
+	table[0] = 3;
+	for (TUint i = 1; i < sizeof(KSstService); ++i) {
+		if (aCard.ServiceActive(KSstService[i]))
+			table[i / 4] |= 3 << (2 * (i % 4));
+	}
+	aReply.Append(ESimOk);
+	aReply.Append(table);
 }
 
 static TSimStatus UpdateCphsFlags(TSimCard& aCard, TSimService aService, const TUint8* aData) {
@@ -1253,14 +1295,16 @@ void DSimServer::HandleRequest(const TIsiFrame& aRequest) {
 		return;
 	}
 	if (message == ESimServiceReq && (length == 1 || length == 2)) {
-		TBuf8<2> data;
+		TBuf8<14> data;
 		data.Append(payload[0]);
 		if (iCard.iResult != KErrNone) {
 			data.Append(iCard.iResult == KErrNotFound ? ESimDisconnected : ESimRejected);
 		} else if (iCard.iPinRequired) {
 			data.Append(PinStatus());
+		} else if (payload[0] == ESimServiceTable) {
+			AppendServiceTable(iCard, data);
 		} else {
-			data.Append(IsiServiceActive(iCard, payload[0]) ? ESimOk : ESimServiceUnavailable);
+			data.Append(ServiceStatus(iCard, payload[0]));
 		}
 		IsiRouter::Reply(aRequest, ESimServiceResp, data);
 		return;

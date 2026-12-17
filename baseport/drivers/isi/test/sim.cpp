@@ -25,10 +25,26 @@ static TInt CheckCsp() {
 }
 
 static TInt CheckSim(RIscTest& aChannel) {
-	_LIT8(KControl, "\x00\x00\x6c\x09\x06\x00\x00\x07\x06\x13\x24\x00");
-	_LIT8(KUnavailable, "\x00\x6c\x00\x09\x06\x00\x07\x00\x06\x14\x24\x50");
-	if (aChannel.Exchange(KControl, KUnavailable))
-		return 73;
+	_LIT8(KQuery, "\x00\x00\x6c\x09\x06\x00\x00\x07\x06\x13\x11\x00");
+	_LIT8(KTable, "\x00\x6c\x00\x09\x12\x00\x07\x00\x06\x14\x11\x01"
+		"\xff\x3f\xff\x0f\x00\x00\x30\x00\x00\x00\x00\x00");
+	if (aChannel.Exchange(KQuery, KTable))
+		return 80;
+
+	_LIT8(KReply, "\x00\x6c\x00\x09\x06\x00\x07\x00\x06\x14\x00\x00");
+	static const TUint8 KSelectors[][2] = {
+		{0x07, 0x01}, {0x1B, 0x01}, {0x1D, 0x01}, {0x24, 0x50}, {0x25, 0x01},
+		{0x34, 0x01}, {0x38, 0x50}, {0x71, 0x01}, {0x74, 0x50}, {0xFF, 0xFA}
+	};
+	TBuf8<12> query(KQuery);
+	TBuf8<12> reply(KReply);
+	for (TUint i = 0; i < sizeof(KSelectors) / sizeof(KSelectors[0]); ++i) {
+		query[10] = KSelectors[i][0];
+		reply[10] = KSelectors[i][0];
+		reply[11] = KSelectors[i][1];
+		if (aChannel.Exchange(query, reply))
+			return 73;
+	}
 
 	_LIT8(KReadAdn, "\x00\x00\x6c\x09\x16\x00\x00\x07\x01\xdc\x0f\x02\x00\xfe\x00\x08\x00\xc8\x00\x01"
 		"\x00\xe4\x00\x08\x01\x00\x00\xc8");

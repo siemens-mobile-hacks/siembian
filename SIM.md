@@ -1034,6 +1034,33 @@ OK and selecting Info again displayed it a second time without restarting
 SATUI. The radio backend remained disabled throughout. This covers
 the menu path in the emulator. See the separate REFRESH checks above.
 
+### PN_SIM service queries on RM-170
+
+On a ready GSM card, 13/xx returns 14/xx and status 01 for an available
+service, 50 for a known unavailable service or FA for an unknown selector.
+RAP3 at 2DC2B0 uses the 55 pairs at 30D970 and the GSM mapping at 30C8F0.
+Selector 07 checks service 7. Selector 25 always succeeds on this path,
+even with service 38 disabled. The common dispatcher echoes the selector
+at 2D6AFC. Menu selection and proactive SIM use 1B and 1D respectively.
+
+Selector 11 adds a 12-byte summary. The packer at 2DC0CC sets the first
+pair to 11 binary, omits services 8 and 20, swaps the positions of 23
+and 24 and of 25 and 26, and stops after 28. Apart from the first
+pair, only active services are set.
+Reading EF_SST via BA/64 still returns the original bytes.
+
+The sim and smspmissing guests check the summary with service 12 on
+and off. A diagnostic guest compared all 256 selector replies on each
+of two synthetic tables against the donor handler running in Unicorn
+with 2E80FC returning 3. For FF3FFF0F00003003000C the summary was
+FF3FFF0F0000300000000000. For 3C30C00300300300CF30 it was
+3F30C00300C00C0000000000.
+
+On RM-170 with GSM off, the same control C: and IMSI, the menu
+had no Virtual SIM item with EF_SST FF3FFF0F00000000000C.
+Restoring services 27 and 29 together (FF3FFF0F00003003000C)
+restored Virtual SIM and Info displayed the card details.
+
 ### SIM Toolkit registration
 
 SIMATKTSY f81f58e2 calls f81f94de. It builds PN_SMS 06 using action 01 and one 0D subblock of type 07 with zero parameters.
@@ -1078,7 +1105,7 @@ and reached standby. Incoming broadcast delivery and SAT envelopes remain open.
 | PIN and lock state | PIN1 verification, change, enable/disable, PUK1 recovery, retry count and blocked reporting. PIN state is separate from ability to read protected files. | PIN enablement remains set after successful verification. PIN2 change and PUK2 recovery passed on virtual storage. PIN2-protected FDN changes passed in Contacts. One card operation per valid user action, no automatic retry after uncertain completion. Keep capability checks and clear sensitive buffers. |
 | Phonebook | DF TELECOM record reads, capacity, ADN import, individual updates and full ADN deletion, EXT1/EXT2 reads and writes, FDN status, switching and entry updates, own number reads. | Access with b3 set on invalidated EF_ADN passed across restart. Interrupted S60 edit preserved the old contact. Manual retry, delete and new contact passed. |
 | SMS and indicators | PN_SMS multi-record parameter reads, writes and missing service in emulation. 2B/2C and 2D/2E read and update CPHS files in emulation. | SMS status changes and empty slots verified on disposable cards. Check unavailable storage on a card without EF_SMS. S60 displayed both CPHS indicators after guest writes. |
-| SIM Toolkit | S60 opens the virtual SIM menu and displays Info. The guest exercises terminal profile, FETCH, ENVELOPE and terminal response. | Verify failed reads and recovery. Check absent features against SST and the original SIMATKTSY. |
+| SIM Toolkit | S60 opens the virtual SIM menu and displays Info. The guest exercises terminal profile, FETCH, ENVELOPE and terminal response. | Menu presence checked with services 27 and 29 off and on together. Inject a file read failure during REFRESH and verify recovery. |
 
 The virtual card model in the sibling emulator, `qemu/hw/smartcard/gsm-sim.c`, includes DF TELECOM, ADN, FDN, MSISDN, SMS, SMSP, SST and AD. SPN, CBMID and CPHS are optional storage entries. The optional Orange dynamic flags file also enables DF 7F40. The current guest [card code](baseport/drivers/isi/simcard.h) also reads linear EF_SMS, EF_SMSP, EF_ADN, EF_FDN and EF_MSISDN records. Keep file operations serialized across SELECT and the following command.
 
