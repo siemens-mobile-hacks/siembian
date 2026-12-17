@@ -144,7 +144,7 @@ The card keeps CHV1 enablement separate from verification pending. Selector 02 r
 
 - [x] Measure reset release to first and final ATR interrupts separately. Preserve power and reset sequencing and use elapsed guest time.
 - [x] Compare the BSP deadlines with the card clock and the applicable specification.
-- [ ] Distinguish probing, absent, malformed or unsupported ATR, transport failure, PIN required, blocked and ready. If probing asynchronously, defer dependent calls or return a verified pending state. Never publish absent or ready prematurely.
+- [x] Verify when the first card state becomes visible and distinguish no response, failed activation, PIN required, blocked and ready at the ISI boundary.
 - [x] Check partial ATR and a late card response in the guest, parity and overflow in the host test, and DMA and supply shutdown in the register trace.
 - [x] Check shutdown with pending SIM interrupts and reopen the card.
 - [x] Check the command timeout and DMA cancellation during an active EF_SMS read independently of ATR reception.
@@ -163,6 +163,36 @@ The toolkit kernel test expects a working card and returned -1 after the
 timeout, causing the diagnostic extension boot to fault. The separate
 startup guest passed on that same delay with the ordinary ISI driver.
 These are guest measurements, not card timing requirements.
+
+### First observable SIM state
+
+[SimStart](baseport/drivers/isi/sim.cpp) waits for TSimCard::Open before registering
+the SIM and security services. The [router](baseport/drivers/isi/isi.cpp) installs
+the ISC devices afterwards. A client cannot query the initial probe in progress.
+The sim guest with `gsm-sim.atr-delay-us=850000` received a present card and the
+ready indication. A failed transfer in an established session follows the separate
+[transport recovery path](#transport-recovery-without-a-toolkit-reset).
+
+| Initial condition | Guest | Open result | PIN status (09/0A service 97) | Security state (08/12) |
+| --- | --- | --- | --- | --- |
+| No ATR | startup | -1 | 06 | 05 13 |
+| Malformed TS (00) | rejected | -20 | 07 | 1E 13 |
+| Unsupported inverse convention (3F) | rejected | -5 | 07 | 1E 13 |
+| Missing TA1 (3B10) | rejected | -33 | 07 | 1E 13 |
+| PIN1 required | simpin | 0 | 02 | 02 13 |
+| PUK1 required | blocked | 0 | 22 | 03 13 |
+| PUK1 exhausted | unrecoverable | 0 | 23 | 1A 13 |
+| Ready after PIN verification | simpin | 0 | 20 | 05 13 |
+
+Build [rejected.mmp](baseport/drivers/isi/test/rejected.mmp) and replace eshell.exe
+with isirejectedtest.exe in the ISI TextShell ROM. Use a fresh virtual card and one
+of `-global gsm-sim.atr=00`, `-global gsm-sim.atr=3F` or `-global gsm-sim.atr=3B10`
+on the first activation. All three returned `ISI rejected SIM regression result 0`.
+The guest subscribes before querying card status so an unexpected ready indication
+would displace the next reply. It also checks the PIN enablement query and ALS read.
+With `gsm-sim.atr=none` the same guest failed at step 1 as expected, while startup
+accepted the disconnected status. The security state alone cannot distinguish
+a missing card from a ready one.
 
 ### ATR deadlines on the emulated EL71
 

@@ -1,0 +1,8 @@
+target isirejectedtest.exe
+targettype exe
+sourcepath .
+source rejected.cpp
+library euser.lib
+capability ReadDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
