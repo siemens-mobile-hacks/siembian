@@ -16,6 +16,31 @@ The ATR probe now uses the 1 MHz STM and the first-byte and inter-byte limits fr
 
 The current card contract is a direct-convention GSM SIM using T=0 at the default rate. Record unsupported cards explicitly. USIM application selection, other transport protocols and hot swap need separate capability decisions.
 
+## Stage 5 closeout
+
+The original E50 emulator checklist is complete with GSM off. The remaining
+roadmap item belongs to the owner on a physical EL71 with a direct-convention
+T=0 GSM SIM. Check supply sequencing, ATR, the provider name from a real card
+and standby before network registration.
+
+The emulator evidence covers the following paths.
+
+| Check | Evidence |
+| --- | --- |
+| Card transport | PMB8876 clock, PASIC supply, ATR, T=0 and TX/RX DMA. Timeout and reactivation cases are recorded below. |
+| ISI and card state | Status, security, ready indications, PIN1, IMSI, language, service table and optional SPN. |
+| Original S60 clients | Offline without a SIM and standby and Menu with PIN disabled or enabled. GetALSLine completed in 6 ms and Telephone in 15 ms in the separate traces below. |
+
+The extended service tests below cover virtual card replacement between boots,
+contacts, SMS storage, PIN recovery and Toolkit. ALS writes persisted across
+restart in guest tests. The S60 settings switch itself was not exercised.
+The original voicemail notification behavior is preserved.
+
+No failure of a required S60 flow has been traced to D4 or E4/E6. Keep these
+protocol findings as reference until a reproducible failure links them to a
+required flow. Packet attach, network registration and incoming radio traffic
+belong to the network stage.
+
 ## Where the work belongs
 
 1. S60 services call ETel. The original Nokia TSY and DOS components use ISC channels. [ISC](baseport/drivers/isi/isc.cpp) and the [ISI router](baseport/drivers/isi/isi.cpp) handle delivery, client capabilities, subscriptions, transaction IDs and endpoint lifetime.
@@ -585,6 +610,40 @@ Passing those six IDs followed by 3412 to 2D5D2A with the original client
 list produced six matches at node offset 20, zero at offset 16 and state 3
 at offset 26. The probe stopped before any notification delivery. The IDs
 are internal to RAP3. Their mapping to card files remains open.
+
+### E6 notifications and E4 acknowledgements
+
+NOKIATSY dispatches E6 to F81BD9D4 at F81BE026. RAP3 constructs E6 at
+2E6CD6. Its writer at 2E6C76 sends to the client ID on resource 09.
+The conversion at 2E6C18 maps internal IDs back to selectors and drops
+duplicates in first occurrence order.
+
+The following Unicorn runs extended the list probe above. Call 2D5D2A
+with the same seven IDs, then 2D5E58 on the client node. Capture R0
+(destination) and the message at R3 on entry to 275104, substituting
+a scratch buffer at 2760EE. Bytes start at the transaction and omit padding.
+
+| Client and setup | Observed message |
+| --- | --- |
+| 7, startup list | `00 E6 08 04 22 24 03 23` |
+| 8, change pair 03 00 to 03 01 | `00 E6 07 01 03` during matching |
+| 8, after accepting via 2D5E28 | `00 E6 08 04 03 22 24 23` |
+| 9, startup list with backend byte 31 set to 1 | `00 E6 08 05 22 24 03 23 04` |
+
+For client 8, calling 2D5E28 with client 7 and service 03 left state 1
+unchanged. Client 8 with service 04 set state 4. Service 03 from client 8
+set state 2 and allowed the second message. These are isolated node calls.
+The full backend controls when each phase runs.
+
+With registration disabled, the E4 probe intercepted the outgoing response
+at 2D69AE and skipped buffer release at 2C66C0. Both 2DFC96 (03 and 04)
+and 2DFC4E (05 and 06) send E5 with the original service and status 01
+before checking backend state. NOKIATSY at F81BE1FA selects 05 for a
+zero result and 06 otherwise. Omitting the byte after the service yielded
+FA for all four. Services 00, 07 and FF also yielded FA with or without
+that byte. Simba acknowledges these messages without changing card state.
+The sim and simodd guests cover 03 through 07 and a short 03 request.
+Simba does not yet accept registration or deliver E6.
 
 ## Customer service profile
 

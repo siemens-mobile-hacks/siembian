@@ -46,6 +46,22 @@ static TInt CheckSim(RIscTest& aChannel) {
 	if (aChannel.Exchange(KShortUnregister, KInvalidUnregister))
 		return 97;
 
+	_LIT8(KDecision, "\x00\x00\x6c\x09\x06\x00\x00\x07\x0c\xe4\x03\x00");
+	_LIT8(KReceived, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0c\xe5\x03\x01");
+	TBuf8<12> decision(KDecision);
+	TBuf8<12> received(KReceived);
+	for (TUint8 service = 3; service <= 7; ++service) {
+		decision[10] = service;
+		received[10] = service;
+		received[11] = service == 7 ? 0xFA : 0x01;
+		if (aChannel.Exchange(decision, received))
+			return 98;
+	}
+	_LIT8(KShortDecision, "\x00\x00\x6c\x09\x05\x00\x00\x07\x0d\xe4\x03");
+	_LIT8(KInvalidDecision, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0d\xe5\x03\xfa");
+	if (aChannel.Exchange(KShortDecision, KInvalidDecision))
+		return 99;
+
 	_LIT8(KQuery, "\x00\x00\x6c\x09\x06\x00\x00\x07\x06\x13\x11\x00");
 	_LIT8(KTable, "\x00\x6c\x00\x09\x12\x00\x07\x00\x06\x14\x11\x01"
 		"\xff\x3f\xff\x0f\x00\x00\x30\x00\x00\x00\x00\x00");
