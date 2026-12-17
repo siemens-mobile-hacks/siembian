@@ -29,6 +29,7 @@ lcd
 ekeyb
 hal/hal
 ekdata
+s60ekdata
 ehwaomap
 ehwa
 mci

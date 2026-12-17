@@ -3,6 +3,7 @@
 #include <assp.h>
 #include <e32keys.h>
 #include <drivers/gpio.h>
+#include <drivers/slider.h>
 #include <pmb8876.h>
 #include <pmb8876_keypad.h>
 
@@ -47,7 +48,7 @@ private:
 	TUint32 iKeys;
 	TBool iKeyboardOn;
 	TInt iSliderOpenPin;
-	GPIO::TGpioState iSliderState;
+	TUint32 iSliderState;
 };
 
 static TInt halFunction(TAny* aPtr, TInt aFunction, TAny* a1, TAny* a2) {
@@ -97,8 +98,11 @@ TInt DKeyboardPmb8876::Create() {
 			return r;
 		}
 		r = GPIO::SetInterruptTrigger(iSliderOpenPin, GPIO::EEdgeBoth);
+		GPIO::TGpioState state;
 		if (r == KErrNone)
-			r = GPIO::GetInputState(iSliderOpenPin, iSliderState);
+			r = GPIO::GetInputState(iSliderOpenPin, state);
+		if (r == KErrNone)
+			iSliderState = state == GPIO::ELow ? KSliderOpen : 0;
 	}
 	if (r == KErrNone)
 		r = Kern::AddHalEntry(EHalGroupKeyboard, halFunction, this);
@@ -153,10 +157,14 @@ void DKeyboardPmb8876::KeysDfcFn(TAny* aPtr) {
 	if (keyboard.iSliderOpenPin < 0)
 		return;
 	GPIO::TGpioState state;
-	if (GPIO::GetInputState(keyboard.iSliderOpenPin, state) != KErrNone || state == keyboard.iSliderState)
+	if (GPIO::GetInputState(keyboard.iSliderOpenPin, state) != KErrNone)
 		return;
-	keyboard.iSliderState = state;
-	TInt code = state == GPIO::ELow ? EStdKeySliderUp : EStdKeySliderDown;
+	TBool open = state == GPIO::ELow;
+	TBool wasOpen = keyboard.iSliderState & KSliderOpen;
+	if (open == wasOpen)
+		return;
+	++keyboard.iSliderState;
+	TInt code = open ? EStdKeySliderUp : EStdKeySliderDown;
 	TRawEvent event;
 	event.Set(TRawEvent::EKeyDown, code, 0);
 	Kern::AddEvent(event);
@@ -271,6 +279,11 @@ TInt DKeyboardPmb8876::HalFunction(TInt aFunction, TAny* a1, TAny* /*a2*/) {
 			m.SendReceive(&iMsgQ);
 			return KErrNone;
 		}
+		case KKeyboardHalSliderState:
+			if (iSliderOpenPin < 0)
+				return KErrNotSupported;
+			kumemput32(a1, &iSliderState, sizeof(iSliderState));
+			return KErrNone;
 		case EKeyboardHalKeyboardState:
 			kumemput32(a1, &iKeyboardOn, sizeof(iKeyboardOn));
 			return KErrNone;

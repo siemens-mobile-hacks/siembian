@@ -288,21 +288,29 @@ before the next run. Restore regular startup with `--rm170-native`.
 
 #### EL71 keys in S60
 
+See [S60 keypad on Siemens phones](KEYPAD.md) for the proposed compact layout, donor findings and model survey.
+
 | Phone key | pmb887x-emu | S60 action |
 | --- | --- | --- |
 | Navigation and centre | Arrows and keypad Enter | Move and select |
 | Left and right soft keys | F1 and F2 | Actions shown on the screen |
 | Green and red keys | F3 and F4 | Send and End call |
-| Music | F5 | Menu, hold for the task list |
-| Play/Pause | F6 | Power menu |
-| Push to talk | F7 | Clear one character |
+| Browser | F9 | Menu, hold for the task list |
+| Music | F5 | Power menu |
+| Play/Pause | F6 | Clear one character |
 | Volume up and down | Keypad + and - | Volume |
 | Star and hash | Keypad `*` and `/` | `*` and `#` |
 
-On the EL71 standby screen, enter `123` and tap F7. The number should
-become `12`. Enter `4` and tap F7 again to check that it returns to `12`.
-F2 cancels the whole entry. In TextShell both F7 and F2 delete a single
-character. The E71 has no push-to-talk key.
+These host keys use the EL71 matrix in BSP ed6d39f or later. Enter `123`
+on standby and tap F6 to leave `12`. F2 cancels the entry in S60 and
+deletes a single character in TextShell. Use F1 then keypad Multiply
+at the Unlock prompt.
+
+The normal RM-170 build locks the keypad when the EL71 slider closes.
+Opening it releases ordinary keypad lock, including a manual lock.
+The initial switch position is sampled without generating an action.
+In the QEMU monitor use `qom-set SLIDER open false` to close the phone
+and `qom-set SLIDER open true` to open it. E71 has no slider.
 
 Select **Switch off!** in the power menu to shut down.
 The modem accepts POWER_OFF and SHUTDOWN_SYNC from the same ISC session

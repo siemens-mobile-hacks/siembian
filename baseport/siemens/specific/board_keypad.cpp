@@ -18,9 +18,9 @@ static const TUint8 KKeyMap[KKeypadColumnCount + 1][KKeypadInputs] = {
 	{EStdKeyNull, '2', '5', '8', '0'},
 	{EStdKeyNull, '3', '6', '9', EStdKeyHash},
 	{EStdKeyUpArrow, EStdKeyRightArrow, EStdKeyDevice3, EStdKeyLeftArrow, EStdKeyDownArrow},	// navigation key
-	// send, music, play/pause (S60 power menu), left and right soft keys
+	// send, Menu, power menu, left and right soft keys
 	{EStdKeyYes, EStdKeyApplication0, EStdKeyDevice2, EStdKeyDevice0, EStdKeyDevice1},
-	// to ground: end call (ON_OFF_OUT of the PMIC drives KP_IN0), camera, PTT (Clear), volume up and down
+	// to ground: end call (ON_OFF_OUT of the PMIC drives KP_IN0), camera, Clear, volume up and down
 	{EStdKeyNo, EStdKeyApplication2, EStdKeyBackspace, EStdKeyIncVolume, EStdKeyDecVolume}
 };
 

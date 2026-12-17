@@ -1,0 +1,2 @@
+#define BUILD_S60_KEYMAP
+#include "ekdata.mmp"

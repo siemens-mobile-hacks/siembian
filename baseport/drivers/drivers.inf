@@ -2,6 +2,7 @@ PRJ_PLATFORMS
 ARMV5
 
 PRJ_EXPORTS
+inc/slider.h				SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
 inc/display_panel.h		SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
 inc/notification_light.h	SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
 inc/pmic.h				SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)

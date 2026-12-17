@@ -9,6 +9,16 @@ public:
 };
 
 TInt TS60Startup::StartSystem() {
+	_LIT(KSlider, "Z:\\sys\\bin\\slider.exe");
+	RProcess slider;
+	TInt sliderResult = slider.Create(KSlider, KNullDesC);
+	if (sliderResult == KErrNone) {
+		slider.Resume();
+		slider.Close();
+	} else if (sliderResult != KErrNotFound) {
+		RDebug::Printf("Slider: startup error %d", sliderResult);
+	}
+
 	_LIT(KStore, "Z:\\sys\\bin\\simstore.exe");
 	RProcess store;
 	TInt result = store.Create(KStore, KNullDesC);

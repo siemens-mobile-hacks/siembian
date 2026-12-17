@@ -14,15 +14,20 @@ static const SScanCodeBlock KScanCodeBlocks[] = {
 	{EStdKeyYes, EStdKeyNo},
 };
 
-// The text shell has no soft key labels: the right soft key clears and the navigation key selects
 static const TUint16 KKeyCodes[] = {
 	EKeyBackspace,
 	EKeyLeftArrow, EKeyRightArrow, EKeyUpArrow, EKeyDownArrow,
 	'0', '1', '2', '3', '4', '5', '6', '7', '8', '9',
 	'#',
 	'*',
+#ifdef S60_KEYMAP
+	// RM-170 AknCapServer captures EKeyDeviceA/B for flip open/close at F8DD087A.
+	EKeyDeviceB, EKeyDeviceA,
+	EKeyIncVolume, EKeyDecVolume, EKeyDevice0, EKeyDevice1, EKeyDevice2, EKeyDevice3,
+#else
 	EKeySliderDown, EKeySliderUp,
 	EKeyIncVolume, EKeyDecVolume, EKeyDevice0, EKeyBackspace, EKeyDevice2, EKeyEnter,
+#endif
 	EKeyApplication0, EKeyApplication1, EKeyApplication2, EKeyApplication3,
 	EKeyYes, EKeyNo,
 };
@@ -42,7 +47,11 @@ static const SConvTable KConvTable = {ARRAY_LENGTH(KConvTableNodes), &KConvTable
 
 static const SScanCodeBlockList KKeypadScanCodes = {0, NULL};
 
+#ifdef S60_KEYMAP
+static const TUint16 KNonAutorepeatKeyCodes[] = {EKeyDevice4, EKeyDevice5, EKeyLeftCtrl};
+#else
 static const TUint16 KNonAutorepeatKeyCodes[] = {EKeyYes, EKeyNo, EKeyDevice0, EKeyEnter};
+#endif
 
 static const SKeyCodeList KNonAutorepeatKeyCodeList = {
 	ARRAY_LENGTH(KNonAutorepeatKeyCodes), &KNonAutorepeatKeyCodes[0]

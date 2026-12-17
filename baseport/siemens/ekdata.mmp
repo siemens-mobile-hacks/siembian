@@ -1,6 +1,11 @@
 #include <variant.mmh>
 
+#ifdef BUILD_S60_KEYMAP
+target				VariantTarget(s60ekdata,dll)
+macro				S60_KEYMAP
+#else
 target				VariantTarget(ekdata,dll)
+#endif
 targettype			dll
 linkas				ekdata.dll
 
