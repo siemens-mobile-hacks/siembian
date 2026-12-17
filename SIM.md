@@ -631,12 +631,24 @@ On the normal RM-170 build, Copy > Inbox followed by F4 > Show opened the text v
 The E50 TSY builds BC/03 at 0xf81cbbfa with one message subblock. BC/04 deletes a single record, or all records when the slot is zero (0xf81cc41c). BC/05 at 0xf81cb1d8 marks an incoming message as read. BC/03 validates the complete message before UPDATE RECORD. Delete-all skips empty records and stops at the first error. Earlier successful writes remain committed.
 
 The RAP3 BC dispatcher at 0x2daff4 calls 0x2dadc4 for capacity,
-0x2dacf2 for reads and 0x2d9d6c for status changes. These operations
+0x2dacf2 for reads and 0x2d9d6c for status changes. All five BC services
 return 14 when the store has no capacity. A record outside the store
 returns 2C and record I/O failure returns 1C. A read returns 2D with
 the slot and original status when the low three status bits are zero
 or the service centre length is FF. Only status 00 can be represented
 by the empty-slot bitmap without losing the status byte.
+
+Build [smsmissing.mmp](baseport/drivers/isi/test/smsmissing.mmp) as
+`isismsmissingtest.exe` on a disposable virtual SIM. Follow the
+[REFRESH debugger setup](#failed-ef_sst-read-during-refresh) without
+`-global gsm-sim.refresh-menu=on` and substitute
+[smsmissing.gdb](baseport/drivers/isi/test/smsmissing.gdb) for
+`refreshread.gdb`. The script redirects the first five EF_SMS selections
+from 6F3C to absent file 6FFE and checks KErrNotFound each time.
+The guest checks the exact capacity, read, write, delete and status
+responses, then reads the original slot 1 after GDB detaches.
+Expect `ISI SMS write regression result 0` and unchanged storage.
+Without injection the capacity check stops the test with result 1.
 
 BC/05 replaces byte zero with the requested status. RAP3 calls 0x2ce780
 with offset zero and length one. Simba reads the full record even for
@@ -1137,7 +1149,7 @@ and reached standby. Incoming broadcast delivery and SAT envelopes remain open.
 | Identity and files | 1D/1E IMSI, 21/22 provider name, 33/34 operator name, BA/BB whole-file and ranged reads of LP 6F05, ONS 6F14, SST 6F38, SPN 6F46 and CBMID 6F48 under 3F00/7F20. 3B/3C compares the last subscriber. Recent SIMs are tracked across ordinary RM-170 boots. | S60 Contacts after PIN verified for new, unchanged and returning subscribers. SPN length, denied reads and TSY display flags verified. Standby rendering requires network registration. |
 | PIN and lock state | PIN1 verification, change, enable/disable, PUK1 recovery, retry count and blocked reporting. PIN state is separate from ability to read protected files. | PIN enablement remains set after successful verification. PIN2 change and PUK2 recovery passed on virtual storage. PIN2-protected FDN changes passed in Contacts. One card operation per valid user action, no automatic retry after uncertain completion. Keep capability checks and clear sensitive buffers. |
 | Phonebook | DF TELECOM record reads, capacity, ADN import, individual updates and full ADN deletion, EXT1/EXT2 reads and writes, FDN status, switching and entry updates, own number reads. | Access with b3 set on invalidated EF_ADN passed across restart. Interrupted S60 edit preserved the old contact. Manual retry, delete and new contact passed. |
-| SMS and indicators | PN_SMS multi-record parameter reads, writes and missing service in emulation. 2B/2C and 2D/2E read and update CPHS files in emulation. | SMS status changes and empty slots verified on disposable cards. Check unavailable storage on a card without EF_SMS. S60 displayed both CPHS indicators after guest writes. |
+| SMS and indicators | PN_SMS multi-record parameter reads, writes and missing service in emulation. 2B/2C and 2D/2E read and update CPHS files in emulation. | SMS status changes and empty slots verified on disposable cards. All five BC services verified with missing EF_SMS simulated via GDB. S60 displayed both CPHS indicators after guest writes. |
 | SIM Toolkit | S60 opens the virtual SIM menu and displays Info. The guest exercises terminal profile, FETCH, ENVELOPE and terminal response. | Menu presence checked with services 27 and 29 off and on together. Recovery after an EF_SST read failure passed in the ISI guest. |
 
 The virtual card model in the sibling emulator, `qemu/hw/smartcard/gsm-sim.c`, includes DF TELECOM, ADN, FDN, MSISDN, SMS, SMSP, SST and AD. SPN, CBMID and CPHS are optional storage entries. The optional Orange dynamic flags file also enables DF 7F40. The current guest [card code](baseport/drivers/isi/simcard.h) also reads linear EF_SMS, EF_SMSP, EF_ADN, EF_FDN and EF_MSISDN records. Keep file operations serialized across SELECT and the following command.

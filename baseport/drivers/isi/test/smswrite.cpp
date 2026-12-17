@@ -17,6 +17,29 @@ static TInt WriteRecord(RIscTest& aChannel, TInt aIndex, const TDesC8& aMessage,
 }
 
 static TInt CheckUpdates(RIscTest& aChannel) {
+#ifdef TEST_MISSING_SMS
+	_LIT8(KInfo, "\x00\x00\x6c\x09\x06\x00\x00\x07\x0e\xbc\x01\x00");
+	_LIT8(KNoStore, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x0e\xbd\x01\x14\x00\x00\x00\x00");
+	_LIT8(KNoRecord, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x0e\xbd\x02\x14\x01\x00\x00\x00");
+	_LIT8(KDelete, "\x00\x00\x6c\x09\x06\x00\x00\x07\x0a\xbc\x04\x01");
+	_LIT8(KNoDelete, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0a\xbd\x04\x14");
+	_LIT8(KMark, "\x00\x00\x6c\x09\x0a\x00\x00\x07\x00\xbc\x05\x01\x01\x00\x00\x00");
+	_LIT8(KNoMark, "\x00\x6c\x00\x09\x06\x00\x07\x00\x00\xbd\x05\x14");
+	if (aChannel.Exchange(KInfo, KNoStore))
+		return 1;
+	if (CheckRecord(aChannel, 1, KNoRecord))
+		return 2;
+	TInt failures = 0;
+	if (WriteRecord(aChannel, 1, KSubmit, 0x14))
+		failures |= 4;
+	if (aChannel.Exchange(KDelete, KNoDelete))
+		failures |= 8;
+	if (aChannel.Exchange(KMark, KNoMark))
+		failures |= 16;
+	if (CheckRecord(aChannel, 1, KDeliver))
+		failures |= 32;
+	return failures;
+#else
 	if (CheckRecord(aChannel, 1, KDeliver) || CheckRecord(aChannel, 2, KSubmit) ||
 		CheckRecord(aChannel, 3, KReport) || CheckRecord(aChannel, 5, KEmpty)) {
 		return 1;
@@ -88,6 +111,7 @@ static TInt CheckUpdates(RIscTest& aChannel) {
 	if (aChannel.Exchange(mark, KMarked) || CheckRecord(aChannel, 6, sent))
 		return 14;
 	return KErrNone;
+#endif
 }
 
 GLDEF_C TInt E32Main() {

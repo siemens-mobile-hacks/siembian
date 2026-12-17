@@ -291,6 +291,8 @@ TInt TSimCard::UpdateRecord(TInt aIndex, const TDesC8& aRecord) {
 
 TInt TSimCard::SmsCapacity() {
 	TInt count = SelectRecords(ESms);
+	if (count == KErrNotFound)
+		return KErrNotSupported;
 	if (count > 0 && iRecordSize != KSimSmsSize)
 		return KErrNotSupported;
 	return count;
