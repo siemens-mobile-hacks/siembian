@@ -635,6 +635,20 @@ requires eight bytes. The write guest rejects a seven-byte payload in
 that case, then writes and reads packed messages with DCS 44 and 60 in
 slots 12 and 13. The storage verifier checks the complete records.
 
+On BC/03 the RAP3 SMS-SUBMIT encoder at 0x2da0e6 initializes the
+record to FF. At 0x2da1ba it copies TP-MR only for a sent message
+(status 05). An unsent message (07) keeps FF. Reads return the byte
+already on the card, and BC/05 changes only the status. The write
+guest checks that marking slot 6 sent preserves FF and that a new
+sent message in slot 14 retains reference 2A and its absolute validity
+period. The full-store guest verifies FF in the reused slot 20.
+
+RAP3 handles a relative validity period as one byte and an absolute
+period as seven bytes. For enhanced format (TP-VPF 01), the reader
+at 0x2daab6 consumes the first validity byte as TP-UDL and the writer
+at 0x2da208 skips the validity block. Simba keeps the seven-byte
+enhanced field to avoid shifting the payload.
+
 The [card layer](baseport/drivers/isi/simcard.cpp) checks the selected file type, 176-byte record length and whole record count. It remembers empty slots for this activation and reads occupied records on demand. Update the cached bits after a successful write and discard them on I/O failure. A new activation or file refresh clears the empty-slot bitmap. BC/01 and BC/02 require ReadUserData. Changes require WriteUserData. The virtual test uses synthetic data only. Build [sms.mmp](baseport/drivers/isi/test/sms.mmp) like the other ISI fixtures, replacing eshell.exe with isismstest.exe. Prepare the writable emulator fixture with
 
 ```sh

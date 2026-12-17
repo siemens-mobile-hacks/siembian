@@ -38,7 +38,7 @@ if sys.argv[1:] == ["--refresh"]:
 if len(sys.argv) == 3 and sys.argv[1] == "--verify-full":
     with open(sys.argv[2]) as storage:
         saved = json.load(storage)["files"]["3F00/7F10/6F3C"]["records"]
-    if [value.lower() for value in saved] != [records[0]] * 19 + [records[1]]:
+    if [value.lower() for value in saved] != [records[0]] * 19 + [record("07 00 11 ff 04916587 0004 aa 02 4142")]:
         raise SystemExit("Unexpected EF_SMS contents after reusing slot 20")
     print("Verified 19 unchanged EF_SMS records and SMS-SUBMIT in slot 20")
 elif len(sys.argv) == 3 and sys.argv[1] == "--verify-interrupted-clear":
@@ -62,10 +62,11 @@ elif sys.argv[1:] in ([], ["--full"], ["--smsp"], ["--no-smsp"], ["--refresh"]):
 else:
     expected = [record("00")] * 20
     expected[4] = "01" + records[0][2:]
-    expected[5] = "05" + records[1][2:]
+    expected[5] = record("05 00 11 ff 04916587 0004 aa 02 4142")
     expected[6] = record(report)
     expected[11] = record("03 03912143 00 04916587 0044 62216121436500 08 41e19058341e91")
     expected[12] = record("03 03912143 00 04916587 0060 62216121436500 08 41e19058341e91")
+    expected[13] = record("05 00 19 2a 04916587 0004 62216121436500 02 4142")
     with open(sys.argv[1]) as storage:
         saved = json.load(storage)["files"]["3F00/7F10/6F3C"]["records"]
     if [value.lower() for value in saved] != expected:

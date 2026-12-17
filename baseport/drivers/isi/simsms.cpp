@@ -223,8 +223,10 @@ TBool DecodeIsiSms(TUint8 aStatus, const TDesC8& aBlock, TDes8& aRecord) {
 	aRecord.Append(aStatus);
 	aRecord.Append(sca);
 	aRecord.Append(aBlock[4]);
-	if (type != ESmsDeliver)
-		aRecord.Append(aBlock[5]);
+	if (type != ESmsDeliver) {
+		TBool unsent = type == ESmsSubmit && aStatus == 7;
+		aRecord.Append(unsent ? 0xFF : aBlock[5]);
+	}
 	aRecord.Append(address);
 	if (type == ESmsStatusReport) {
 		aRecord.Append(aBlock.Mid(8, 7));

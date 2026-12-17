@@ -44,6 +44,7 @@ static TInt CheckUpdates(RIscTest& aChannel) {
 		return 5;
 	expected.Copy(KSubmit);
 	expected[12] = 20;
+	expected[21] = 0xFF;
 	if (WriteRecord(aChannel, 20, KSubmit) || CheckRecord(aChannel, 20, expected))
 		return 6;
 	return KErrNone;
@@ -126,6 +127,7 @@ static TInt CheckUpdates(RIscTest& aChannel) {
 	submit[19] = submit.Length() - 16;
 	expected.Copy(KSubmit);
 	expected[12] = 8;
+	expected[21] = 0xFF;
 	if (WriteRecord(aChannel, 8, submit) || CheckRecord(aChannel, 8, expected))
 		return 7;
 	_LIT8(KDelete, "\x00\x00\x6c\x09\x06\x00\x00\x07\x0a\xbc\x04\x08");
@@ -148,6 +150,7 @@ static TInt CheckUpdates(RIscTest& aChannel) {
 	TBuf8<80> sent(KSubmit);
 	sent[12] = 6;
 	sent[13] = 5;
+	sent[21] = 0xFF;
 	TBuf8<16> empty(KEmpty);
 	empty[12] = 6;
 	mark[12] = 5;
@@ -172,6 +175,15 @@ static TInt CheckUpdates(RIscTest& aChannel) {
 	packed[22] = 0x60;
 	if (WriteRecord(aChannel, 13, packed) || CheckRecord(aChannel, 13, packed))
 		return 20;
+
+	_LIT8(KAbsolute, "\x00\x6c\x00\x09\x46\x00\x07\x00\x0e\xbd\x02\x01\x0e\x05\x00\x01"
+		"\x01\x60\x00\x3c\x19\x2a\x00\x04\x00\x00\x00\x04"
+		"\x01\x64\x00\x0c\x01\x00\x00\x04\x04\x91\x65\x87"
+		"\x01\x64\x00\x08\x02\x00\x00\x00"
+		"\x01\x65\x00\x0c\x00\x00\x02\x02\x41\x42\x00\x00"
+		"\x01\x66\x00\x10\x00\x00\x00\x07\x62\x21\x61\x21\x43\x65\x00\x00");
+	if (WriteRecord(aChannel, 14, KAbsolute) || CheckRecord(aChannel, 14, KAbsolute))
+		return 21;
 	return KErrNone;
 #endif
 }
