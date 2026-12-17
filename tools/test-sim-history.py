@@ -51,7 +51,7 @@ def boot(profile, expected, locked=False):
 				if "regression result" in output or "FAULT:" in output or process.poll() is not None:
 					break
 				time.sleep(0.1)
-			if ("ISI history regression result 0" not in output or f"sim history reply {expected}" not in output.lower()
+			if ("ISI history regression result 0" not in output or f"sim history reply {expected} locked={int(locked)}" not in output.lower()
 					or "SIM history:" in output):
 				raise RuntimeError(output[-600:])
 			if profile in short and f"SIM identity {profile}" not in output:
@@ -73,7 +73,7 @@ if __name__ == "__main__":
 	boot("1", "12 2a", True)
 	boot("2", "13 2b", True)
 	boot("2", "12 2a")
-	boot("1", "12 2b")
+	boot("1", "12 2b", True)
 	boot("1", "12 2a")
 	for profile in "3456":
 		boot(profile, "13 2b")

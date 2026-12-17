@@ -533,9 +533,17 @@ PbkEng at F956B028 read ownership 2 and 1 respectively. No copy was
 confirmed. These observations cover subscriber recognition after PIN
 entry, independently of the size of the recent-subscriber list.
 
+Keeping the writable C: from the new subscriber's boot and switching
+back to the earlier SIM with PIN enabled gave 12/2B after verification.
+SAE received 2 and NcnList received 1. PbkEng read 2 and Contacts opened
+without offering another import. The phone recognized the returning
+subscriber while reporting that the SIM had changed.
+
 Run `python3 tools/test-sim-history.py` with SIMBA_BASE_FULLFLASH set to a
 clean v45 emulator base image. The runner rebuilds build/simcheck.bin and boots only virtual
-cards and a disconnected slot. The guest tests a fixture PIN, so keep this
+cards and a disconnected slot. The runner checks the initial PIN state
+as well as both replies after verification for a new, unchanged and
+returning subscriber. The guest tests a fixture PIN, so keep this
 ROM off physical phones.
 
 The four short-IMSI boots in test-sim-history.py use the same writable C:.
@@ -1037,7 +1045,7 @@ and reached standby. Incoming broadcast delivery and SAT envelopes remain open.
 | Area | Baseline | Work required |
 | --- | --- | --- |
 | Status and lifecycle | C0/C1 card and PIN queries, EF ready indication, 08/11 security state. RM-170 gets one ready indication per subscription on card status or successful PIN verification. Repeated polls, late subscription and channel reuse covered. | Reset during search or allocation, failed reactivation and lost EXT1 and ADN responses covered. Replacement between boots and recovery without a pending toolkit Reset passed in ISI tests. S60 Messaging recovered from a lost reply on a single delete. |
-| Identity and files | 1D/1E IMSI, 21/22 provider name, 33/34 operator name, BA/BB whole-file and ranged reads of LP 6F05, ONS 6F14, SST 6F38, SPN 6F46 and CBMID 6F48 under 3F00/7F20. 3B/3C compares the last subscriber. Recent SIMs are tracked across ordinary RM-170 boots. | Verify ownership after PIN in the S60 UI. SPN length, denied reads and TSY display flags verified. Standby rendering requires network registration. |
+| Identity and files | 1D/1E IMSI, 21/22 provider name, 33/34 operator name, BA/BB whole-file and ranged reads of LP 6F05, ONS 6F14, SST 6F38, SPN 6F46 and CBMID 6F48 under 3F00/7F20. 3B/3C compares the last subscriber. Recent SIMs are tracked across ordinary RM-170 boots. | S60 Contacts after PIN verified for new, unchanged and returning subscribers. SPN length, denied reads and TSY display flags verified. Standby rendering requires network registration. |
 | PIN and lock state | PIN1 verification, change, enable/disable, PUK1 recovery, retry count and blocked reporting. PIN state is separate from ability to read protected files. | PIN enablement remains set after successful verification. PIN2 change and PUK2 recovery passed on virtual storage. PIN2-protected FDN changes passed in Contacts. One card operation per valid user action, no automatic retry after uncertain completion. Keep capability checks and clear sensitive buffers. |
 | Phonebook | DF TELECOM record reads, capacity, ADN import, individual updates and full ADN deletion, EXT1/EXT2 reads and writes, FDN status, switching and entry updates, own number reads. | Access with b3 set on invalidated EF_ADN passed across restart. Interrupted S60 edit preserved the old contact. Manual retry, delete and new contact passed. |
 | SMS and indicators | PN_SMS multi-record parameter reads, writes and missing service in emulation. 2B/2C and 2D/2E read and update CPHS files in emulation. | Verify SMS status records, message waiting and forwarding indicators. Distinguish an empty store from an unsupported feature. Exercise the S60 Messaging client. Validate writes on disposable data only. |

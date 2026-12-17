@@ -33,7 +33,8 @@ static TInt CheckHistory(RIscTest& aChannel) {
 	TInt r = ReadState(aChannel, state, owned, comparison);
 	if (r != KErrNone)
 		return r;
-	if (state == 2) {
+	TBool locked = state == 2;
+	if (locked) {
 		if (owned != 0x13 || comparison != 0x2B)
 			return 3;
 		_LIT8(KVerify, "\x00\x00\x6c\x08\x1b\x00\x00\x07\x0c\x07\x02" "1234");
@@ -89,7 +90,7 @@ static TInt CheckHistory(RIscTest& aChannel) {
 			return r;
 		}
 	}
-	RDebug::Print(_L("SIM history reply %02x %02x"), owned, comparison);
+	RDebug::Print(_L("SIM history reply %02x %02x locked=%d"), owned, comparison, locked);
 	return KErrNone;
 }
 
