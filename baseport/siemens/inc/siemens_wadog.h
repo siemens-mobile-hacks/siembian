@@ -26,16 +26,6 @@ public:
 		return aNow - iLastEdge >= PeriodUs();
 	}
 
-	TInt IdleLimit(TUint32 aNow, TInt aTickUs) const {
-		TUint32 elapsed = aNow - iLastEdge;
-		TUint32 period = PeriodUs();
-		if (iMode == ERestart || elapsed >= period)
-			return 0;
-		// Leave the deadline to a real frame IRQ. STM keeps running during light sleep.
-		TInt ticks = (period - elapsed) / aTickUs;
-		return ticks > 0 ? ticks - 1 : 0;
-	}
-
 private:
 	TUint32 PeriodUs() const {
 		// EL71 v45 deliberately violates the minimum interval if PASIC fails to power off.

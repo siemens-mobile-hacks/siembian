@@ -41,7 +41,6 @@ public:
 	TBool iStartRequested;
 protected:
 	virtual void MsTick();
-	virtual TInt MsTickIdleLimit();
 private:
 	void ReadHardwareId();
 	void ToggleWatchdog();

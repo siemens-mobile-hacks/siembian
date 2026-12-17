@@ -6,6 +6,12 @@
 
 class NTimerQ;
 
+enum TPmb8876Clock {
+	EClockCamif = 1u << 12,
+	EClockUsart0 = 1u << 22,
+	EClockUsart1 = 1u << 23
+};
+
 struct TAdcStep {
 	TUint32 iControl;
 	TInt iSettleNs;
@@ -30,6 +36,7 @@ public:
 	IMPORT_C static TUint CpuClockInKHz();
 	IMPORT_C static TUint16 RunNorCommand(TNorCommand& aCommand);
 	IMPORT_C static TUint32 NorFlashSize();
+	IMPORT_C static void SetClockActive(TPmb8876Clock aClock, TBool aActive);
 	IMPORT_C static TInt ClaimDebugUart();
 	IMPORT_C static void ReleaseDebugUart();
 	IMPORT_C static TInt MeasureAdcSequence(const TAdcStep* aSteps, TInt aCount);
@@ -37,11 +44,8 @@ public:
 protected:
 	TBool iAlarmStartup;
 	IMPORT_C virtual void MsTick();
-	IMPORT_C virtual TInt MsTickIdleLimit();
 private:
 	static void MsTimerTick(TAny* aAssp);
-	void SleepTickless(TInt aTicks);
-private:
 	NTimerQ* iTimerQ;
 };
 

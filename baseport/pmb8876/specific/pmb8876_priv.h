@@ -11,27 +11,16 @@ const TUint32 KVicConPriorityLowest = 1;
 
 const TUint32 KUsartTxFifoSize = 8;
 
-// TPU: with RMC 1, K 1 and L 2 its counter runs at fSYS / 12, and OVERFLOW has 15 bits
-// (pmb887x-emu bsp/unit/tpu/frame-timing.c)
-const TUint32 KTpuClcRmc = 1;
-const TUint32 KTpuGsmClkK = 1;
-const TUint32 KTpuGsmClkL = 2;
-const TUint32 KTpuFsysDivider = 12;
-const TUint32 KTpuOverflowMax = 32767;
-
 // The kernel delay loop is a subtraction and a taken branch: 1 + 3 cycles on the ARM926EJ-S
 const TUint32 KNanoWaitLoopCycles = 4;
 
 const TUint32 KRtcClcRmc = 1;
-
-// The GPTU runs from fFPI2 (pmb887x-emu bsp/unit/gptu/clock.c); with RMC 12 it counts at the rate of the TPU counter
-const TUint32 KGptuClcRmc = 12;
-__ASSERT_COMPILE(KHwFpi2Hz / KGptuClcRmc == KHwFsysHz / KTpuFsysDivider);
-
-const TInt KMsTickPeriod = 3000;
-const TUint32 KTpuTicksPerMsTick = KHwFsysHz / 1000000 * KMsTickPeriod / KTpuFsysDivider;
-__ASSERT_COMPILE(KHwFsysHz % 1000000 == 0 && KHwFsysHz / 1000000 * KMsTickPeriod % KTpuFsysDivider == 0);
-__ASSERT_COMPILE(KTpuTicksPerMsTick - 1 <= KTpuOverflowMax);
+const TUint32 KTpuFrameCounts = 10000;
+const TUint32 KTpuGsmClkL = 4;
+const TUint32 KTpuFramePriority = 8;
+const TInt KMsTickPeriod = NK_TICK_NUMERATOR_US / NK_TICK_DENOMINATOR;
+__ASSERT_COMPILE(KTpuFrameCounts * KTpuGsmClkL * 6 * NK_TICK_DENOMINATOR ==
+	(KHwFsysHz / 1000000) * NK_TICK_NUMERATOR_US);
 
 class Pmb8876Interrupt : public Interrupt {
 public:
@@ -45,7 +34,6 @@ public:
 
 void Pmb8876WaitForInterrupt();
 void Pmb8876LightSleep();
-void Pmb8876IdleInit();
 void Pmb8876NorInit();
 void Pmb8876AdcInit();
 extern "C" TUint16 NorFlashRun(TNorCommand* aCommand);

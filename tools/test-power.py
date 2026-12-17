@@ -15,6 +15,7 @@ def wait_for_power(process, trace, serial, cold):
 	with trace.open() as stream:
 		events = []
 		frame_seen = False
+		frame_priority = False
 		rtc_started = False
 		while time.monotonic() < deadline:
 			for line in stream:
@@ -23,8 +24,13 @@ def wait_for_power(process, trace, serial, cold):
 						raise RuntimeError("Missing RTC startup before reset")
 					frame_seen = False
 					rtc_started = False
+					frame_priority = False
 				if not rtc_started:
+					if "WRITE[" in line and "(VIC_CON119" in line:
+						frame_priority = "00000008 (VIC_CON119" in line
 					if "00000077 (VIC_IRQ_CURRENT)" in line:
+						if not frame_priority:
+							raise RuntimeError("TPU INT0 delivered without EL71 priority 8")
 						frame_seen = True
 					if "(RTC_CTRL)" in line and "READ[" in line:
 						if not frame_seen:
@@ -110,6 +116,8 @@ def boot(flash, card, cold):
 	if sum("(SCU_RST_CON)" in line for line in events) != (0 if cold else 1):
 		raise RuntimeError("Unexpected guest SCU reset count")
 	if cold:
+		if output.count("Power test frame clock ") != 1:
+			raise RuntimeError("Missing frame clock measurement")
 		if output.count("Power test MTC shutdown") != 1 or output.count("Power test cold boot OK") != 1:
 			raise RuntimeError(output[-1024:])
 		return

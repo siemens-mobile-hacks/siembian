@@ -98,6 +98,28 @@ static void CheckModemPowerOffL() {
 	User::Leave(KErrGeneral);
 }
 
+static TUint32 ReadTime(TTime& aTime) {
+	TUint32 frame;
+	do {
+		frame = User::NTickCount();
+		aTime.UniversalTime();
+	} while (frame != User::NTickCount());
+	return frame;
+}
+
+static void CheckFrameClockL() {
+	TTime start;
+	TTime end;
+	TUint32 first = ReadTime(start);
+	User::After(3000000);
+	TUint32 frames = ReadTime(end) - first;
+	TInt64 elapsed = end.MicroSecondsFrom(start).Int64();
+	RDebug::Printf("Power test frame clock %u frames %d us", frames, TInt(elapsed));
+	TInt64 error = elapsed * 13 - TInt64(frames) * 60000;
+	if (frames < 649 || frames > 670 || error < -13 || error > 13)
+		User::Leave(KErrCorrupt);
+}
+
 static void TestL() {
 	RFs fs;
 	User::LeaveIfError(fs.Connect());
@@ -121,6 +143,7 @@ static void TestL() {
 	CleanupStack::PopAndDestroy(&fs);
 	if (state == EPwActive) {
 		RDebug::Printf("Power test cold boot OK");
+		CheckFrameClockL();
 		CheckModemPowerOffL();
 		return;
 	}

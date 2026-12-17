@@ -334,8 +334,8 @@ void DMidiChannel::Opened(TInt aResult) {
 }
 
 TInt64 DMidiChannel::PositionUnits(TUint32 aNow) const {
-	TInt64 us = TInt64(aNow - iStarted) * NKern::TickPeriod();
-	TInt64 ticks = us * KMidiTicksPerSlot / 5000;
+	TInt64 scaledUs = TInt64(aNow - iStarted) * NK_TICK_NUMERATOR_US;
+	TInt64 ticks = scaledUs * KMidiTicksPerSlot / (5000 * NK_TICK_DENOMINATOR);
 	if (ticks > (iScoreUnits - iClockUnits) / iRate)
 		return iScoreUnits;
 	return iClockUnits + ticks * iRate;

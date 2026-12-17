@@ -168,10 +168,6 @@ void SiemensBoard::ToggleWatchdog() {
 	iWatchdog.iLastEdge = STM_TIM0;
 }
 
-TInt SiemensBoard::MsTickIdleLimit() {
-	return iWatchdog.IdleLimit(STM_TIM0, MsTickPeriod());
-}
-
 void SiemensBoard::MsTick() {
 	if (!iWatchdog.Due(STM_TIM0))
 		return;

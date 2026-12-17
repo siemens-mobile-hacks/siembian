@@ -6,6 +6,13 @@ typedef uint32_t TUint32;
 #include "../baseport/pmb8876/specific/governor.h"
 
 int main() {
+	TCpuGovernor frames = {};
+	for (int i = 0; i < 5; ++i) {
+		TUint32 us = i % 2 ? 4616 : 4615;
+		assert(frames.Sample(ECpu104MHz, us, us) == ECpu104MHz);
+	}
+	assert(frames.Sample(ECpu104MHz, 4615, 4615) == ECpu208MHz);
+
 	TCpuGovernor governor = {};
 	TPmb8876CpuLevel level = ECpu104MHz;
 	level = governor.Sample(level, 3000000, 100);

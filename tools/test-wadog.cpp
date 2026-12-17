@@ -18,21 +18,16 @@ int main() {
 	assert(watchdog.Due(edge + 2200000));
 	assert(watchdog.Due(edge + 2500000));
 
-	assert(watchdog.IdleLimit(edge + 2170000, 3000) == 9);
-	assert(watchdog.IdleLimit(edge + 2199999, 3000) == 0);
-	assert(watchdog.IdleLimit(edge + 2200001, 3000) == 0);
-
 	watchdog.iLastEdge = edge + 2500000;
 	assert(!watchdog.Due(edge + 4400000));
 	assert(watchdog.Due(edge + 4700000));
 
 	watchdog.iMode = TPmWadog::ERestart;
-	assert(watchdog.IdleLimit(watchdog.iLastEdge, 3000) == 0);
 	assert(!watchdog.Due(watchdog.iLastEdge + 449999));
 	assert(watchdog.Due(watchdog.iLastEdge + 450000));
 
 	watchdog.iMode = TPmWadog::EPowerOffFailed;
 	assert(!watchdog.Due(watchdog.iLastEdge + 112499));
 	assert(watchdog.Due(watchdog.iLastEdge + 112500));
-	puts("PASS PM_WADOG deadlines, delayed frame, STM wrap, idle and shutdown");
+	puts("PASS PM_WADOG deadlines, delayed frame, STM wrap and shutdown");
 }
