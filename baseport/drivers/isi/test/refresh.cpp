@@ -157,9 +157,32 @@ static TInt CheckRefresh(RIscTest& aChannel) {
 	};
 	TBuf8<24> selection(KSelection);
 	TBuf8<28> response(KResponse);
-	response[17] = 1;
 	TBuf8<16> done(KDone);
 	TBuf8<23> updated(KOriginal);
+#ifdef TEST_REFRESH_READ_ERROR
+	if (aChannel.Exchange(KSelection, KSelected) || aChannel.Receive(KReady))
+		return 73;
+	TBuf8<104> restarted(KMenu);
+	restarted[8] = 2;
+	response[8] = response[10] = done[8] = 2;
+	if (aChannel.ReceiveFrame(menu) || menu != restarted || aChannel.Exchange(response, done))
+		return 74;
+	updated[16] = 1;
+	if (aChannel.Exchange(KRead, updated) || aChannel.Exchange(KFiles, KRejected))
+		return 75;
+	TBuf8<36> next(KRefresh);
+	next[8] = 3;
+	if (aChannel.Exchange(KSelection, KSelected) || aChannel.Receive(next) || aChannel.Exchange(KFiles, KRefreshed))
+		return 76;
+	updated[16] = 0;
+	response[8] = response[10] = done[8] = 3;
+	response[16] = 2;
+	response[17] = response[18] = 1;
+	if (aChannel.Exchange(KRead, updated) || aChannel.Exchange(response, done))
+		return 77;
+	return KErrNone;
+#endif
+	response[17] = 1;
 	TBuf8<12> refreshed(KRefreshed);
 	for (TInt i = 0; i < 4; ++i) {
 		const TMode& mode = modes[i];

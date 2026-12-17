@@ -770,6 +770,39 @@ command 01 qualifier 01 result 00. The server matches the pending session,
 file count and paths. The guest checks mismatched and truncated blocks and
 rejects E2 after the terminal response. See initialization modes below.
 
+### Failed EF_SST read during REFRESH
+
+Build `refreshread.mmp` as the TextShell guest `isirefreshreadtest.exe`
+with the normal ISI extension. Keep the matching rombuild log at
+`build/simcheck-rom.log` and use a fresh disposable virtual card.
+
+```sh
+python3 baseport/drivers/isi/test/sms_fixture.py --smsp >build/simcheck-sms.json
+SIMBA_SIM=virtual tools/run.sh build/simcheck.bin build/simcheck.log --sim-imsi 001010123456789 --sim-storage build/simcheck-sms.json -- -global gsm-sim.refresh-menu=on -S -gdb unix:build/simcheck.gdb,server=on,wait=off
+```
+
+From another shell in the same checkout, load the extension at its ROM
+code address and run the [GDB check](baseport/drivers/isi/test/refreshread.gdb).
+
+```sh
+code=$(awk '/^Processing file .*_sg2_isi[.]dll$/ {isi=1} isi && /^Code start addr:/ {print $NF; exit}' build/simcheck-rom.log)
+arm-none-eabi-gdb -batch -ex "add-symbol-file build/obj/_sg2_isi.dll/_sg2_isi.dll.sym 0x$code" -x baseport/drivers/isi/test/refreshread.gdb
+```
+
+The check uses the ARM calling convention and the Symbian TBuf8 layout.
+On the first reload of 6F38 it sets the READ BINARY offset to the file
+length. The card returns 6B00. GDB checks the next APDU, including all
+13 bytes of TERMINAL RESPONSE with result 20 00, and requires 9000.
+
+Require GDB exit 0 and `ISI REFRESH regression result 0` on serial.
+The guest checks SIM Ready, a new menu, the updated EF_LP byte 01,
+rejection of the stale E2 request and a second successful REFRESH
+with EF_LP byte 00. Without injection this guest returns 73 because
+the original REFRESH reaches the client. The normal refresh guest
+passes without injection.
+
+### Multi-file REFRESH
+
 Use `refreshmulti.mmp` and `sms_fixture.py --refresh` with the same menu
 option to change EF_LP and the EF_SPN display condition together. With
 `cphs_fixture.py --rm170`, the original SATUI sent two 0193 blocks in the
@@ -1105,7 +1138,7 @@ and reached standby. Incoming broadcast delivery and SAT envelopes remain open.
 | PIN and lock state | PIN1 verification, change, enable/disable, PUK1 recovery, retry count and blocked reporting. PIN state is separate from ability to read protected files. | PIN enablement remains set after successful verification. PIN2 change and PUK2 recovery passed on virtual storage. PIN2-protected FDN changes passed in Contacts. One card operation per valid user action, no automatic retry after uncertain completion. Keep capability checks and clear sensitive buffers. |
 | Phonebook | DF TELECOM record reads, capacity, ADN import, individual updates and full ADN deletion, EXT1/EXT2 reads and writes, FDN status, switching and entry updates, own number reads. | Access with b3 set on invalidated EF_ADN passed across restart. Interrupted S60 edit preserved the old contact. Manual retry, delete and new contact passed. |
 | SMS and indicators | PN_SMS multi-record parameter reads, writes and missing service in emulation. 2B/2C and 2D/2E read and update CPHS files in emulation. | SMS status changes and empty slots verified on disposable cards. Check unavailable storage on a card without EF_SMS. S60 displayed both CPHS indicators after guest writes. |
-| SIM Toolkit | S60 opens the virtual SIM menu and displays Info. The guest exercises terminal profile, FETCH, ENVELOPE and terminal response. | Menu presence checked with services 27 and 29 off and on together. Inject a file read failure during REFRESH and verify recovery. |
+| SIM Toolkit | S60 opens the virtual SIM menu and displays Info. The guest exercises terminal profile, FETCH, ENVELOPE and terminal response. | Menu presence checked with services 27 and 29 off and on together. Recovery after an EF_SST read failure passed in the ISI guest. |
 
 The virtual card model in the sibling emulator, `qemu/hw/smartcard/gsm-sim.c`, includes DF TELECOM, ADN, FDN, MSISDN, SMS, SMSP, SST and AD. SPN, CBMID and CPHS are optional storage entries. The optional Orange dynamic flags file also enables DF 7F40. The current guest [card code](baseport/drivers/isi/simcard.h) also reads linear EF_SMS, EF_SMSP, EF_ADN, EF_FDN and EF_MSISDN records. Keep file operations serialized across SELECT and the following command.
 

@@ -1,0 +1,9 @@
+target isirefreshreadtest.exe
+targettype exe
+sourcepath .
+source refresh.cpp
+macro TEST_REFRESH_READ_ERROR
+library euser.lib
+capability MultimediaDD ReadDeviceData WriteDeviceData NetworkServices ReadUserData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
