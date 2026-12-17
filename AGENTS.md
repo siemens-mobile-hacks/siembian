@@ -15,6 +15,15 @@ Follow the parent AGENTS.md and CODE_STYLE.md.
 
 ## Driver boundaries
 
+- Isolate low-level (LL) drivers from high-level (HL) services. Services
+  use a narrow public driver interface. They must not access registers,
+  interrupts, DMA or private driver state directly. Drivers must not depend
+  on service headers, client identities, service protocols or policy.
+  Keep each layer independently testable.
+- For SIM, the LL driver handles activation, ATR and transport. The card
+  layer owns APDUs, file selection and card state. The HL service maps
+  card operations and results to ISI requests, replies and indications.
+  Keep Nokia message IDs and ETel semantics out of the card and LL layers.
 - Keep dependencies pointing from consumers to service interfaces. A shared
   driver owns its hardware mechanism. The consumer owns protocol, sequencing,
   policy, timeouts and recovery. The board variant owns physical wiring,

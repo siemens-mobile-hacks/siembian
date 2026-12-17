@@ -1,0 +1,8 @@
+target isicphswritetest.exe
+targettype exe
+sourcepath .
+source cphswrite.cpp
+library euser.lib
+capability MultimediaDD ReadDeviceData WriteDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

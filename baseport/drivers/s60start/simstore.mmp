@@ -1,0 +1,10 @@
+target simstore.exe
+targettype exe
+capability ReadDeviceData WriteDeviceData
+sourcepath .
+source simstore.cpp
+userinclude ../isi
+OS_LAYER_SYSTEMINCLUDE_SYMBIAN
+library efsrv.lib euser.lib
+uid 0 0x7F887601
+vendorid 0x70000001

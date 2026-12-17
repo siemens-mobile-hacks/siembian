@@ -30,6 +30,11 @@ public:
 		return status.Int();
 	}
 
+	TInt Subscribe(const TDesC8& aIndications) {
+		const TDesC8* list = &aIndications;
+		return DoControl(23, &list);
+	}
+
 	TInt Send(const TDesC8& aRequest) {
 		const TDesC8* frame = &aRequest;
 		return DoControl(17, &frame);

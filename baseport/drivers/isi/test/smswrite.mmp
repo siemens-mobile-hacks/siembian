@@ -1,0 +1,8 @@
+target isismswritetest.exe
+targettype exe
+sourcepath .
+source smswrite.cpp
+library euser.lib
+capability MultimediaDD ReadUserData WriteUserData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

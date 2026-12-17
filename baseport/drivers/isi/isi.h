@@ -46,6 +46,12 @@ public:
 
 typedef void (*TIsiCommit)(const TIsiFrame& aRequest);
 
+enum TIsiDelivery {
+	EIsiEveryEvent,
+	EIsiOncePerSubscription,
+	EIsiNewSession
+};
+
 // The ISI router of the modem model
 class IsiRouter {
 public:
@@ -56,8 +62,9 @@ public:
 	static void Register(TUint8 aResource, MIsiServer* aServer);
 	// Commit runs under the router mutex after session validation, before waking the receiver.
 	static TBool Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData, TIsiCommit aCommit = NULL);
+	static TBool NotifySender(const TIsiFrame& aRequest, TUint8 aResource, TUint8 aTransaction, TUint8 aMessage, const TDesC8& aData);
 	static void NotIdentified(const TIsiFrame& aRequest);
-	static void Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData);
+	static void Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData, TIsiDelivery aDelivery = EIsiEveryEvent);
 	static TBool IsAttached(const TIsiFrame& aRequest);
 	static void Free(TIsiFrame* aFrame);
 	static TDfcQue* DfcQ();
@@ -81,7 +88,9 @@ TInt MdaifStart();
 TBool MdaifAccessAllowed(TUint8 aResource, TUint8 aMessage);
 TInt SimStart();
 TBool SimIsPresent();
-TBool SimAccessAllowed(TUint8 aResource, TUint8 aMessage);
+const TDesC8& SimEmergencyNumbers();
+TInt CallStart();
+TBool SimAccessAllowed(const TDesC8& aFrame);
 TInt SelfTestStart();
 TInt NetworkStart();
 

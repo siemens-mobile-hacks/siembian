@@ -1,0 +1,8 @@
+target isipinsettingstest.exe
+targettype exe
+sourcepath .
+source pinsettings.cpp
+library euser.lib
+capability WriteDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

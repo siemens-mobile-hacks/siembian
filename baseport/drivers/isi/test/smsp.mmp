@@ -1,0 +1,8 @@
+target isismsptest.exe
+targettype exe
+sourcepath .
+source smsp.cpp
+library euser.lib
+capability MultimediaDD ReadDeviceData WriteDeviceData NetworkServices ReadUserData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

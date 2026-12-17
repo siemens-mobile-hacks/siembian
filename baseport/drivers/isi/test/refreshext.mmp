@@ -1,0 +1,11 @@
+target isirefreshexttest.exe
+targettype exe
+sourcepath .
+source refresh.cpp
+macro TEST_REFRESH_WRITE
+macro TEST_LOST_RESPONSE
+macro TEST_LOST_EXTENSION
+library euser.lib
+capability MultimediaDD ReadDeviceData WriteDeviceData NetworkServices ReadUserData WriteUserData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

@@ -1,0 +1,8 @@
+target isiextwritetest.exe
+targettype exe
+sourcepath .
+source extwrite.cpp
+library euser.lib
+capability MultimediaDD ReadUserData WriteUserData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

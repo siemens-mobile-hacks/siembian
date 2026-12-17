@@ -1,0 +1,9 @@
+target isiunrecoverabletest.exe
+targettype exe
+sourcepath .
+source blocked.cpp
+macro TEST_PUK_EXHAUSTED
+library euser.lib
+capability ReadDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

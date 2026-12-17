@@ -13,7 +13,7 @@ public:
 	TInt Command(TUint8 aIns, TUint8 aP1, TUint8 aP2, const TDesC8& aSend, TDes8& aReceive);
 private:
 	static void ReceiveAtr(TAny* aSelf);
-	static TBool AtrComplete(TAny* aSelf);
+	TInt WaitForAtr();
 	static void DmaDone(DDmaRequest::TResult aResult, TAny* aSelf);
 	static TBool CommandComplete(TAny* aSelf);
 	TInt Activate();

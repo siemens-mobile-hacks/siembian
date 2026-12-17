@@ -9,6 +9,26 @@ public:
 };
 
 TInt TS60Startup::StartSystem() {
+	_LIT(KStore, "Z:\\sys\\bin\\simstore.exe");
+	RProcess store;
+	TInt result = store.Create(KStore, KNullDesC);
+	if (result == KErrNone) {
+		TRequestStatus ready;
+		store.Rendezvous(ready);
+		if (ready == KRequestPending)
+			store.Resume();
+		else
+			store.Kill(KErrGeneral);
+		User::WaitForRequest(ready);
+		result = ready.Int();
+		store.Close();
+	}
+	if (result != KErrNotFound) {
+		if (result != KErrNone)
+			RDebug::Printf("SIM history: startup error %d", result);
+		return TFSStartup::StartSystem();
+	}
+
 	TVolumeInfo volume;
 	if (iFs.Volume(volume, EDriveE) != KErrNone)
 		return TFSStartup::StartSystem();
@@ -17,6 +37,10 @@ TInt TS60Startup::StartSystem() {
 		return TFSStartup::StartSystem();
 
 	_LIT(KTest, "Z:\\sys\\bin\\bttest.exe");
+	TEntry entry;
+	if (iFs.Entry(KTest, entry) != KErrNone)
+		return TFSStartup::StartSystem();
+
 	RProcess test;
 	TInt r = test.Create(KTest, KNullDesC);
 	if (r != KErrNone) {

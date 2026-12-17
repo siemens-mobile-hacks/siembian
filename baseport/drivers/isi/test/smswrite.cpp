@@ -1,0 +1,76 @@
+#include <e32debug.h>
+#include "isc.h"
+#include "sms.h"
+
+static TInt WriteRecord(RIscTest& aChannel, TInt aIndex, const TDesC8& aMessage, TUint8 aStatus = 1) {
+	_LIT8(KWrite, "\x00\x00\x6c\x09\x00\x00\x00\x07\x0c\xbc\x03\x00");
+	_LIT8(KOk, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0c\xbd\x03\x01");
+	TBuf8<256> request(KWrite);
+	request.Append(aMessage.Mid(13, 1));
+	request.Append(0);
+	request.Append(aMessage.Mid(14));
+	request[4] = request.Length() - 6;
+	request[11] = aIndex;
+	TBuf8<12> result(KOk);
+	result[11] = aStatus;
+	return aChannel.Exchange(request, result);
+}
+
+static TInt CheckUpdates(RIscTest& aChannel) {
+	if (CheckRecord(aChannel, 1, KDeliver) || CheckRecord(aChannel, 2, KSubmit) ||
+		CheckRecord(aChannel, 3, KReport) || CheckRecord(aChannel, 5, KEmpty)) {
+		return 1;
+	}
+	_LIT8(KDeleteAll, "\x00\x00\x6c\x09\x06\x00\x00\x07\x0b\xbc\x04\x00");
+	_LIT8(KDeleted, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0b\xbd\x04\x01");
+	if (aChannel.Exchange(KDeleteAll, KDeleted) != KErrNone)
+		return 2;
+	if (WriteRecord(aChannel, 5, KDeliver) || WriteRecord(aChannel, 6, KSubmit) || WriteRecord(aChannel, 7, KReport))
+		return 3;
+
+	TBuf8<80> expected(KDeliver);
+	expected[12] = 5;
+	if (CheckRecord(aChannel, 5, expected) != KErrNone)
+		return 4;
+	_LIT8(KMalformed, "\x00\x00\x6c\x09\x16\x00\x00\x07\x0c\xbc\x03\x05\x07\x00\x00\x01"
+		"\x01\x60\x00\x0c\x11\x2a\x00\x04\x00\x00\x00\x04");
+	_LIT8(KRejected, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0c\xbd\x03\x45");
+	if (aChannel.Exchange(KMalformed, KRejected) || CheckRecord(aChannel, 5, expected))
+		return 5;
+
+	TBuf8<80> dated(KDeliver);
+	dated[25] = 0x12;
+	if (WriteRecord(aChannel, 5, dated, 0x45) || CheckRecord(aChannel, 5, expected))
+		return 9;
+	_LIT8(KLeapDay, "\x42\x20\x92\x32\x95\x95\x88");
+	dated.Replace(24, 7, KLeapDay);
+	if (WriteRecord(aChannel, 8, dated))
+		return 10;
+	dated[12] = 8;
+	if (CheckRecord(aChannel, 8, dated))
+		return 11;
+	_LIT8(KMark, "\x00\x00\x6c\x09\x0a\x00\x00\x07\x00\xbc\x05\x05\x01\x00\x00\x00");
+	_LIT8(KMarked, "\x00\x6c\x00\x09\x06\x00\x07\x00\x00\xbd\x05\x01");
+	expected[13] = 1;
+	if (aChannel.Exchange(KMark, KMarked) || CheckRecord(aChannel, 5, expected))
+		return 6;
+	if (WriteRecord(aChannel, 8, KSubmit))
+		return 7;
+	_LIT8(KDelete, "\x00\x00\x6c\x09\x06\x00\x00\x07\x0a\xbc\x04\x08");
+	_LIT8(KOk, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0a\xbd\x04\x01");
+	expected.Copy(KEmpty);
+	expected[12] = 8;
+	if (aChannel.Exchange(KDelete, KOk) || CheckRecord(aChannel, 8, expected))
+		return 8;
+	return KErrNone;
+}
+
+GLDEF_C TInt E32Main() {
+	RIscTest channel;
+	TInt r = channel.Open(7);
+	if (r == KErrNone)
+		r = CheckUpdates(channel);
+	channel.Close();
+	RDebug::Print(_L("ISI SMS write regression result %d"), r);
+	return r;
+}

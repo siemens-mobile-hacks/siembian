@@ -1,0 +1,8 @@
+target isihistorytest.exe
+targettype exe
+sourcepath .
+source history.cpp
+library euser.lib
+capability MultimediaDD ReadDeviceData WriteDeviceData ReadUserData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

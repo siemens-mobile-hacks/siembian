@@ -1,0 +1,8 @@
+target isialstest.exe
+targettype exe
+sourcepath .
+source als.cpp
+library euser.lib
+capability MultimediaDD ReadDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

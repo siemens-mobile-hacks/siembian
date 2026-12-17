@@ -1,0 +1,8 @@
+target isifdnonlytest.exe
+targettype exe
+sourcepath .
+source fdnonly.cpp
+library euser.lib
+capability MultimediaDD ReadUserData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

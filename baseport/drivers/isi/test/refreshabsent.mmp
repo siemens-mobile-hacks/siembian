@@ -1,0 +1,10 @@
+target isirefreshabsenttest.exe
+targettype exe
+sourcepath .
+source refresh.cpp
+macro TEST_REFRESH_FAILURE
+macro TEST_REFRESH_ABSENT
+library euser.lib
+capability MultimediaDD ReadDeviceData WriteDeviceData NetworkServices ReadUserData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

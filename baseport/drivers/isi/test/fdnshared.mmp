@@ -1,0 +1,9 @@
+target isifdnsharedtest.exe
+targettype exe
+sourcepath .
+source fdnactive.cpp
+macro TEST_SHARED_ADN
+library euser.lib
+capability MultimediaDD ReadUserData WriteUserData ReadDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

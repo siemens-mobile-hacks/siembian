@@ -1,0 +1,8 @@
+target isipin2test.exe
+targettype exe
+sourcepath .
+source pin2.cpp
+library euser.lib
+capability WriteDeviceData ReadDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

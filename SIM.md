@@ -1,0 +1,942 @@
+# SIM support for Symbian S60 in emulation
+
+Scope: Simba at `f8e736b`, E50 RM-170 v07.36 userspace, PMB8876, 16 MiB RAM and 64 MiB NOR, 2026-12-16. Validate SIM services only in the emulator with GSM off, using the original S60 clients, focused ISI tests and disposable virtual cards. The baseline measurements below precede the fixes.
+
+**Dynamic flags.** The handler uses the SIM server state checks. The card layer attempts DF Orange and restores DF GSM after a successful directory change. The original E50 NOKIATSY.DLL dispatch at 0xf81bee24 calls 0xf81be35a. On status 01 it reads the first byte of ISIMSG field 80, whose descriptor at 0xf81a2ed6 and 0xf81a2fd4 spans four bytes at frame offset 12. The default virtual card lacks the file. With the optional 3F00/7F40/6F9F storage entry, the cphs guest received 01 00 00 00 for A5 after cphswrite and a restart. The als guest received 00 00 00 00 for A4 (cphs_fixture.py --auxiliary). Both opened the card and read IMSI after switching back to GSM. Unknown service FF and excess payload returned F0 01 29 before the valid auxiliary read. The sim guest checks the short request. These tests cover the ISI interface. The startup, SIM and PIN guest regressions passed with disconnected, unavailable and locked replies respectively.
+
+The ATR probe now uses the 1 MHz STM and the first-byte and inter-byte limits from the PMB8876 BSP card test. The delayed and interrupted ATR profiles below ran in emulation. The virtual-card stall was isolated to GetLockInfo as described below.
+
+## What counts as complete
+
+| Milestone | Exit condition | Current evidence |
+| --- | --- | --- |
+| E50 startup, stage 5 | No card, usable card and PIN-required card reach the appropriate prompt, standby and Menu. A missing optional service completes promptly. Startup does not depend on a telephony timeout. | All three paths previously reached Menu in emulation. Both minute-long startup waits were removed in emulator traces. The remaining observed timeout on the CPHS and default profiles was packet attach mode (43002). |
+| Everyday GSM SIM use | Symbian reports consistent identity, service availability, security state, contacts, SMS storage and supported SIM settings across restart and card replacement. | ADN import, FDN and MSISDN reads, GSM service queries, PIN1 verification and EF_SMS and EF_SMSP updates in emulation. |
+| SIM Toolkit | The original S60 client can open the SIM menu, process supported proactive commands and refresh changed files. | Menu, Info and REFRESH modes 00 through 04 verified with the virtual card and S60. Reset with PIN reached the S60 PIN prompt and reopened the menu after verification. |
+
+The current card contract is a direct-convention GSM SIM using T=0 at the default rate. Record unsupported cards explicitly. USIM application selection, other transport protocols and hot swap need separate capability decisions.
+
+## Where the work belongs
+
+1. S60 services call ETel. The original Nokia TSY and DOS components use ISC channels. [ISC](baseport/drivers/isi/isc.cpp) and the [ISI router](baseport/drivers/isi/isi.cpp) handle delivery, client capabilities, subscriptions, transaction IDs and endpoint lifetime.
+2. [SIM and security](baseport/drivers/isi/sim.cpp) translate PN_SIM and PN_SECURITY into card state, requests, replies and indications. [Phone info](baseport/drivers/isi/phoneinfo.cpp) owns the product profile. Keep SIM state independent of [network state](baseport/drivers/isi/network.cpp).
+3. [TSimCard](baseport/drivers/isi/simcard.cpp) owns GSM file selection, APDU results and card data. [DPmb8876Sim](baseport/pmb8876/specific/pmb8876_sim.cpp) owns reset, ATR, T=0 and DMA channel 0. The board controls the supply through PASIC. Keep ISI after DMA and PASIC in ROM initialization.
+4. The emulator supplies the card. Its virtual files and commands exercise the guest driver. They do not define what Nokia TSY expects. Keep S60 policy in Simba.
+
+## Startup findings and order of work
+
+### 1. Complete GetALSLine without waiting for ETel to time out
+
+ALS is Alternate Line Service. IPC numbers here are decimal. ISI bytes and file IDs are hexadecimal. In [Simba frames](baseport/drivers/isi/isi.h) resource, transaction and message are at offsets 3, 8 and 9. Payload starts at 10. Transaction 06 and channel 7 below identify one observation only.
+
+Emulator with a v45 base image, freshly built C: on both runs, GSM off, no SD, no SIM. Same timer settings and instrumentation. Each kernel tick is 3 ms.
+
+| Event | Baseline tick | One diagnostic change |
+| --- | ---: | ---: |
+| DosServer sends ETel 20026, EMobilePhoneGetALSLine | 6630 | 6630 |
+| PN_SIM 09, request 29, payload 35 00 | 6631 | 6631 |
+| Reply at tick 6632, message followed by payload prefix | F0 01 29 | 2A 35 06 |
+| Next IPC on the same DosServer slot | 26334 | 6633 |
+| Gap between sends | 59.112 s | 0.009 s |
+| Later Telephone IPC 1000036 | 30334 | 14001 |
+
+The later milestone advanced by 48.999 s. Startup work overlaps the wait. Neither gap measures time to a complete desktop. The trace captured sends and routed frames, so the gap is a proxy for synchronous completion.
+
+Implementation checklist for [KSimRequests](baseport/drivers/isi/sim.cpp):
+
+- [ ] Add named SIM_DYNAMIC_FLAGS_REQ 29, SIM_DYNAMIC_FLAGS_RESP 2A and READ_DYN_FLAGS 35. Match service 35 and exactly two request payload bytes. Verify the meaning of the observed trailing 00. Preserve the transaction ID. Exercise malformed lengths and unknown services separately.
+- [ ] Reuse the normal card-state checks. Verify 2A payloads 35 06 for absent, 35 07 for rejected, 35 02 for verification required, 35 22 for blocked and 35 24 for unavailable data. The guest regressions checked 35 06, 35 02 and 35 24. The other statuses follow the current SIM server convention and need E50 tests.
+- [x] Verify the RM-170 response field in the original TSY. Exercise both lines and missing flags with a subsequent GSM file read. At 0xf81be3ac the TSY maps wire 01 to ETel value 0 and 00 to value 1.
+- [ ] Keep the existing PN_PHONE_INFO 1B/02 product-profile query independent. Product support for ALS and the selected line on the card are different. Do not invent a selected line or enable writes without evidence.
+- [ ] Test absent and present cards in the same build. Check both request ordering variants, including prefetch before DosServer asks for the line.
+
+#### SetALSLine
+
+RM-170 NOKIATSY.DLL at 0xf81bef74 calls 0xf81be29a with service 36.
+The six bytes for message 29 are `36 00 line 01 00 00`. Primary uses 01 and auxiliary 00.
+The handler at 0xf81be3ee reports a failure only for status FB. Any other status publishes
+the requested line, even if a generic SIM status would mean an error. For a recognized write
+the server therefore returns `2A 36 01` on success and `2A 36 FB` on failure.
+This is based on the client code. A modem trace has not confirmed the reply padding.
+
+The write requires WriteDeviceData. The card layer changes only bit 0, keeps the remaining
+bits of the cached byte and restores DF GSM after selecting DF Orange. The product profile
+is unchanged. On the disposable --before-update profile the cphswrite guest rejected a bad
+field, switched auxiliary to primary, back to auxiliary and finally to primary. The cphs
+guest read primary after restart and the storage check confirmed A4 became A5. The als
+guest without WriteDeviceData received KErrPermissionDenied on a valid write.
+The S60 settings UI switch remains untested.
+
+### 2. Isolate the virtual-card stall
+
+With initialized C:, virtual SIM and the diagnostic 29/35 handler, 2A 35 24 arrived at tick 4788. DosServer issued 20026 at 4799 and its next IPC at 4801. Telephone sent 1000019 at 7798. The next observed phone-info 1B/02 was at 27334, followed by Telephone 20026 at 27335 on the same slot. The gap was **58.611 s**. An ARM IPC completion trace isolated the blocking operation.
+
+In the control run Autolock 22006 was pending from tick 7623 to 27334 and finished with KErrTimedOut. Telephone 1000019 waited from 7850 to 27336 (58.458 s). With a specific SEC_CODE_STATE_FAIL_RESP for the unsupported lock query, Autolock completed with KErrGeneral at 7626 and Telephone completed successfully at 7853 (9 ms each). The Offline confirmation was visible at STM 35.59 s. Standby and Menu worked after the prompt. No ETel timer changed. SMS 23026 had a separate cancellation at 60 s in the control run.
+
+The card keeps CHV1 enablement separate from verification pending. Selector 02 reports enablement even after verification. The E50 handler at 0xf81c077e dispatches replies 02 and 03 and reads the first payload byte. For unsupported selectors FF is a local unknown cause that maps to a general error on this TSY. Its standardized meaning is unverified.
+
+| Observed request | Interpretation and required check |
+| --- | --- |
+| 08/01, payload starts 06 04, 13 bytes | Autolock 22006 GetLockInfo. Decode selector 06, query 04 and both 02/03 reply layouts in E50. Selector 06 is outside the PIN/PUK IDs 02–05 in oFono. The failure reply completes the query without claiming the lock is disabled. The exact lock identity still needs verification. |
+| 09/DC services 11 and 0F | Phonebook config, selection and read. The second DD byte counts subblocks. A diagnostic DD 11 24 incorrectly advertised 36 subblocks. See SIM contacts. |
+| 09/19 service 2F | READ_HPLMN now returns 1A with the home identity derived from EF_IMSI and EF_AD. |
+| 09/BC service 01 | EF_SMS capacity, followed by service 02 record reads. See SIM message store. |
+| 09/D4 01, 09/E4 01 | Observed generic rejections. Decode each E50 handler and the original request length. Their effect on startup is unproven. |
+| 02/06 and 02/18 | Separate PN_SMS resource. ETel 23026 sets the outgoing SMS bearer. ETel 23026 now completes in 1–2 ticks on RM-170. See SMS routing below. |
+
+- [ ] Trace ETel send, acceptance and completion with client, slot, function, result and ticks. Correlate with TSY queue dispatch and ISI channel, transaction, resource, message and service. Check whether 1000019 waits behind another operation before any ISI frame is sent. Exclude long-lived notifications from synchronous timeout counts.
+- [ ] Repeat with one confirmed reply change per run. Keep the same C: state, SIM profile, radio mode and timer settings. Require the same intended startup mode. Never shorten the CTelServer timer to mask a pending operation. Do not log PINs, PUKs, raw subscriber identities, message contents or full APDUs.
+
+### 3. Remove the independent no-card probe delay
+
+[SimStart](baseport/drivers/isi/sim.cpp) opens the card synchronously before the file server starts. After power sequencing the baseline driver polled for ATR using 1000 attempts. Observed supervisor activations were 6 ms apart, so 999 waits cost about 5.99 s. This occurs before the ALS query.
+
+- [x] Measure reset release to first and final ATR interrupts separately. Preserve power and reset sequencing and use elapsed guest time.
+- [ ] Compare the BSP deadlines with the card clock and the applicable specification.
+- [ ] Distinguish probing, absent, malformed or unsupported ATR, transport failure, PIN required, blocked and ready. If probing asynchronously, defer dependent calls or return a verified pending state. Never publish absent or ready prematurely.
+- [ ] Check cancellation, late interrupts, partial ATR, parity and overflow, DMA cleanup and power-off. The command polling loop has a separate purpose. Validate it independently.
+
+Temporary STM readings immediately before releasing reset, inside the
+receive interrupt and after WaitForAtr gave the following results in µs.
+The diagnostic code was removed after measurement.
+
+| Virtual delay | First byte | Final byte | Wait returned |
+| --- | --- | --- | --- |
+| 3680 | 5056 | 7803 | 12002 |
+| 850000 | 851376 | 854123 | 858002 |
+| 1200000 | none | none | 1002002 (timeout) |
+
+The toolkit kernel test expects a working card and returned -1 after the
+timeout, causing the diagnostic extension boot to fault. The separate
+startup guest passed on that same delay with the ordinary ISI driver.
+These are guest measurements, not card timing requirements.
+
+## Read-only PIN status
+
+RM-170 NOKIATSY sends PN_SIM 09 with 97 00 at f81bf28c. The 0A handler at
+f81bfd86 distinguishes a pending verification (02), no outstanding PIN (20)
+and blocked states (22 and 23). For 97 20 it clears the flag at object
+offset 44. A virtual card boot recorded 97 20 and the subsequent PN_SECURITY
+01 query 01 04 at tick 12031. The 97 query is separate from PN_SECURITY
+01 with 02 04, which reports whether PIN1 is enabled. After verification
+the former returns 20 while the latter still reports enabled.
+
+DF GSM SELECT response bytes 19 and 20 (one-based) describe CHV1 and
+UNBLOCK CHV1. See [GSM 11.11 section 9.2.1](https://www.etsi.org/deliver/etsi_ts/100900_100999/100977/08.14.00_60/ts_100977v081400p.pdf#page=42).
+The low nibble holds remaining attempts. Treat a zero unblock counter as
+exhausted only when the status is present and initialized. If PIN1 is
+blocked and the unblock counter is exhausted, the modem reports PN_SIM
+23 and PN_SECURITY 1A (SIM rejected). Otherwise the blocked replies are
+22 and 03 (PUK required). The security cause for an exhausted card is a
+model choice. No code is submitted by these queries.
+
+On the ordinary E50 hybrid with initialized C: and GSM off, the blocked
+fixture displayed "PIN code blocked. Enter PUK code" after declining Offline
+at STM 39 s. The prompt remained visible at 49 and 62 s. The unrecoverable
+fixture displayed "SIM card rejected" at 44 and 55 s without input. Both
+virtual storage files were byte-identical after shutdown.
+
+## PIN1 recovery
+
+The RM-170 security dialog sends PN_SECURITY 07 with selector 03 and two
+11-byte fields. A length-only trace recorded eight digits in the first
+field and four in the second. The ISI handler requires WriteDeviceData,
+an attached session and a pending PUK request. An absent or uninitialized
+unblock counter does not establish permanent rejection. This implementation
+declines recovery without a known counter.
+
+The card layer checks both fields locally and sends one UNBLOCK CHV1
+command with the PUK followed by the replacement PIN. It clears the
+temporary buffer after the command. No automatic retry follows an error.
+After success the server reads protected files before publishing readiness.
+Subscriber history waits while PIN1 or PUK1 verification can still succeed.
+
+The disposable recovery fixture starts with a single unblock attempt.
+A short replacement PIN and a short PUK each return 09 03 01. The IMSI
+remains locked until a valid request produces 08, the security and SIM
+indications, and the expected IMSI. The virtual card persisted three PIN
+attempts and ten unblock attempts, with CHV2 unchanged. The S60 dialog
+showed "PIN code changed" after confirmation of the replacement PIN.
+After a cold boot with the same virtual storage, S60 requested PIN1,
+showed "Code accepted" for the new PIN and reached standby.
+
+## PIN1 settings
+
+In Tools > Settings > Security > Phone and SIM, the RM-170 client changes
+the PIN with PN_SECURITY 04, selector 02 and two 11-byte fields. It sets
+the PIN request with 01, selector 02, action 00 or 01 and one 11-byte field.
+Action 04 remains a query. Mutations require WriteDeviceData and an attached
+session. The card validates the current and replacement code formats before
+issuing a single command. Successful settings operations leave the current
+session ready and do not send startup indications.
+
+The change failure handler at f81c0478 maps causes 06, 07 and 08 to errors
+with low halves -21, -6 and -22 respectively. The guest checks rejection
+before login, local rejection of a malformed replacement, a change to an
+eight-digit PIN, disable, enable, both queries and final readiness.
+The startup guest checks the capability boundary without a SIM.
+
+On a disposable virtual SIM, S60 showed "PIN code changed" after setting
+a four-digit replacement, then "Code accepted" for each change of the
+request switch. The displayed On/Off setting and persisted CHV1 state
+matched after each operation. The retry count stayed at three. This settings check used the correct current code on a virtual SIM.
+
+## PIN2 and PUK2
+
+DF GSM response bytes 21 and 22 (one-based) describe CHV2 and its unblock
+counter. The card layer tracks those separately from CHV1. PN_SECURITY
+04 with selector 04 changes PIN2. Request 07 verifies PIN2 with selector
+04 or uses PUK2 and a replacement PIN2 with selector 05. Both operations
+use CHV reference 02 and require an initialized CHV2 and a ready SIM.
+The card layer rejects missing unblock status and validates both fields
+before submission. Neither PIN2 verification nor recovery sends the
+security startup indication or reopens the subscriber files.
+
+The RM-170 Settings client checks PN_SECURITY 01 with 04 04 before
+requesting a change. For initialized PIN2 with recovery available, return
+the enabled setting and report a block on the change request itself.
+A blocked change returns 06 08 00 locally. The original secui.dll then
+dispatches EPuk2Required. Returning a failure from the setting query
+instead produces "PIN2 code rejected" and ends the dialog. Reserve that
+failure for a blocked card without an available unblock counter.
+
+Both normal PIN2 change and PUK2 recovery through Phone and SIM showed
+"PIN2 code changed" and persisted the replacement on virtual storage.
+Before entering the fixture PUK2, the single remaining attempt was intact.
+
+The pin2 guest starts with PIN1 disabled and a single remaining PUK2
+attempt. It checks the PIN2 state query, rejection of a blocked change,
+continued IMSI access, a short replacement, recovery, change, verification,
+and both PIN states. The persisted CHV1 object must be identical and
+CHV2 must contain the final replacement and restored counters.
+
+## PIN prompt and emergency number checks
+
+PhoneServer sends ETel 1000062 for each edit of the entry field. With the generic rejection for PN_CALL 28, four checks timed out in sequence (ticks 15151 to 28334), then Securitynotifierappserver issued 23025 at 28336. This explains the delay before the SIM driver received a verification request.
+
+The [call service](baseport/drivers/isi/call.cpp) answers 28 with 29. E50 NOKIATSY uses destination address subblock 03 in both directions (0xf81d05ec and 0xf81d0652). It checks the matched suffix length itself in normal mode. The service uses the built-in sets from [https://www.etsi.org/deliver/etsi_TS/122100_122199/122101/19.03.00_60/ts_122101v190300p.pdf#page=31](https://www.etsi.org/deliver/etsi_TS/122100_122199/122101/19.03.00_60/ts_122101v190300p.pdf#page=31) section 10.1.1 and the GSM SIM's transparent EF_ECC (6FB7) when available. The card layer reads EF_ECC before PIN verification. The default virtual card lacks EF_ECC. The matcher has a separate synthetic BCD fixture. Call setup and network-provided numbers remain unsupported.
+
+With the normal image and a fresh C: the prompt appeared by STM 32.74 s, four masked characters and OK were visible at 40.81 s after 350 ms spaced key presses, and Code accepted was visible within 1.3 s of F1. Standby and Menu worked after setup. The initialized C: repeat also showed Code accepted within 1.3 s of F1 and opened Menu. GSM was off.
+
+## Home network
+
+NOKIATSY.DLL sends 19 2F 00 at 0xf81c2abc and 0xf81ccf8e. Both consumers at 0xf81c3428 and 0xf81cd30e check service 2F and status 01 before reading ISIMSG field 135 (three bytes at offset 12). The MCC and MNC decoders at 0xf81dad72 and 0xf81dadca use PLMN semi-octet order.
+
+The card layer reads EF_AD (6FAD) under DF GSM and takes the MNC length from the low nibble of byte four. For the legacy three-byte file it assumes two digits, matching the virtual SIM. A missing EF_AD or an unknown MNC length leaves HPLMN unavailable.
+
+[DecodeSimIdentity](baseport/drivers/isi/simidentity.h) checks the nine-byte
+EF_IMSI before publishing subscriber information or updating history.
+The length counts significant octets after the length byte. The first low
+nibble gives type 1 and odd/even parity. Significant digits must be decimal
+and every unused nibble must be F. See [https://www.etsi.org/deliver/etsi_ts/100900_100999/100977/08.14.00_60/ts_100977v081400p.pdf](https://www.etsi.org/deliver/etsi_ts/100900_100999/100977/08.14.00_60/ts_100977v081400p.pdf)
+section 10.3.2 and [https://www.etsi.org/deliver/etsi_ts/124000_124099/124008/17.09.00_60/ts_124008v170900p.pdf](https://www.etsi.org/deliver/etsi_ts/124000_124099/124008/17.09.00_60/ts_124008v170900p.pdf) section 10.5.1.4.
+Simba requires at least one subscriber digit after the MCC and MNC. An invalid
+identity rejects the card. The FDN invalidation path skips decoding when
+EF_IMSI is inaccessible.
+
+In RM-170 ISIMSG at 0xf81a2f08, field 136 spans the value of frame byte 12
+plus one, starting at that same byte. NOKIATSY dispatches 1E at 0xf81bee1a,
+validates both nibbles before the last significant byte at 0xf81bed1e and
+skips a final high F at 0xf81beda4. The transport still returns all nine
+EF_IMSI bytes. The history test checks the exact 12- and 13-digit encodings
+with a shared prefix and verifies the previous-subscriber response after
+switching between them. The hplmn guest covers bad length, type, parity,
+non-decimal digits, invalid padding and the three-digit MNC boundary.
+Exercise legacy three-digit network codes with virtual profiles.
+
+On a fresh E50 boot with the virtual 310-267 card and PIN off, channel 7 received five-byte 1A payloads at ticks 4764 and 7105 (transactions 04 and 00). City selection was visible at STM 38.86 s. With PIN enabled S60 reached standby and Menu after verification and setup. Before PN_CALL support the prompt accepted buffered input late. In a separate trace the verify request arrived at tick 25003 after input had finished by STM 41.48 s. The ISI reply followed 396 ms after the request. HPLMN queries preceded verification and no retry was seen through tick 26803. Check when the client refreshes its home identity after unlock. Do not expose protected files early.
+
+## SIM startup queries in RM-170 v07.36
+
+The custom IPC numbers in this build differ from later Symbian releases.
+NOKIATSY handles PN_SIM 61 at 0xf81cfe24. Transaction zero completes
+1000035 with the indicator setting from EF_AD byte three, bit 0.
+Status 30 enables the indicator and 31 disables it. This is the SIM
+preference, independent of the current network. The simpin guest
+checks verification-required before unlocking and disabled afterwards.
+
+PN_SIM 23/25 asks for SIM cell broadcast topic information. The 24/25
+handler at 0xf81d1f8e completes 1000003 with KErrNotFound if status is
+not 01. Topic browsing is unavailable. This is independent of the CBMID
+download subscription. Both calls previously timed out. On a replacement
+virtual SIM the ARM message completion trace recorded 1000035 returning
+0 at tick 8167 and 1000003 returning -1 at tick 12514. No ETel timer
+changes were needed.
+
+## Customer service profile
+
+ETel 20038 issued PN_SIM 31 3B 00 00. This is CPHS EF_CSP (6F15) under DF GSM, separate from EF_SST (6F38). NOKIATSY.DLL at 0xf81be79c reads ISIMSG fields 127 and 132. The descriptors at 0xf81a2ece and 0xf81a2eac place a four-byte big-endian mask at frame offset 12 and 60 service bytes at 16. The mapping at 0xf81be490 matches the [ETel CSP fields](https://raw.githubusercontent.com/SymbianSource/oss.FCL.sf.os.cellularsrv/master/telephonyserver/etelmultimode/INC/ETELMM.H). Only bit 24 gates the value-added group in this handler. Unobserved bits stay clear.
+
+The guest regression exercises [the encoder](baseport/drivers/isi/simcsp.h) against a fixed profile and rejects an incomplete pair. The cphs guest test reads a provisioned EF_CSP both through 31/32 and BA/BB. The RM-170 trace shows 32 with status 01 and 66 payload bytes. Check how ETel clients use the profile separately.
+
+## Startup file read
+
+RM-170 requests PN_SIM BA with payload `64 00 FF FF 00 00 3F 00 7F 20 6F 48 00 00 00 00` during startup.
+This is a whole-file read of EF_CBMID under DF GSM. The SIM stores two-byte cell broadcast identifiers for data download.
+The card layer reads the optional file after CHV1 verification when required. It accepts up to 254 bytes (one short read with complete pairs).
+The ISI service returns BB status 01 with the original bytes, or 24 for absent or incomplete data.
+NOKIATSY at f81d25ac maps 24 to KErrNotFound and 45 to KErrPathNotFound. Unknown paths still return 45.
+
+NOKIATSY f81d097a encodes the requested length at BA payload bytes 2–3 and the offset after the path (12–13 for MF/DF/EF).
+Both are big-endian. A zero API size becomes FFFF on the wire and requests the remainder.
+ISIMSG f81a2f40 reads BB field 103 at frame offset 16 using field 107 (16-bit length at offset 14, f81a2e38).
+The sim guest checks a three-byte slice of SST, reading to the end, crossing the boundary and a high offset byte.
+The service rejects a range outside the file with 45. The exact error code for such a range still needs a modem comparison.
+
+SIMATKTSY f81f7e38 passes field 103 to f8201ca4, which copies it into the descriptor at object offset 4.
+The constructor at f81f5c98 gives it 80 bytes. The next step at f81f7cbe builds a six-byte routing header plus up to 80 bytes of identifiers.
+A larger successful reply caused CTelServer to panic with USER 23. Limit BA/BB replies to 80 data bytes in the ISI service.
+Return 24 for an oversized request without truncating the file. This is a compatibility decision for RM-170.
+The card layer retains all complete pairs. The cphs guest test requests 254 and 82 bytes, verifies an exact 80-byte slice and reads the final pair at offset 252.
+Run the sim test with default storage and again with only 3F00/7F20/6F48 set to 100110 to cover missing and odd-length data.
+This tests identifier retrieval only. Delivery of cell broadcast messages to the SIM requires separate support.
+
+## CPHS message waiting and call forwarding
+
+The virtual SIM accepts optional transparent files under DF GSM through the storage JSON. Generate a disposable profile with `python3 baseport/drivers/isi/test/cphs_fixture.py >build/simcheck-cphs.json` and use `--sim-storage build/simcheck-cphs.json`. The profile also supplies a 17-byte EF_SPN. The guest verifies the full SPN response. The default card omits all five files.
+For the E50 UI use `python3 baseport/drivers/isi/test/cphs_fixture.py --rm170 >build/simcheck-short.json` with `--sim-storage build/simcheck-short.json`.
+This supplies the same two CBMID entries without the 250 trailing FF bytes used to stress the ISI frame length.
+The short profile exercises successful whole-file reads in the E50 client.
+
+Read 6F11 for voicemail and 6F13 for forwarding. The first byte holds line 1 in the low nibble and line 2 in the high nibble. The optional second byte holds fax and data in the same order. Absent fax and data return unknown (0). Value A marks an active service and 5 marks an inactive one. These are CPHS flags without message counts or a forwarding destination.
+
+ISIMSG at f81a3566 and f81a35fe places the count at frame byte 15 and the first subblock at byte 16 for 2C/02 and 2E/04. Subblocks 01A4 and 01A6 hold the result at byte 4 and four flags at bytes 8–11. NOKIATSY f81c1b34 checks 01A7 first, then 01A6. Its CPHS writer at f81c182e uses the same order.
+
+With initialized C: and GSM off, the E50 issued 2D twice and 2B once. Replies at ticks 4796, 4884 and 4885 had status 01 and length 18. The Offline confirmation was visible at STM 36.82 s. At 71.76 s standby displayed “New voice message”, the voicemail icon and a line 2 forwarding icon. Exit and F5 reached Menu. The existing FaxModem exception recurred. Release 4 records remain unverified.
+
+### Outstanding voicemail notification
+
+With the RM-170 CPHS fixture, stop the emulator while the voicemail
+popup is visible. Boot the same writable C: with a different subscriber
+and no CPHS files. The standby icons and voicemail row clear, but the
+previous popup can reappear. Exit dismisses it.
+
+### CPHS updates
+
+E50 code at f81b5eaa builds 2B/01 with one 12-byte 01A4 block. The writer at f81c182e builds 2D/03 with 01A6. The first uses 01 in the block status byte and the second uses 00. Both place the four flags at the same offsets. Require WriteDeviceData for updates and ReadDeviceData for queries. The card layer selects DF GSM and the target EF, checks the structure and exact size, then uses UPDATE BINARY at offset zero. Only changed flags may introduce 05 or 0A. A one-byte file cannot enable fax or data. No automatic retry follows an uncertain transfer. The flags affect the SIM display state only. Network forwarding and voicemail configuration are separate operations.
+
+Generate the disposable initial state with `python3 baseport/drivers/isi/test/cphs_fixture.py --before-update >build/simcheck-cphs.json`. Boot [cphswrite](baseport/drivers/isi/test/cphswrite.cpp) with that storage, then boot [cphs](baseport/drivers/isi/test/cphs.cpp) with the same file. Run `python3 baseport/drivers/isi/test/cphs_fixture.py --verify build/simcheck-cphs.json` to check 6F11 changed from A55A to 5AA5 and 6F13 from 5A to A5 while 6F15, 6F46 and 6F48 stayed intact. The write test runs on a disposable virtual SIM only. Direct ISI tests cover these updates. The original E50 UI has only been verified for reading.
+
+## SIM contacts
+
+The RM-170 TSY constructs PN_SIM DC/11 at 0xf81c8b70 and processes DD at 0xf81c9116. The observed sequence is F8, DC/13 F6, F9, FA. Replies carry a subblock count, 16-bit big-endian IDs and sizes and an FB status subblock. D0 and D3 hold ADN and FDN capacities and field sizes. D8 holds the own-number limits at offsets 11–13. Each comes from DF TELECOM file metadata. DC/0F searches (FF) start after the previous location, initially FFFF. Direct FE reads are one-based. The cache loop at 0xf81c99ea accepts status 16 as end of search. Text and number lengths include a terminating UCS-2 zero.
+
+The disposable EXT1/EXT2 fixture covers ADN and MSISDN via EXT1 and FDN via EXT2. The guest test checks the reconstructed digits up to the 100-character limit including any leading plus sign. Searches skip cyclic, out-of-range, malformed and oversized chains. On RM-170, SIM directory listed all five valid records. Opening Long showed the expected final digits in the clipped number field.
+
+Contacts sends ETel 20040 (GetFdnStatus). NOKIATSY starts PN_SIM 13/72 and on success requests DC/0F with an E4 tag list containing DF. E50 appends four bytes beyond the subblock. Service 3 in EF_SST determines FDN availability. With service 3 active and service 2 inactive, FDN is always enabled. When both are active, EF_ADN invalidation determines whether FDN is enabled. The 23 GSM service selectors at 0xf81e0afc map to EF_SST service numbers through the TSY bit packing at 0xf81bdc76. The loop at 0xf81bde04 accepts 01 or 50. A generic rejection can leave the phone without a usable service table.
+
+Build [phonebook.mmp](baseport/drivers/isi/test/phonebook.mmp) with isiphonebooktest.exe in place of eshell.exe. Run with synthetic data only.
+
+```sh
+python3 baseport/drivers/isi/test/phonebook_fixture.py >build/simcheck-pb.json
+SIMBA_SIM=virtual tools/run.sh build/simcheck.bin build/simcheck.log --sim-storage build/simcheck-pb.json
+```
+
+For the FDN-only case build [fdnonly.mmp](baseport/drivers/isi/test/fdnonly.mmp) with isifdnonlytest.exe in place of eshell.exe. Add --fdn-only to the fixture generator and reuse the same storage path and launch command. The fixture retains populated EF_ADN records while disabling service 2. The guest verifies service availability, enabled status, FDN-only capacity, rejection of direct ADN reads and a successful FDN read. This checks status and directory access only.
+
+With both services active, generate the same fixture with `--fdn-active` instead. Run [fdnactive](baseport/drivers/isi/test/fdnactive.cpp) followed by [fdnonly](baseport/drivers/isi/test/fdnonly.cpp) on that disposable virtual storage. Both tests passed without changing the storage. The former attempts to clear a restricted book. Never run it on a physical SIM.
+
+Use `phonebook_fixture.py --fdn-shared` for invalidated ADN with b3 set. Run `fdnshared.mmp` twice on the same disposable storage and run `phonebook_fixture.py --verify-fdn-shared STORAGE` after each boot. Both ISI runs passed with FDN still active. The verifier checked all 276 records and the persisted ADN flags. On RM-170 with GSM off and fresh `--fdn-shared` storage, Contacts > Options > SIM contacts > SIM directory displayed "Fixed dialling active. Unable to perform operation." Fixed dialling contacts showed "Fixed dial active" and both F and АБ. The JSON file remained byte-identical. The UI restriction persists with b3 set even though the ISI client can access ADN. Keep the FDN status independent of directory access.
+
+[GSM 11.11](https://www.etsi.org/deliver/etsi_ts/100900_100999/100977/08.14.00_60/ts_100977v081400p.pdf) section 9.3 distinguishes validity (b1) from permitted access while invalidated (b3). The FDN capability procedure uses b1 for status. Local directory access also considers b3. If IMSI is invalidated and FDN is confirmed active, keep local SIM services available. IMSI, subscriber comparison and the home network return unavailable. Leave IMSI and LOCI invalidated.
+
+### Fixed dialling setting
+
+Contacts sends PN_SECURITY 07 with selector 04, then PN_SIM DC/10 with
+one DF block of length 8. The first value is 19 for active and 1A for
+inactive. The ISI service accepts a single setting change after a successful
+PIN2 verification in the same ISC session. Closing the channel discards
+the confirmation. An unrelated query between the two requests is allowed.
+
+With both ADN and FDN services active, the card selects EF_ADN, sends
+INVALIDATE or REHABILITATE and selects the file again to confirm its
+validity flag. The T=0 driver sends a five-byte header with no data phase.
+See [TS 100 977 section 11.5.1](https://www.etsi.org/deliver/etsi_ts/100900_100999/100977/08.14.00_60/ts_100977v081400p.pdf#page=127).
+
+Generate default phonebook_fixture.py storage once. Boot fdnenable,
+fdnactive, fdndisable and phonebook in that order on the same virtual
+storage. Run phonebook_fixture.py with --verify-fdn-active STORAGE after
+the first two boots and --verify-fdn-inactive STORAGE after the last two.
+All four guests passed and the validity checks and 276 records matched
+after every boot. Both switches also worked through S60 Contacts with
+the same storage checks.
+
+### Fixed dialling entries
+
+The RM-170 editor sends PN_SECURITY 07 with selector 04 before creating
+a contact. The DC/10 write carries a DE block. Location zero requests the
+first free slot. DD returns the DE location in an FE block. Delete uses
+DC with book DE. The card encodes the first 20 digits in EF_FDN and
+continues in EXT2. The FDN wildcard is encoded as nibble D. Before reuse,
+the writer checks EXT2 references from every FDN entry.
+
+WriteUserData and a confirmed PIN2 in the same ISC session are required.
+The E50 application edits and deletes further entries without another
+PIN2 dialog in that session. Closing the channel or processing a new PIN2
+operation clears the previous confirmation. Directory access cannot
+authorize a mode change.
+
+Boot [fdnwrite.mmp](baseport/drivers/isi/test/fdnwrite.mmp) with a fresh
+default phonebook fixture. Expect `ISI FDN write regression result 0`.
+Run `python3 baseport/drivers/isi/test/phonebook_fixture.py --verify-fdn-write build/simcheck-pb.json`.
+This checks all 276 records, including the independent EXT2 bytes and
+unchanged ADN, MSISDN and EXT1. The guest checks rejection before PIN2,
+a mode change without fresh verification and reuse of a closed channel.
+
+On S60, creating and editing a contact changed only FDN slot 3. Deleting
+it restored all 276 records.
+
+### Recent subscribers and Contacts import
+
+Contacts checks SIM ownership through PN_SECURITY 12
+byte 11, independently of PN_SIM 3C. The Symbian MSimAdaptation::GetSimOwned
+contract describes membership in the recently used group. See
+[https://github.com/SymbianSource/oss.FCL.sf.os.devicesrv/blob/ce33ac3d46a302f839e326636a065bd35a6406e4/sysstatemgmt/systemstatemgr/inc/ssmadaptation.h#L194](https://github.com/SymbianSource/oss.FCL.sf.os.devicesrv/blob/ce33ac3d46a302f839e326636a065bd35a6406e4/sysstatemgmt/systemstatemgr/inc/ssmadaptation.h#L194).
+Simba uses the five most recently read subscribers. Five is a local policy.
+This is a startup hint, not proof of the user's identity.
+
+| Boot with readable IMSI | PN_SECURITY 12 ownership | PN_SIM 3C comparison |
+| --- | --- | --- |
+| New or evicted | 13 | 2B |
+| Same as last | 12 | 2A |
+| Previously seen, after another SIM | 12 | 2B |
+
+On ordinary RM-170 startup, EStart launches simstore.exe after C: mounts.
+The SIM server checks the history once on its DFC queue. A locked card defers
+identification until PIN verification. The file worker waits asynchronously,
+so EStart can continue to the PIN prompt. No SIM or an unavailable IMSI leaves
+the list intact. The startup decision stays fixed for that boot.
+Only the simstore SID can open the history channel. The file in its C: private
+directory contains a 16-byte local salt, ordered SHA-256 digests of the salt
+and the used EF_IMSI bytes including the length octet, and a CRC32. The CRC
+detects damage. Neither the CRC nor salting protects against someone who can
+edit a fullflash. A changed list is flushed to a temporary file and replaced
+through RFs. File errors do not prevent startup. A bad CRC loses the history.
+The ordinary E50 image needs a writable C: across boots (use --rw only on a
+disposable emulator copy). TextShell guests without simstore have no history.
+
+Run `python3 tools/test-sim-history.py` with SIMBA_BASE_FULLFLASH set to a
+clean v45 emulator base image. The runner rebuilds build/simcheck.bin and boots only virtual
+cards and a disconnected slot. The guest tests a fixture PIN, so keep this
+ROM off physical phones.
+
+The four short-IMSI boots in test-sim-history.py use the same writable C:.
+The even profile has the Simba provider name and a known SMS in slot 1.
+The odd profile has no provider name and an empty first slot. The ISI guest
+checks both replies against the selected identity. The sequence even, odd,
+odd, even returned 13/2B, 13/2B, 12/2A and 12/2B respectively. This tests
+replacement between boots. It does not exercise live card removal.
+
+### Single ADN updates
+
+The RM-170 TSY builds a DC/10 request at 0xf81c869a. A C8 block carries the location, name and number. FFFE requests a free location. DD returns the FE location block consumed at 0xf81c9dda and an FB status. A single deletion uses DC as the block ID and carries the book and index. These requests require WriteUserData. The card layer encodes GSM default and extension characters or uncompressed UCS-2 and up to 100 number characters including the leading plus. The first 20 digits fit in ADN. Subsequent digits use EXT1. New ADN slots must be all FF. Single-record updates to entries with capability references are unsupported.
+
+The stock RM-170 ADN editor first deletes the old slot, so an interrupted replacement could erase a contact. The hybrid extractor checks the v07.36 NOKIATSY sequence and routes ADN writes directly to the existing writer at 0xf81c8768. Explicit deletion still reaches 0xf81c89ea. A C8 with location zero or FFFE allocates an unused record. For compatibility with older clients the server acknowledges deletion of zero or FFFF without changing storage.
+
+Run `uv run --no-project --with unicorn python tools/test-rm170-phonebook.py build/hybrid-rm170/hybrid.img` to check initial dispatch, location and writer arguments for ADN and FDN. On a fresh disposable phonebook fixture with `-global gsm-sim.drop-record-command=1`, change Alice from +12345 to +123456. After the failure all 276 records matched the fixture. The editor kept the new number. Pressing Done again saved only slot 2. Explicit deletion cleared slot 2 and a new A 1234 used slot 1.
+
+After a write or deletion the TSY at 0xf81c8bce requests PN_SIM 23 with selector 6E for ADN or 6F for FDN. The response handler at 0xf81c8dbe reads the status and the number length including the terminator at payload offset 7. Without this reply the card can change while the editor remains open. On the virtual E50, editing Alice, reopening the entry and deleting it all succeeded. Only ADN slot 2 changed during those operations. Creating A with number 1234 through New SIM contact then populated slot 1 and returned to SIM directory. All other records were unchanged.
+
+Use [pbwrite.mmp](baseport/drivers/isi/test/pbwrite.mmp) with isipbwritetest.exe in place of eshell.exe. Run only on disposable virtual data. The write profile leaves two slots free. The test allocates both, replaces the first, checks failure on a full book, malformed input, unauthorized FDN writes and capability references, then deletes slot 2. Verify all five files before regenerating the fixture.
+
+```sh
+python3 baseport/drivers/isi/test/phonebook_fixture.py --write >build/simcheck-pb.json
+SIMBA_SIM=virtual tools/run.sh build/simcheck.bin build/simcheck.log --sim-storage build/simcheck-pb.json
+python3 baseport/drivers/isi/test/phonebook_fixture.py --verify build/simcheck-pb.json
+```
+
+### Clear ADN
+
+RM-170 builds PN_SIM DC/10 at 0xf81c8a82 with a single DB subblock of size 8, the C8 book and two zero bytes. This is separate from the DC deletion block with index zero used to prepare a new contact. Require WriteUserData and reject other books and nonzero reserved bytes. The server processes one slot per callback, skips empty records and stops on a card error or client disconnect. Already erased slots remain erased. Clearing ADN leaves all other files intact, including EXT1 and capability records.
+
+Run [pbclear.mmp](baseport/drivers/isi/test/pbclear.mmp) with isipbcleartest.exe in place of eshell.exe on disposable virtual data only. The test checks rejected requests before deleting the entire book. The verifier checks 250 erased slots and 36 unchanged FDN, own-number, last-dialled and extension records.
+
+```sh
+python3 baseport/drivers/isi/test/phonebook_fixture.py --clear >build/simcheck-pb.json
+SIMBA_SIM=virtual tools/run.sh build/simcheck.bin build/simcheck.log --sim-storage build/simcheck-pb.json
+python3 baseport/drivers/isi/test/phonebook_fixture.py --verify-clear build/simcheck-pb.json
+```
+
+### Shared EXT1 records
+
+Short numbers can share a suffix in EXT1. Deleting a contact releases the ADN slot without clearing shared extensions. Before allocating any EXT1 record, the card layer follows every reachable chain from ADN, MSISDN and cyclic LND, one source record per deferred callback. Even an all-FF record may have incoming links. Among unreferenced records, prefer erased slots before reclaiming old data. It writes the chain from the tail and updates ADN last. A failed operation may leave unreferenced extension records. A later scan can reclaim them.
+
+Build [extwrite.mmp](baseport/drivers/isi/test/extwrite.mmp) with isiextwritetest.exe in place of eshell.exe. The 21-digit number takes the last free EXT1 slot. A 43-digit replacement must fail without modifying ADN slot 4. Deleting ADN slot 249 releases only the first extension in its chain. A new 43-digit write can now reuse it and one orphan. The verifier checks all six files, including the shared MSISDN tail and the last record in LND.
+
+```sh
+python3 baseport/drivers/isi/test/phonebook_fixture.py --extensions >build/simcheck-pb.json
+SIMBA_SIM=virtual tools/run.sh build/simcheck.bin build/simcheck.log --sim-storage build/simcheck-pb.json
+python3 baseport/drivers/isi/test/phonebook_fixture.py --verify-extensions build/simcheck-pb.json
+```
+
+On the virtual RM-170, start from the extensions fixture with EXT1 record 4 also set to all FF. In SIM directory create A with number 1234567890123456789001234567890123456789123. The editor closed and reopening Edit showed all 43 digits. ADN 1 referenced EXT1 4, then 5, with a final filler nibble. All 286 records matched the expected image.
+
+Expect ISI phonebook regression result 0. Check the E50 user interface separately with Contacts > Options > SIM contacts > SIM directory. The test image listed all three entries after a first import into the phone. The original SIM directory also showed all three. No contact writes to the SIM were tested.
+
+## SIM message store
+
+PN_SIM BC/01 reads the linear EF_SMS capacity under DF TELECOM. BC/02 uses a one-based slot index. The E50 handler at 0xf81cd4fc starts enumeration with record one. The loop at 0xf81cd782 requires the location at frame offset 12 even for an empty record. A failure at a malformed occupied slot must not stop the remaining scan. The TSY consumes the record status at 13, the subblock count at 15 and the first subblock at 16. The [encoder](baseport/drivers/isi/simsms.cpp) uses the E50 layouts for SMS-DELIVER, SMS-SUBMIT and the core SMS-STATUS-REPORT fields. Optional status-report extensions are not decoded.
+
+The [card layer](baseport/drivers/isi/simcard.cpp) checks the selected file type, 176-byte record length and whole record count. It remembers empty slots for this activation and reads occupied records on demand. Update the cached bits after a successful write and discard them on I/O failure. A new activation or file refresh clears the empty-slot bitmap. BC/01 and BC/02 require ReadUserData. Changes require WriteUserData. The virtual test uses synthetic data only. Build [sms.mmp](baseport/drivers/isi/test/sms.mmp) like the other ISI fixtures, replacing eshell.exe with isismstest.exe. Prepare the writable emulator fixture with
+
+```sh
+python3 baseport/drivers/isi/test/sms_fixture.py >build/simcheck-sms.json
+SIMBA_SIM=virtual tools/run.sh build/simcheck.bin build/simcheck.log --sim-storage build/simcheck-sms.json
+```
+
+Expect `ISI SMS regression result 0`. The test includes a packed GSM alphabet message, an outgoing message with validity period, a delivery report, an invalid length, invalid timestamps, mismatched record direction and TPDU type in slots 9–11, an empty slot, a 140-octet payload in the last slot and an out-of-range index. Keep the fixture separate from any personal card image. No SMS is transmitted.
+
+With the uninstrumented E50 build, Messaging > Options > SIM messages showed all four valid entries, including slot 20 after malformed slots 4, 6, 7 and 8. Copy to Inbox preserved the sender and text ABCDEFGH across a reboot without a SIM. The full viewer opened from Inbox. The USER 113 investigation traced the initial Show error to a malformed SMS timestamp. Validate swapped decimal digits, calendar dates and time fields on read and write for SMS-DELIVER and both timestamps in SMS-STATUS-REPORT. Return 45 for invalid records without changing the card. The write guest checks rejection without replacing a valid SMS and accepts 29 February 2024 at 23:59:59.
+
+On the normal RM-170 build, Copy > Inbox followed by F4 > Show opened the text viewer. The original slot 1 became read. For a distinct copy change the first packed text byte from 41 to 58 and the day byte from 61 to 71. Select XBCDEFGH by text, since sorting depends on the date. Both Show and opening the Inbox item displayed XBCDEFGH from +5678. All 20 SMS and three SMSP records matched the input except for slot 1 status 03 becoming 01.
+
+The E50 TSY builds BC/03 at 0xf81cbbfa with one message subblock. BC/04 deletes a single record, or all records when the slot is zero (0xf81cc41c). BC/05 at 0xf81cb1d8 marks an incoming message as read. The driver validates the complete message before UPDATE RECORD. Delete-all skips empty records and stops at the first error. Earlier successful writes remain committed.
+
+Only run [smswrite.mmp](baseport/drivers/isi/test/smswrite.mmp) on a disposable virtual SIM. It clears the SMS store. Generate the fixture above, boot isismswritetest.exe with the same storage options, expect ISI SMS write regression result 0, then stop the emulator and run
+
+```sh
+python3 baseport/drivers/isi/test/sms_fixture.py build/simcheck-sms.json
+```
+
+All 20 stored records matched the independent fixture after deleting the store, writing three message types, rejecting a truncated write, marking slot 5 read and writing then deleting slot 8. The read-only test also checks that a caller without WriteUserData cannot delete or mark messages. Regenerate the fixture before repeating the tests.
+
+In the E50 Messaging application, deleting the first displayed entry (slot 20) and confirming the prompt left three entries. Only slot 20 changed on disk, to 00 followed by 175 FF bytes. After a full restart with the same virtual SIM, SIM messages still listed AB, ABCDEFGH and the delivery report. Writing new records and marking them read were exercised through the guest ISI test only.
+
+### SMS parameters
+
+RM-170 uses PN_SMS (02) for EF_SMSP (6F42, DF TELECOM, SST service 12). The count exchange is 16/17, followed by 14/15 for each one-based record. The TSY at 0xf81cd992 reads the count at payload offset 1. The handler at 0xf81cda50 reads a 0B block with the location, absence mask, PID, DCS, validity and nested block count. The optional 81 block contains a UCS-2 name. Address blocks 82 distinguish the destination (1, digit count) and message centre (2, byte count). The write path at 0xf81cc7b0 builds 12/13. ReadDeviceData and WriteDeviceData follow the ETel retrieval and storage APIs. The card layer uses the 28-byte trailer in GSM 11.11 section 10.5.6 and the shared SIM alpha-identifier codec.
+
+Build [smsp.mmp](baseport/drivers/isi/test/smsp.mmp) with isismsptest.exe in place of eshell.exe. Always regenerate the disposable virtual card first.
+
+```sh
+python3 baseport/drivers/isi/test/sms_fixture.py --smsp >build/simcheck-sms.json
+SIMBA_SIM=virtual tools/run.sh build/simcheck.bin build/simcheck.log --sim-storage build/simcheck-sms.json
+python3 baseport/drivers/isi/test/sms_fixture.py --verify-smsp build/simcheck-sms.json
+```
+
+The smsp profile has three 42-byte slots. The test reads +1234, +5678 and an empty entry, rejects location 4,
+then replaces only slot 2 with ЯA and +98765. The host checks the persisted bytes of all three slots and all 20 SMS records.
+With service 12 disabled the same file stays present. Generate it with
+`python3 baseport/drivers/isi/test/sms_fixture.py --no-smsp >build/simcheck-missing.json`.
+Run [smspmissing](baseport/drivers/isi/test/smspmissing.cpp) on this disposable virtual card.
+Expect zero capacity, cause 08 for read and clear, and no storage changes.
+Compare the file with a freshly generated --no-smsp profile after shutdown.
+
+On the same initialized C: snapshot, changing only the first two names left the existing message centre labels in place.
+Changing both numbers and the synthetic IMSI displayed Delta and Harbor alongside the existing two entries.
+The empty slot added no entry. The separate effects of the new numbers and IMSI have not been isolated.
+
+On the earlier single-record card, Messaging > Options > Settings > Text msg. > Message centres displayed ЯA and +98765. Editing the number locally and reopening the menu showed the local change. No PN_SMS 12 was observed. The file verifier still found the original test profile and all 20 unchanged SMS records. The ISI test exercises writes directly. No SMS was sent. Other requests observed during boot and browsing include 06, 18, 25 and 1E. See the routing and SIM Toolkit sections for current coverage.
+
+### SMS routing and bearer preference
+
+[PN_SMS](baseport/drivers/isi/sms.cpp) owns the all-TPDU registration and the outgoing bearer preference. Neither operation selects a SIM file. A single ISC session can register with 06 and subblock 0D type 06. Release or session close frees the route. Registration requires NetworkServices and ReadUserData. Setting the preference with 18 requires WriteDeviceData. NOKIATSY collapses the four ETel options into a single packet/circuit bit. The setting is volatile. No radio sender consumes it yet.
+
+The smsp regression covers competing sessions, release, disconnect, both bearer values and invalid requests. Startup covers capability denial. On initialized C: with the virtual card, both observed 23026 calls completed successfully in 6 and 3 ms. No over-the-air transfer tested.
+
+PN_SMS 1E/1F resumes SMS reception. NOKIATSY dispatches ETel 27004 at f81cd15e to f81cc994,
+which sends transaction 05 with a zero status byte. The reply dispatcher at f81ce7f0 calls
+f81cd8f0, reads cause field 33 and completes 27004 for transaction 05.
+The registered TPDU owner gets an idempotent success. The service has no suspended receive queue yet.
+Cause 05 without a route and 04 for a competing owner are model choices. The guest checks these paths
+and startup checks access denial. Check resume after a full store with synthetic messages.
+
+### SIM Toolkit card transport
+
+The T=0 driver waits for receive DMA on 9000 and 91xx. The card layer records the
+pending FETCH length on 91xx and returns success to the current file operation.
+A small destination leaves the command pending. The next FETCH consumes the
+announcement and a subsequent TERMINAL RESPONSE may announce a new command.
+See [ETSI TS 100 977, sections 9 and 11.6](https://www.etsi.org/deliver/etsi_ts/100900_100999/100977/08.14.00_60/ts_100977v081400p.pdf).
+
+Build baseport/drivers/isi/test/toolkit.mmp and load _sg2_toolkittest.dll at
+extension priority 0x09880001 in a TextShell ROM in place of isi.dll. It owns
+the SIM controller exclusively. Use only the default virtual SIM with PIN off
+and empty SMS records. The test checks a complete SET UP MENU, including an
+intervening EF_SMS read and an undersized FETCH, then selects Info by ENVELOPE
+and checks DISPLAY TEXT and both TERMINAL RESPONSE exchanges. The test
+clears the cached service table after FETCH to check that the pending
+response can still complete while a new menu selection is refused. Expected log:
+`SIM toolkit regression result 0`. The virtual card accepts any terminal
+response, so verify the encoding against independent expected bytes.
+
+### SIM Toolkit in S60
+
+The RM-170 SIMATKTSY dispatch at f81f8d06 sends resource 5A to f81f8708.
+The client subscribes to 41–4A, 56 and 67 on that resource, but not 10.
+A broadcast 10 produced no response. The modem delivers 10 directly to the
+session that registered the toolkit route and successfully configured SMS
+control. This readiness condition is a model choice. The [profile](https://www.etsi.org/deliver/etsi_gts/11/1114/05.02.00_60/gsmts_1114v050200p.pdf) 09 00 81 20
+advertises profile download, menu selection, DISPLAY TEXT, REFRESH and SET UP MENU.
+The driver and test extension do not share the controller.
+
+At f8201f6a the client reads a big-endian size at frame offset 12 and a
+D0 object at 14. The size must include the two status bytes after the object.
+Sending just the 31-byte menu returned result 32. Sending 33 bytes with
+90 00 returned 00 in message 11 and an ordinary RM-170 boot showed the
+Virtual SIM icon in the main menu. The response includes the transaction
+at frame offsets 8 and 10 and a big-endian length at 12 excluding padding.
+The service checks the session, transaction, command details and device
+identities before passing the response to the card. ISIMSG f81a8308 maps
+message 13 fields 65 and 66 to status bytes at offsets 12 and 13.
+The smsp guest checks the exact menu, rejects a response from a second
+channel and a mismatched command and rejects a duplicate after completion.
+
+At f81f7668 SIMATKTSY builds 5A/12 with a control byte, a one-byte
+length and an envelope. The smsp guest sends a synthetic D3 envelope,
+checks rejection of truncated and unknown selections, selects the installed
+item, receives DISPLAY TEXT and completes it with a second 11. The server
+uses a six-byte 13 payload with 90 00 on success and 6F 00 on card failure.
+Padding and failure mapping are model choices.
+
+### REFRESH File Change Notification
+
+The [refresh guest](baseport/drivers/isi/test/refresh.cpp) runs with a fresh
+`sms_fixture.py --smsp` storage file and `-- -global gsm-sim.refresh-menu=on`.
+The virtual card offers Refresh only when the terminal advertises it.
+Selection changes the first byte of EF_LP and queues a D0 command with
+qualifier 01 and one file path in tag 92. The guest initially failed at
+step 5 because PN_SIM BA still served the original seven FF bytes.
+
+On FETCH, the card service discards cached files, record selection and
+empty SMS slots, then rereads the GSM files without resetting CHV state.
+The reread precedes delivery to the TSY. If a file error leaves the cache
+incomplete, mark the card unavailable and queue recovery. While transport
+is still available, send the failure response for the fetched command
+even if EF_SST is no longer cached.
+The guest now observes FF, 01 and 00 for the first byte across two
+selections without restarting. The final value also persisted in storage.
+
+The original RM-170 Virtual SIM menu sent E2/01 on PN_SIM after selecting
+Refresh. SIMATKTSY builds 0193 path blocks at f81f9660 and dispatches
+E3 at f81f8434 to f81f820c. Without E3 no terminal response arrived in
+the 12-second observation window. With E3 01 01, the client returned
+command 01 qualifier 01 result 00. The server matches the pending session,
+file count and paths. The guest checks mismatched and truncated blocks and
+rejects E2 after the terminal response. See initialization modes below.
+
+Use `refreshmulti.mmp` and `sms_fixture.py --refresh` with the same menu
+option to change EF_LP and the EF_SPN display condition together. With
+`cphs_fixture.py --rm170`, the original SATUI sent two 0193 blocks in the
+order of the File List (6F05, 6F46). Reading these in reverse order failed
+at guest step 8. After matching them in order, S60 requested 21/2C.
+Without this reply the terminal response was still missing after 12 s.
+
+### REFRESH initialization
+
+The virtual menu also supports three initialization modes. RM-170
+SIMATKTSY f81fc8a6 swaps 00 and 03 before building PN_SIM E2.
+The original S60 menu produced the following traces with GSM off.
+
+| Menu | Card qualifier | E2 service | File paths | Terminal result |
+| --- | --- | --- | --- | --- |
+| Refresh | 01 | 01 | EF_LP and optional EF_SPN | 00 |
+| Init + files | 02 | 02 | EF_LP | 00 |
+| Init | 03 | 00 | None | 00 |
+| Full refresh | 00 | 03 | None | 00 |
+
+The three guest builds use the same test and check all four modes. Use
+`refresh.mmp` and `refreshmulti.mmp` with the profiles above. For
+`refreshpin.mmp`, set `chv1.enabled` to true in a fresh disposable
+`sms_fixture.py --smsp` profile, keeping its synthetic test PIN.
+This guest verifies the PIN once, then checks unlocked status and EF_LP
+after each refresh. Do not use a physical card. Initialization reuses
+the selected voltage and the verified session. A new ATR and PIN state
+belong to SIM Reset, described below.
+
+During initialization, NOKIATSY requests 62/4C after 23/25.
+Without a reply the next menu selection did not reach the SIM. The
+request builders at f81d11f8 and f81d1254 and response handlers at
+f81d20ea and f81d2074 match the Viag Home Zone parameter and cache
+operations by layout. This identification is inferred. The virtual
+card lacks these optional files. Replying with 63 and status 24 for
+these reads allowed S60 to proceed. No Home Zone data is synthesized.
+33/3E reads the optional CPHS operator name as described below.
+
+### SIM Reset
+
+Choose Reset from the extended virtual menu. RM-170 asks for confirmation
+before E2/04. The request has no file blocks. The SIM server cancels a
+pending phonebook continuation, clears PIN2 authorization and closes the
+card. Reopening powers the interface and receives a new ATR. The SIM
+server reports the result in E3 and announces readiness for this card
+session or sends PN_SECURITY 10 with code-required event 01 and PIN1
+selector 02. The 12 state query uses a different layout. NOKIATSY at
+0xf81c02ce reads event 01 and selector 02 and completes ETel 20095
+with EPin1Required. On RM-170 the PIN dialog reopened over Menu,
+verification succeeded and Virtual SIM reopened.
+
+After a successful reset the original client sent 5A/11 on transaction 2
+with payload 02 00 00 00 and two bytes of padding. Acknowledge it once
+without forwarding an empty APDU to the new session. The terminal profile
+starts again, after PIN verification if required. The card starts its
+command counter at 1. The modem keeps its transaction sequence. RM-170
+accepted the new SET UP MENU on transaction 3 with result 00. The uninstrumented S60 build
+returned to Menu after confirmation and opened Virtual SIM again.
+
+The three refresh guests exercise Reset after modes 01, 02, 03 and 00.
+They check the new menu, rejection of stale completion and E2 frames,
+one ready indication per card session, and retained EF_LP contents.
+The PIN variant verifies that protected reads are blocked again and uses
+a second channel for verification. The original toolkit channel must
+receive the menu. Immediately before sending E2/04 the guest starts an
+ADN search from FFFF on an empty 250-record book. The previous transaction
+returns FB before E3. A new search starting after record 248 reaches the
+end of the book after successful reset.
+
+Build refreshwrite.mmp with phonebook_fixture.py --reset-write and the extended menu.
+Reset cancels a pending long-number update during allocation. The guest checks FB
+before E3, reads the original second contact, then writes a new number to slot 1.
+Run phonebook_fixture.py --verify-reset-write STORAGE to compare all 276 records.
+ADN slot 3 and MSISDN already point to erased EXT1 slots 1 and 2, so the new
+number must use slot 3. This covers cancellation before the first UPDATE RECORD.
+
+### Lost UPDATE RECORD response
+
+A transport error closes the T=0 session and invalidates selected files,
+cached data and PIN state. A returned card status word still belongs to a
+live session. PN_SIM and PN_SMS share the card result. Neither replays an
+uncertain write. While the toolkit owner holds a pending Reset, recovery waits for E2/04.
+If the owner releases the route or closes the channel, the server resumes
+recovery on the ISI queue without replaying the write.
+
+Generate a fresh phonebook_fixture.py --reset-write profile for each run.
+Use the extended menu and add the indicated QEMU property with -global.
+
+| Guest | Property | After reset | Storage check |
+| --- | --- | --- | --- |
+| refreshext | gsm-sim.drop-record-response=1 | EXT1 record 3 is an orphan. Alice remains in ADN slot 2. | --verify-lost-extension STORAGE |
+| refreshlost | gsm-sim.drop-record-response=2 | ADN slot 1 contains the full new number using EXT1 record 3. | --verify-reset-write STORAGE |
+| refreshdetach | gsm-sim.drop-record-response=2 | The toolkit owner closes before E2/04. A second channel receives SIM Ready and the reopened channel can read EF_LP. | --verify-reset-write STORAGE |
+
+Before the fix, refreshlost stopped at check 39 despite the correct stored
+records. Both guests now check DD/10 status FB, card and file status 07,
+PN_SMS cause 0A, reactivation and the exact contact reply. Both returned
+zero and each storage comparison matched all 276 records. A transport failure now reports an unavailable card instead of a full directory. A missing reply alone does not establish whether the write committed.
+
+### Transport recovery without a toolkit Reset
+
+After a transport failure in an active session the card layer queues a
+recovery callback on the server thread. This lets the failed request finish
+before the next activation. A pending proactive Reset with a live route
+keeps its E2/E3 handshake. Otherwise the server tries one new activation,
+clears PIN2 authorization, cancels remaining phonebook work and reports
+the resulting card state. Activation failures cannot schedule themselves.
+The toolkit uses the saved sender header only while that session still owns
+the route. It sends a new terminal profile after the card becomes usable.
+
+Build transport.mmp, transportpin.mmp or transportabsent.mmp. For each,
+generate fresh storage with sms_fixture.py --smsp. Enable CHV1 in the PIN
+fixture only. Set gsm-sim.refresh-menu=on and gsm-sim.drop-record-response=1.
+For the absent case also set gsm-sim.atr-skip=1 and gsm-sim.atr=none.
+No guest selects Reset. Each starts a bulk delete and expects BD/04 status
+10 when the response to the first write is lost. Run sms_fixture.py
+--verify-interrupted-clear STORAGE after each boot.
+
+All three guests returned zero. Only SMS 1 was erased and the other 19
+records matched the original bytes. With a responsive card the guest
+received EF ready and a new menu on transaction 2, then read an empty
+first slot and the original second message. The PIN case required a fresh
+verification before those indications. The silent card reported C1 status
+06. The bulk operation never resumes automatically.
+
+### Single SMS record recovery
+
+For a single SMS write, delete or mark-read request, the server can check
+the outcome before replying. On transport loss with a known IMSI and no
+pending proactive Reset it takes over the queued recovery, activates once
+and reads the requested slot directly. Success requires a readable card,
+the same IMSI and an exact match of all 176 bytes. A locked or absent
+card, a changed identity or a read failure cannot confirm the write.
+The server sends the operation result before the new session indications.
+It never resends UPDATE RECORD.
+
+Use the transport profiles above with the corresponding single-record
+guests. The single.mmp guest expects BD/04 status 01 after dropping the
+first reply. singlepin.mmp and singleabsent.mmp expect status 10 despite
+the persisted deletion. All three guests returned zero and storage checks
+found only slot 1 erased. For singledrop.mmp replace drop-record-response
+with gsm-sim.drop-record-command=1. The guest received 10, read the
+original message after recovery and returned zero. All 20 SMS and three
+SMSP records remained unchanged.
+
+With fresh sms_fixture.py --smsp storage, smswrite.mmp also passed with
+drop-record-response=9 (first new SMS after clearing eight occupied slots)
+and 13 (mark slot 5 read after the leap-day check). The verifier matched all 20 EF_SMS records
+after each run.
+
+With the single.mmp card profile and an uninstrumented RM-170 hybrid,
+open Messaging > Options > SIM messages. Delete ABCDEFGH (slot 1, third
+displayed). Before readback, the UI reported General: System error and
+kept the stale entry until the list was reopened. After readback it
+automatically listed three messages without the error. Reopening the list
+confirmed those three messages. Both runs erased only slot 1.
+
+### Reactivation failures
+
+Use the single-file refresh fixture and menu above with
+`-global gsm-sim.atr-skip=1` and one additional QEMU override. The
+first activation is normal. The following cases passed during Reset.
+
+| Guest | Additional override | Result |
+| --- | --- | --- |
+| refreshfailed | `-global gsm-sim.atr=3B10` | Partial ATR, rejected (07) |
+| refreshfailed | `-global gsm-sim.atr=3B800181` | T=1 unsupported, rejected (07) |
+| refreshabsent | `-global gsm-sim.atr=none` | No response, disconnected (06) |
+| refreshabsent | `-global gsm-sim.atr-delay-us=1200000` | Disconnected even after waiting past the scheduled byte |
+| refresh | `-global gsm-sim.atr-delay-us=850000` | Successful reactivation and new menu |
+
+Both failure guests check cancellation of the outstanding search,
+E3/04 status FB, the security indication and denial of the previous
+session's EF_LP. Before the fix a stale empty terminal response was
+accepted after activation failed (step 34). The toolkit now keeps a
+pending reset acknowledgement only when opening the card succeeded.
+
+### Service provider name
+
+NOKIATSY f81bea52 sends PN_SIM 21. At f81beabc it checks service 2C and
+reads ISIMSG field 155 (f81a2fe0, 36 bytes at frame offset 12). The 22
+reply contains a zero-terminated 17-unit big-endian UCS-2 buffer followed
+by two display flags. Decode the SIM alpha identifier using the phonebook
+codec. The client then requests 21/01 at f81beb3e. The virtual profile
+has no provider display list. Status 24 completes this optional query
+(f81becb4). In S60, E2/01, 21/2C and 21/01 were followed by terminal
+response 01 01 00. This checks refresh completion, not the name shown
+in standby. The guest checks both flags, the unchanged name, absent
+files, and two successive changes in one session.
+
+### CPHS operator name
+
+On SIM Reset RM-170 sent 21/2C, 33/3E and 21/01 in order. Each request
+was 12 bytes including the header. NOKIATSY at f81cd284 builds 33/3E.
+The handler at f81cd83c reads ISIMSG field 156 only on status 01.
+At f81a2ef4 this is 50 bytes at frame offset 12. The client scans for
+a zero code unit and otherwise retains the whole name. Mapping this
+request to ONS is inferred from this layout and the later Nokia
+CMmNetOperatorNameHandler::UiccOperatorReq implementation.
+
+[CPHS 4.2, page 12](https://support.nowsms.com/discus/messages/1/Cphs4_2_generic-69969.pdf#page=12)
+specifies DF GSM 6F14 with CHV1 read access and ADM updates. Decode the
+unpacked GSM default alphabet, rejecting non-FF data after padding.
+Return up to 24 UCS-2 units and zero-fill the 25-unit field. The raw BA/64 read
+retains the original bytes. SPN 6F46 and its display flags are separate.
+
+The cphs guest returned 70 before the change. It now checks @A^€£ and
+the original 32 bytes including FF padding. The sim, startup and simpin
+guests check status 24, 06 and 02 respectively. The refreshmulti guest
+uses 26 letters and 228 FF bytes. After each of two refreshes it checks
+that 34/3E ends at X followed by a zero unit while the SPN display condition changes.
+
+A second NOKIATSY consumer at 0xf81d0728 searches field 156 for zero
+and uses the result as its descriptor length at 0xf81d07b8. A full
+unterminated name caused USER 11 in CTelServer. With the long 6F14
+fixture and the short RM-170 CBMID, Reset returned to Menu and Info
+opened again after the fix.
+
+### RM-170 profile and SIM services
+
+On initialized C: with cphs_fixture.py --rm170 and the virtual SIM, the
+launcher displayed Virtual SIM in Offline. Opening it briefly displayed
+"SIM services not available". The process changes its name to SIM services
+(UID 101F4CE0) and exits normally with reason 0. SatServer requests 40,
+8 and 42 completed successfully. Selecting General via Play/Pause (F6)
+showed "Unable to change profile" and fell back to Offline after about
+ten seconds. DOS object 18 sent PN_MTC 04 at tick 23429 during the switch.
+The modem previously rejected both 04 and 0B at startup.
+
+NokiaDSY f81b78b8 dispatches 67 to f81b779e and 6E to f81b7608. Both
+handlers accept field 4 values 00 and 06. The running modem acknowledges
+POWER_ON and STARTUP_SYNC with 00 unless shutdown is pending. These
+handshakes do not change the radio state. The startup guest checks both
+replies while RF is inactive and confirms that the network still reports
+power off until a separate NORMAL state request.
+
+With both replies implemented, the E50 stayed in General and the original
+SATUI opened Virtual SIM, displayed Info, and showed the card's DISPLAY TEXT
+after selection. On the final uninstrumented build, dismissing the text with
+OK and selecting Info again displayed it a second time without restarting
+SATUI. The radio backend remained disabled throughout. This covers
+the menu path in the emulator. See the separate REFRESH checks above.
+
+### SIM Toolkit registration
+
+SIMATKTSY f81f58e2 calls f81f94de. It builds PN_SMS 06 using action 01 and one 0D subblock of type 07 with zero parameters.
+The observed C3 request came from CTelServer, which also registers all-TPDU routing with transaction 02.
+The service identifies the requested route by the subblock. Transaction numbers are echoed without affecting ownership.
+The smsp guest checks separate owners, both routes held by one session, selective release, close and a malformed type 07 block.
+This covers registration only. Dispatch of incoming SMS to the SIM still requires an incoming message source and a card envelope.
+
+After a PN_SIM service 24 response, SIMATKTSY f81f7f8e sends PN_SMS 25 with 00 55 on available or 01 55 on unavailable.
+The branches set or clear a local flag at f8202db6 and f8202dbc. The latter request was observed with transaction C6.
+Selector 24 now follows EF_SST service 37 (MO SMS control, byte 10 bits 1 and 2). The default profile returned 01 55 and
+the virtual card with final SST byte 0F produced 00 55 from the session owning the toolkit route.
+The service accepts a matching configuration from that session with WriteDeviceData. Release or detach clears the setting.
+Response 26 and its cause codes are model choices. No corresponding response handler was identified in the E50 SAT dispatcher.
+The smsp profile enables service 37. The guest verifies the selector, conflicting configuration, acceptance and release.
+The sim guest checks the default inactive service. The ordinary RM-170 build reached standby with service 37 active.
+No outgoing radio path consumes the setting yet. No SMS was sent.
+
+### Cell broadcast subscription for SIM data download
+
+RM-170 SIMATKTSY at f81f7c94 sends PN_SMS 0E after reading EF_CBMID. The observed payload
+`01 0C 00 02 00 00 10 10 01 02` sets mode 0C with two allowed subjects, 1001 and 1002.
+The six-byte header holds action, mode, list type, subject count, language count and range count.
+The loop at f81f7d0c writes the high bytes first, then the low bytes. The 80-byte list fits 40 subjects.
+Ignore unused FFFF pairs as specified in [GSM 11.11 section 10.3.26](https://www.etsi.org/deliver/etsi_ts/100900_100999/100977/08.14.00_60/ts_100977v081400p.pdf).
+The client handles 0F at f81f7c18. ISIMSG f81a421a reads field 33 at frame offset 10 for this response.
+
+The SMS service keeps the subscription separate from all-TPDU routing. Both require NetworkServices
+and ReadUserData. A successful reply commits the subject list under the router lock. Release or
+session close clears ownership. Set was observed on RM-170. Release, cause 07 for a competing
+session and cause 02 for malformed lists are model choices pending comparison with a Nokia modem.
+The smsp guest covers split lists, 40 and 41 subjects, ownership, release and disconnect.
+Startup covers permission denial. The short CPHS fixture registered two subjects with the stock TSY
+and reached standby. Incoming broadcast delivery and SAT envelopes remain open.
+
+## Card services beyond startup
+
+| Area | Baseline | Work required |
+| --- | --- | --- |
+| Status and lifecycle | C0/C1 card and PIN queries, EF ready indication, 08/11 security state. RM-170 gets one ready indication per subscription on card status or successful PIN verification. Repeated polls, late subscription and channel reuse covered. | Reset during search or allocation, failed reactivation and lost EXT1 and ADN responses covered. Replacement between boots and recovery without a pending toolkit Reset passed in ISI tests. S60 Messaging recovered from a lost reply on a single delete. |
+| Identity and files | 1D/1E IMSI, 21/22 provider name, 33/34 operator name, BA/BB whole-file and ranged reads of LP 6F05, ONS 6F14, SST 6F38, SPN 6F46 and CBMID 6F48 under 3F00/7F20. 3B/3C compares the last subscriber. Recent SIMs are tracked across ordinary RM-170 boots. | Verify ownership after PIN in the S60 UI. Verify SPN display, maximum sizes and file permissions with virtual profiles. |
+| PIN and lock state | PIN1 verification, change, enable/disable, PUK1 recovery, retry count and blocked reporting. PIN state is separate from ability to read protected files. | PIN enablement remains set after successful verification. PIN2 change and PUK2 recovery passed on virtual storage. PIN2-protected FDN changes passed in Contacts. One card operation per valid user action, no automatic retry after uncertain completion. Keep capability checks and clear sensitive buffers. |
+| Phonebook | DF TELECOM record reads, capacity, ADN import, individual updates and full ADN deletion, EXT1/EXT2 reads and writes, FDN status, switching and entry updates, own number reads. | Access with b3 set on invalidated EF_ADN passed across restart. Interrupted S60 edit preserved the old contact. Manual retry, delete and new contact passed. |
+| SMS and indicators | PN_SMS multi-record parameter reads, writes and missing service in emulation. 2B/2C and 2D/2E read and update CPHS files in emulation. | Verify SMS status records, message waiting and forwarding indicators. Distinguish an empty store from an unsupported feature. Exercise the S60 Messaging client. Validate writes on disposable data only. |
+| SIM Toolkit | S60 opens the virtual SIM menu and displays Info. The guest exercises terminal profile, FETCH, ENVELOPE and terminal response. | Verify failed reads and recovery. Check absent features against SST and the original SIMATKTSY. |
+
+The virtual card model in the sibling emulator, `qemu/hw/smartcard/gsm-sim.c`, includes DF TELECOM, ADN, FDN, MSISDN, SMS, SMSP, SST and AD. SPN, CBMID and CPHS are optional storage entries. The optional Orange dynamic flags file also enables DF 7F40. The current guest [card code](baseport/drivers/isi/simcard.h) also reads linear EF_SMS, EF_SMSP, EF_ADN, EF_FDN and EF_MSISDN records. Keep file operations serialized across SELECT and the following command.
+
+## Verification matrix
+
+Run the [RM-170 build](README.md) with the same donor and v45 base. Use one reusable writable test image in `build/`. Compare like-for-like first boots and subsequent boots separately. Record reset, ATR result, first file server work, ETel request and completion, startup sound, first usable prompt, complete standby and first Menu response. Time spent waiting for human input is separate. Record actual measured times and the largest synchronous gap.
+
+| Case | Required observations |
+| --- | --- |
+| No SIM | Disconnected status 06, no PIN prompt, Offline desktop and Menu. No minute-long ALS stall. Preserve the existing startup security response 05 13. |
+| Virtual card, PIN disabled | Present, correct identity and files, no false change on repeated boots. No forced Offline fallback. No minute-long Telephone stall. |
+| Virtual card, PIN enabled | Prompt before protected access. Invalid input leaves attempts unchanged. Valid user verification enables reads and readiness. Verify the blocked and recovery UI separately on disposable fixtures. |
+| Optional services | Missing SPN and ALS, then valid SPN and each supported line. Test truncated frames, unsupported services, absent records, malformed file metadata and a closed client. No panic or stuck IPC. |
+
+Existing guest fixtures to extend and run individually:
+
+- [startup.cpp](baseport/drivers/isi/test/startup.cpp) — no card, expect `ISI startup regression result 0`.
+- [sim.cpp](baseport/drivers/isi/test/sim.cpp) — virtual card, expect `ISI SIM regression result 0`.
+- [als.cpp](baseport/drivers/isi/test/als.cpp) — virtual card with `cphs_fixture.py --auxiliary`, expect `ISI ALS regression result 0`.
+- [cphs.cpp](baseport/drivers/isi/test/cphs.cpp) — virtual card with the CPHS profile above, expect `ISI CPHS regression result 0`.
+- [hplmn.cpp](baseport/drivers/isi/test/hplmn.cpp) — virtual card with `--sim-operator 310267`. Check EF_AD and the three-digit MNC response `13 70 62`. The standard SIM fixture checks `00 F1 10` for 001-01.
+- [blocked.cpp](baseport/drivers/isi/test/blocked.cpp) — build blocked.mmp or unrecoverable.mmp and generate the matching storage file with `python3 baseport/drivers/isi/test/blocked_fixture.py blocked` or `unrecoverable`. Use the default virtual SIM with that file. Both guests must print `ISI blocked SIM regression result 0` and leave the file byte-identical.
+- [pin2.cpp](baseport/drivers/isi/test/pin2.cpp) — generate fresh disposable virtual storage with `python3 baseport/drivers/isi/test/blocked_fixture.py pin2`. Use the same synthetic IMSI as simpin. Build pin2exhausted.mmp with the pin2exhausted profile to check permanent rejection and byte-identical storage. Expect `ISI PIN2 regression result 0` in both runs.
+- [pinsettings.cpp](baseport/drivers/isi/test/pinsettings.cpp) — use fresh disposable virtual storage with the PIN1 profile used for simpin and full counters. Expect `ISI PIN settings regression result 0`. Verify PIN1 is enabled with the replacement value and CHV2 is unchanged.
+- [recovery.cpp](baseport/drivers/isi/test/recovery.cpp) — generate fresh storage with blocked_fixture.py blocked. Use the disposable virtual SIM only, with the same test IMSI as simpin. Expect `ISI SIM recovery regression result 0` and verify the persisted CHV1 state before reusing the file.
+- [simpin.cpp](baseport/drivers/isi/test/simpin.cpp) — use --sim-imsi 001010123456789 --sim-pin1 1234 on a disposable virtual card only. This fixture deliberately submits a wrong PIN. Expect `ISI SIM PIN regression result 0`. Never run it on a physical card.
+
+Add independent expected ISI bytes for each supported state. Exercise the original S60 clients as well as the fixtures. A passing fixture does not establish that the TSY released a pending request.
+
+## Evidence and compatibility
+
+The E50 traces above are the basis for priorities. The following references supply names and comparison implementations. Confirm wire layouts against this donor before treating them as stable.
+
+- [https://github.com/SymbianSource/oss.FCL.sf.os.cellularsrv/blob/master/telephonyserver/etelmultimode/INC/secure/ETELMMCS.H](https://github.com/SymbianSource/oss.FCL.sf.os.cellularsrv/blob/master/telephonyserver/etelmultimode/INC/secure/ETELMMCS.H) — ETel IPC names, including 20026 and 22006.
+- [https://git.kernel.org/pub/scm/network/ofono/ofono.git/tree/drivers/isimodem/sim.h?id=00c3cb1](https://git.kernel.org/pub/scm/network/ofono/ofono.git/tree/drivers/isimodem/sim.h?id=00c3cb1) — legacy ISI numbers. See also `read_dyn_flags_req` in the matching `sim.c`.
+- [https://github.com/SymbianSource/FCL.sf.incubator.modemadaptation/blob/dbb0929/adaptationlayer/tsy/nokiatsy_dll/src/cmmphonemesshandler.cpp](https://github.com/SymbianSource/FCL.sf.incubator.modemadaptation/blob/dbb0929/adaptationlayer/tsy/nokiatsy_dll/src/cmmphonemesshandler.cpp) — newer UICC ALS handling. The E50 uses the older PN_SIM interface.
+- [https://www.etsi.org/deliver/etsi_ts/151000_151099/151011/04.02.00_60/ts_151011v040200p.pdf](https://www.etsi.org/deliver/etsi_ts/151000_151099/151011/04.02.00_60/ts_151011v040200p.pdf) — GSM SIM–ME interface, 3GPP TS 51.011. Use for card behavior, not Nokia IPC numbering.

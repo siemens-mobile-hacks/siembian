@@ -1,0 +1,8 @@
+target isiphonebooktest.exe
+targettype exe
+sourcepath .
+source phonebook.cpp
+library euser.lib
+capability MultimediaDD ReadUserData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

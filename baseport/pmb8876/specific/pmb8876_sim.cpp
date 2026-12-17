@@ -3,6 +3,8 @@
 #include <pmb8876.h>
 #include <pmb8876_dma.h>
 
+const TUint32 KSimAtrStartUs = 1000000;
+const TUint32 KSimAtrGapUs = 100000;
 const TInt KSimHeaderSize = 5;
 const TInt KSimMaxResponse = 256;
 const TInt KSimClockDivider = 4;
@@ -92,13 +94,27 @@ static TInt AtrLength(const TUint8* aAtr, TInt aCount) {
 	}
 }
 
-TBool DPmb8876Sim::AtrComplete(TAny* aSelf) {
-	DPmb8876Sim& sim = *static_cast<DPmb8876Sim*>(aSelf);
-	TInt count = sim.iAtrLength;
-	if ((SIM_STAT & KSimErrors) || count >= (TInt)sizeof(sim.iAtr))
-		return ETrue;
-	TInt length = AtrLength(sim.iAtr, count);
-	return length && count >= length;
+TInt DPmb8876Sim::WaitForAtr() {
+	TUint32 start = STM_TIM0;
+	TInt received = 0;
+	for (;;) {
+		TInt count = iAtrLength;
+		if ((SIM_STAT & KSimErrors) || count >= (TInt)sizeof(iAtr))
+			return KErrNone;
+		TInt length = AtrLength(iAtr, count);
+		if (length && count >= length)
+			return KErrNone;
+		if (!Kern::PowerGood())
+			return KErrBadPower;
+		TUint32 now = STM_TIM0;
+		if (count != received) {
+			received = count;
+			start = now;
+		}
+		if (now - start >= (count ? KSimAtrGapUs : KSimAtrStartUs))
+			return KErrTimedOut;
+		NKern::Sleep(1);
+	}
 }
 
 TInt DPmb8876Sim::Activate() {
@@ -127,7 +143,7 @@ TInt DPmb8876Sim::Activate() {
 		return r;
 	SIM_IMSC = SIM_IMSC_OK;
 	SIM_CON |= SIM_CON_SIMRST;
-	r = Kern::PollingWait(AtrComplete, this, 1, 1000);
+	r = WaitForAtr();
 	SIM_IMSC = 0;
 	Interrupt::Disable(VIC_SIM_OK_IRQ);
 	if (r == KErrTimedOut && !iAtrLength)
@@ -164,6 +180,10 @@ void DPmb8876Sim::DmaDone(DDmaRequest::TResult aResult, TAny* aSelf) {
 		sim.iPending = KErrGeneral;
 }
 
+static TBool HasResponseData(TUint32 aStatus) {
+	return aStatus == 0x9000 || (aStatus & 0xFF00) == 0x9100;
+}
+
 TBool DPmb8876Sim::CommandComplete(TAny* aSelf) {
 	DPmb8876Sim& sim = *static_cast<DPmb8876Sim*>(aSelf);
 	TUint32 status = SIM_STAT;
@@ -171,13 +191,13 @@ TBool DPmb8876Sim::CommandComplete(TAny* aSelf) {
 		return ETrue;
 	if (!(status & SIM_STAT_T0END))
 		return EFalse;
-	return !sim.iPending || SIM_SW1 != 0x90;
+	return !sim.iPending || !HasResponseData((SIM_SW1 << 8) | SIM_SW2);
 }
 
 TInt DPmb8876Sim::Command(TUint8 aIns, TUint8 aP1, TUint8 aP2, const TDesC8& aSend, TDes8& aReceive) {
 	TInt tx = aSend.Length();
 	TInt rx = aReceive.Length();
-	if ((tx && rx) || !(tx + rx) || tx > 255 || rx > KSimMaxResponse)
+	if ((tx && rx) || tx > 255 || rx > KSimMaxResponse)
 		return KErrArgument;
 	TInt r = Prepare(*iTx, 0, KSimHeaderSize + tx, EFalse);
 	if (r == KErrNone && rx)
@@ -213,7 +233,7 @@ TInt DPmb8876Sim::Command(TUint8 aIns, TUint8 aP1, TUint8 aP2, const TDesC8& aSe
 	if (iPending < 0 || (SIM_STAT & KSimErrors))
 		return KErrCorrupt;
 	TInt status = (SIM_SW1 << 8) | SIM_SW2;
-	if (rx && status == 0x9000)
+	if (rx && HasResponseData(status))
 		aReceive.Copy(buffer + KSimHeaderSize, rx);
 	return status;
 }

@@ -1,0 +1,8 @@
+target isihplmntest.exe
+targettype exe
+sourcepath .
+source hplmn.cpp
+library euser.lib
+capability MultimediaDD ReadDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

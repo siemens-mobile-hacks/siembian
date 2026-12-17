@@ -1,0 +1,8 @@
+target isiblockedtest.exe
+targettype exe
+sourcepath .
+source blocked.cpp
+library euser.lib
+capability ReadDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

@@ -1,0 +1,8 @@
+target isifdnenabletest.exe
+targettype exe
+sourcepath .
+source fdnenable.cpp
+library euser.lib
+capability WriteDeviceData ReadUserData WriteUserData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

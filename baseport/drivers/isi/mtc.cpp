@@ -7,10 +7,14 @@ enum TMtcMessage {
 	EMtcStateReq = 0x01,
 	EMtcStateQueryReq = 0x02,
 	EMtcPowerOffReq = 0x03,
+	EMtcPowerOnReq = 0x04,
+	EMtcStartupSyncReq = 0x0B,
 	EMtcShutdownSyncReq = 0x12,
 	EMtcStateResp = 0x64,
 	EMtcStateQueryResp = 0x65,
 	EMtcPowerOffResp = 0x66,
+	EMtcPowerOnResp = 0x67,
+	EMtcStartupSyncResp = 0x6E,
 	EMtcShutdownSyncResp = 0x75,
 	EMtcStateInfoInd = 0xC0
 };
@@ -82,7 +86,8 @@ static void CommitState(const TIsiFrame& aRequest) {
 
 void DMtcServer::HandleRequest(const TIsiFrame& aRequest) {
 	TUint8 message = aRequest.iData[EIsiMessage];
-	if ((message == EMtcStateReq || message == EMtcPowerOffReq || message == EMtcShutdownSyncReq) &&
+	if ((message == EMtcStateReq || message == EMtcPowerOffReq || message == EMtcPowerOnReq ||
+		message == EMtcStartupSyncReq || message == EMtcShutdownSyncReq) &&
 		aRequest.iLength != KIsiHeaderSize + 2) {
 		IsiRouter::NotIdentified(aRequest);
 		return;
@@ -104,6 +109,14 @@ void DMtcServer::HandleRequest(const TIsiFrame& aRequest) {
 			if (!IsiRouter::Reply(aRequest, EMtcStateResp, data, CommitState))
 				return;
 			break;
+		}
+		case EMtcPowerOnReq:
+		case EMtcStartupSyncReq: {
+			TMtcMessage response = message == EMtcPowerOnReq ? EMtcPowerOnResp : EMtcStartupSyncResp;
+			if (owner)
+				data[0] = EMtcNotAllowed;
+			IsiRouter::Reply(aRequest, response, data);
+			return;
 		}
 		case EMtcPowerOffReq:
 			if (busy) {

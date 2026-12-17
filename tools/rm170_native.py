@@ -4,14 +4,14 @@ from pathlib import Path
 import struct
 import subprocess
 
-CORE_SHA256 = "084927b97f08680560fef805abfe8e1ee47bc6593d6c7212934ea2f000ea884f"
+CORE_SHA256 = "4a4cfdac24be0b37690abda770b938242ff1ac56b858046eac9c89dd2837113b"
 DRIVER = 0xF83B29D0
 CODE = 0x3B2B00
 
 
 def install(core, out, dropped, directory, hal_function):
 	if hashlib.sha256(core).hexdigest() != CORE_SHA256:
-		raise SystemExit("native playback requires the RM-170 v07.36 donor with the SIP startup fix")
+		raise SystemExit("native playback requires the RM-170 v07.36 donor with the SIP startup and ADN write fixes")
 	if DRIVER not in dropped or dropped[DRIVER][0][-1].lower() != "aamdaifdriver.ldd":
 		raise SystemExit("native playback requires the Simba replacement for AAMdaifDriver.ldd")
 

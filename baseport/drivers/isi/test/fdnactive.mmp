@@ -1,0 +1,8 @@
+target isifdnactivetest.exe
+targettype exe
+sourcepath .
+source fdnactive.cpp
+library euser.lib
+capability MultimediaDD ReadUserData WriteUserData ReadDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

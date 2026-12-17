@@ -1,0 +1,8 @@
+target isipbcleartest.exe
+targettype exe
+sourcepath .
+source pbclear.cpp
+library euser.lib
+capability MultimediaDD ReadUserData WriteUserData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

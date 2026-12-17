@@ -1,0 +1,11 @@
+target isisingledroptest.exe
+targettype exe
+sourcepath .
+source refresh.cpp
+macro TEST_TRANSPORT
+macro TEST_SINGLE_SMS
+macro TEST_LOST_COMMAND
+library euser.lib
+capability MultimediaDD ReadDeviceData WriteDeviceData NetworkServices ReadUserData WriteUserData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

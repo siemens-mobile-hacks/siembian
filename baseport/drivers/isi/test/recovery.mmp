@@ -1,0 +1,8 @@
+target isirecoverytest.exe
+targettype exe
+sourcepath .
+source recovery.cpp
+library euser.lib
+capability ReadDeviceData WriteDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

@@ -159,6 +159,16 @@ def fix_sip_push_start(core: bytearray) -> None:
 	core[offset:offset + len(original)] = bytes.fromhex("03a9 47a8 0496 00f04eec 47a8 00f05cec")
 
 
+def fix_adn_write(core: bytearray) -> None:
+	"""Use NOKIATSY's direct write path so an interrupted ADN edit cannot erase the old entry first."""
+	offset = 0x1C8D74
+	original = bytes.fromhex("072f a980 07d1 4262 0b00 0498 0299 3a00 fff7 31fe bbe7 0b04 0121 4162 026b 0092 1b14 0498 0299 3a00 fff7 e4fc")
+	if core[offset:offset + len(original)] != original:
+		raise SystemExit("unexpected RM-170 NOKIATSY.dll phonebook write sequence")
+	# BNE to B at F81C8D78. Explicit deletion still enters at F81C8D7E.
+	core[offset + 4:offset + 6] = bytes.fromhex("07e0")
+
+
 def extract_rm170(package: Path, out: Path) -> None:
 	"""RM-170 v07.36 has uncompressed XIP at NOR offset 0x381000 and ROFS/ROFx on the second flash."""
 	nor = bytearray()
@@ -200,6 +210,7 @@ def extract_rm170(package: Path, out: Path) -> None:
 		volume[extension + offset:extension + offset + len(content)] = content
 
 	fix_sip_push_start(core)
+	fix_adn_write(core)
 	(out / "core.rom").write_bytes(core)
 	(out / "rofs.img").write_bytes(volume)
 

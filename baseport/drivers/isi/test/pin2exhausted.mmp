@@ -1,0 +1,9 @@
+target isipin2exhaustedtest.exe
+targettype exe
+sourcepath .
+source pin2.cpp
+macro TEST_PUK_EXHAUSTED
+library euser.lib
+capability WriteDeviceData ReadDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

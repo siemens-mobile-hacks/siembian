@@ -154,6 +154,8 @@ build/test-replace
 
 ### Nokia E50 (RM-170)
 
+See [SIM support](SIM.md) for virtual card profiles, supported services and focused tests.
+
 Requires `liblz4.so.1` and the firmware files `RM170p_0736.C01` and `RM170p_0736.L14`.
 
 ```sh

@@ -1,0 +1,9 @@
+target isirefreshmultitest.exe
+targettype exe
+sourcepath .
+source refresh.cpp
+macro TEST_REFRESH_MULTIPLE
+library euser.lib
+capability MultimediaDD ReadDeviceData WriteDeviceData NetworkServices ReadUserData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
