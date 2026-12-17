@@ -143,7 +143,7 @@ The card keeps CHV1 enablement separate from verification pending. Selector 02 r
 [SimStart](baseport/drivers/isi/sim.cpp) opens the card synchronously before the file server starts. After power sequencing the baseline driver polled for ATR using 1000 attempts. Observed supervisor activations were 6 ms apart, so 999 waits cost about 5.99 s. This occurs before the ALS query.
 
 - [x] Measure reset release to first and final ATR interrupts separately. Preserve power and reset sequencing and use elapsed guest time.
-- [ ] Compare the BSP deadlines with the card clock and the applicable specification.
+- [x] Compare the BSP deadlines with the card clock and the applicable specification.
 - [ ] Distinguish probing, absent, malformed or unsupported ATR, transport failure, PIN required, blocked and ready. If probing asynchronously, defer dependent calls or return a verified pending state. Never publish absent or ready prematurely.
 - [ ] Check cancellation, late interrupts, partial ATR, parity and overflow, DMA cleanup and power-off. The command polling loop has a separate purpose. Validate it independently.
 
@@ -161,6 +161,33 @@ The toolkit kernel test expects a working card and returned -1 after the
 timeout, causing the diagnostic extension boot to fault. The separate
 startup guest passed on that same delay with the ordinary ISI driver.
 These are guest measurements, not card timing requirements.
+
+### ATR deadlines on the emulated EL71
+
+[Pmb8876StartPll](baseport/pmb8876/bootstrap/pmb8876_init.cpp) selects half the 104 MHz PLL
+for FPI1. The emulator supplies that 52 MHz clock to SIM. [Activate](baseport/pmb8876/specific/pmb8876_sim.cpp)
+sets RMC to 4 and the model divides by another 4 for the card clock, giving 3.25 MHz.
+At the initial rate of 372 clocks per etu, a 12 etu character takes 1.374 ms.
+This agrees with the 2.747 ms between the first and third interrupts above.
+See [ETSI TS 151 011 V4.2.0, clauses 5.7–5.8](https://www.etsi.org/deliver/etsi_ts/151000_151099/151011/04.02.00_60/ts_151011v040200p.pdf#page=20).
+
+[ETSI TS 102 230-1 V17.0.0, clauses 5.1.5.6 and 5.1.5.9](https://www.etsi.org/deliver/etsi_ts/102200_102299/10223001/17.00.00_60/ts_10223001v170000p.pdf#page=40)
+gives two useful UICC terminal checks. They cover different phases of activation.
+
+| Phase | Reference at 3.25 MHz | WaitForAtr |
+| --- | --- | --- |
+| No ATR after reset release | At least 40,000 clocks before deactivation (12.308 ms) | 1,000 ms until the first received byte |
+| TS to format character T0 | Up to 9,600 initial etu (1,098.831 ms) | 100 ms after observing a new byte count |
+
+The first limit is a minimum wait before deactivation. The driver sees a completed
+character through an interrupt, then samples the count on wakeup. Using 12.308 ms
+as a hard receive deadline would omit character time. The existing 850 ms reactivation
+case also depends on the longer allowance. The SIM guest passed with
+`-global gsm-sim.atr-delay-us=12308` and the startup guest passed with `-global gsm-sim.atr=none`.
+
+The gap limit can reject a delayed T0. The virtual card delay shifts the entire ATR,
+so neither test exercises this gap. Test a delayed T0 independently before changing
+the gap policy. These calculations cover the emulator clock path only.
 
 ## Read-only PIN status
 
