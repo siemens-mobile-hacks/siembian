@@ -131,9 +131,20 @@ TInt TSimCard::Select(TUint16 aId, TDes8& aInfo) {
 	return KErrNone;
 }
 
+TBool TSimCard::IsFileMissing(TUint16 aId) const {
+	TUint8 index = aId & 0xFF;
+	return (iMissingFiles[index / 8] & (1 << (index % 8))) != 0;
+}
+
 TInt TSimCard::ReadFile(TUint16 aId, TDes8& aData) {
 	TBuf8<256> info;
 	TInt r = Select(aId, info);
+	TUint8 index = aId & 0xFF;
+	TUint8 mask = 1 << (index % 8);
+	if (r == KErrNotFound)
+		iMissingFiles[index / 8] |= mask;
+	else
+		iMissingFiles[index / 8] &= ~mask;
 	if (r != KErrNone)
 		return r;
 	if (info.Length() < 15 || info[6] != 4 || info[13] != 0)
@@ -521,6 +532,7 @@ void TSimCard::Close(TInt aResult) {
 }
 
 void TSimCard::ClearFiles() {
+	memclr(iMissingFiles, sizeof(iMissingFiles));
 	iRecordFile = 0;
 	iRecordCount = 0;
 	iRecordSize = 0;

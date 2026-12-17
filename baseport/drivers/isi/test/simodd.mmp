@@ -1,0 +1,9 @@
+target isisimoddtest.exe
+targettype exe
+sourcepath .
+source sim.cpp
+macro TEST_ODD_CBMID
+library euser.lib
+capability MultimediaDD ReadDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

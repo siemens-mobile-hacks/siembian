@@ -482,14 +482,17 @@ void DSimServer::HandleSecurity(const TIsiFrame& aRequest) {
 
 void DSimServer::ReadField(const TUint8* aData, TDes8& aReply) {
 	_LIT8(KGsmPath, "\x3f\x00\x7f\x20");
-	if (aData[1] || aData[4] || aData[5] || aData[14] || aData[15] ||
+	aReply.FillZ(6);
+	aReply[0] = ESimReadField;
+	aReply[1] = ESimInvalidFile;
+	if (aData[1] || aData[4] || aData[5] || (aData[12] && aData[12] != 0xFF) ||
 		TPtrC8(aData + 6, KGsmPath().Length()) != KGsmPath) {
-		aReply.Append(ESimInvalidFile);
 		return;
 	}
 
+	TUint16 id = (aData[10] << 8) | aData[11];
 	const TDesC8* file;
-	switch ((aData[10] << 8) | aData[11]) {
+	switch (id) {
 		case EAdministrativeData:
 			file = &iCard.iAdministrativeData;
 			break;
@@ -512,31 +515,22 @@ void DSimServer::ReadField(const TUint8* aData, TDes8& aReply) {
 			file = &iCard.iSpn;
 			break;
 		default:
-			aReply.Append(ESimInvalidFile);
 			return;
 	}
-	if (!file->Length()) {
-		aReply.Append(ESimDataNotAvailable);
+	if (iCard.IsFileMissing(id))
 		return;
-	}
-	TInt offset = (aData[12] << 8) | aData[13];
-	TInt length = (aData[2] << 8) | aData[3];
-	if (length == 0xFFFF)
-		length = file->Length() - offset;
-	if (length <= 0 || offset + length > file->Length()) {
-		aReply.Append(ESimInvalidFile);
-		return;
-	}
 
-	if (length > KIsiMaxFieldSize) {
-		aReply.Append(ESimDataNotAvailable);
+	aReply[1] = ESimDataNotAvailable;
+	TInt offset = (aData[14] << 8) | aData[15];
+	if (!file->Length() || offset > file->Length())
 		return;
-	}
-	aReply.Append(ESimOk);
-	aReply.Append(0);
-	aReply.Append(0);
-	aReply.Append(length >> 8);
-	aReply.Append(length & 0xFF);
+	TInt requested = (aData[2] << 8) | aData[3];
+	TInt length = Min(requested, file->Length() - offset);
+	if (length > KIsiMaxFieldSize)
+		return;
+
+	aReply[1] = ESimOk;
+	aReply[5] = length;
 	aReply.Append(file->Mid(offset, length));
 }
 

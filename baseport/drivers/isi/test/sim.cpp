@@ -73,43 +73,57 @@ static TInt CheckSim(RIscTest& aChannel) {
 		return 3;
 	request[12] = 0;
 	request[13] = 3;
-	request[23] = 6;
+	request[25] = 6;
 	_LIT8(KSlice, "\x00\x6c\x00\x09\x0d\x00\x07\x00\x0c\xbb\x64\x01\x00\x00\x00\x03\x30\x03\x00");
 	if (aChannel.Exchange(request, KSlice))
 		return 69;
+	request[23] = 1;
+	if (aChannel.Exchange(request, KSlice))
+		return 78;
+	request[23] = 0;
 	request[12] = 0xFF;
 	request[13] = 0xFF;
 	_LIT8(KTail, "\x00\x6c\x00\x09\x0e\x00\x07\x00\x0c\xbb\x64\x01\x00\x00\x00\x04\x30\x03\x00\x0c");
 	if (aChannel.Exchange(request, KTail))
 		return 70;
-	request[23] = 0;
+	request[25] = 0;
 	request[21] = 0x05;
 	_LIT8(KLanguages, "\x00\x6c\x00\x09\x11\x00\x07\x00\x0c\xbb\x64\x01\x00\x00\x00\x07\xff\xff\xff\xff\xff\xff\xff");
 	if (aChannel.Exchange(request, KLanguages) != KErrNone)
 		return 4;
 	request[21] = 0x46;
-	_LIT8(KMissingFile, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0c\xbb\x64\x24");
+	_LIT8(KMissingFile, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x0c\xbb\x64\x45\x00\x00\x00\x00");
 	if (aChannel.Exchange(request, KMissingFile) != KErrNone)
 		return 5;
 	request[21] = 0x15;
 	if (aChannel.Exchange(request, KMissingFile) != KErrNone)
 		return 15;
+	_LIT8(KDataUnavailable, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x0c\xbb\x64\x24\x00\x00\x00\x00");
 	request[21] = 0x48;
-	if (aChannel.Exchange(request, KMissingFile) != KErrNone)
+#ifdef TEST_ODD_CBMID
+	const TDesC8& expectedCbmid = KDataUnavailable;
+#else
+	const TDesC8& expectedCbmid = KMissingFile;
+#endif
+	if (aChannel.Exchange(request, expectedCbmid))
 		return 68;
 	request[21] = 0x07;
-	_LIT8(KInvalidFile, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0c\xbb\x64\x45");
-	if (aChannel.Exchange(request, KInvalidFile) != KErrNone)
+	if (aChannel.Exchange(request, KMissingFile))
 		return 6;
 	request[21] = 0x38;
 	request[12] = 0;
 	request[13] = 2;
-	request[23] = 9;
-	if (aChannel.Exchange(request, KInvalidFile))
+	request[25] = 9;
+	_LIT8(KLastByte, "\x00\x6c\x00\x09\x0b\x00\x07\x00\x0c\xbb\x64\x01\x00\x00\x00\x01\x0c");
+	if (aChannel.Exchange(request, KLastByte))
 		return 71;
-	request[22] = 1;
-	request[23] = 0;
-	if (aChannel.Exchange(request, KInvalidFile))
+	request[25] = 10;
+	_LIT8(KEnd, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x0c\xbb\x64\x01\x00\x00\x00\x00");
+	if (aChannel.Exchange(request, KEnd))
+		return 77;
+	request[24] = 1;
+	request[25] = 0;
+	if (aChannel.Exchange(request, KDataUnavailable))
 		return 72;
 	_LIT8(KTruncated, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x0c\xf0\x01\xba\x00\x00\x00\x00");
 	if (aChannel.Exchange(request.Left(21), KTruncated) != KErrNone)

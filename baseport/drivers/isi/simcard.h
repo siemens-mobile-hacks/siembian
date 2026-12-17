@@ -74,6 +74,7 @@ public:
 	TInt TerminalResponse(const TDesC8& aResponse);
 	TInt MenuSelection(TUint8 aItem, TBool aHelp);
 	TInt ExecutePinCommand(TSimChv aChv, TSimPinCommand aCommand, const TDesC8& aCode, const TDesC8& aNewPin);
+	TBool IsFileMissing(TUint16 aId) const;
 	TBool ServiceActive(TInt aService) const;
 	TInt SetPrimaryLine(TBool aPrimary);
 	TInt UpdateCphsFlags(TSimFile aFile, const TDesC8& aFlags);
@@ -123,6 +124,7 @@ private:
 	TInt iRecordSize;
 	TInt iRecordCount;
 	TUint8 iEmptySms[32];
+	TUint8 iMissingFiles[32];
 	DPmb8876Sim* iSim;
 	TDfc* iRecovery;
 };

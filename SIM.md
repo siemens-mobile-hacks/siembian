@@ -274,21 +274,43 @@ The guest regression exercises [the encoder](baseport/drivers/isi/simcsp.h) agai
 RM-170 requests PN_SIM BA with payload `64 00 FF FF 00 00 3F 00 7F 20 6F 48 00 00 00 00` during startup.
 This is a whole-file read of EF_CBMID under DF GSM. The SIM stores two-byte cell broadcast identifiers for data download.
 The card layer reads the optional file after CHV1 verification when required. It accepts up to 254 bytes (one short read with complete pairs).
-The ISI service returns BB status 01 with the original bytes, or 24 for absent or incomplete data.
-NOKIATSY at f81d25ac maps 24 to KErrNotFound and 45 to KErrPathNotFound. Unknown paths still return 45.
+NOKIATSY at F81D097A encodes a zero API size as FFFF. The RM-170 v07.36
+RAP3 dispatch table at NOR offset 30DD48 points to the constructor at
+2D70E8. For service 64, 2D70A8 calls 2D6E16. The length at BA payload
+bytes 2–3 and offset at 14–15 are big-endian. The path occupies bytes
+6–13. The modem scans backwards in two-byte steps, skipping components
+whose first byte is 00 or FF. With MF/DF/EF, bytes 12–13 are padding.
+Moving the offset from 14–15 to 12–13 changed a three-byte read at offset 6
+into a read at offset 0 in the original handler.
 
-NOKIATSY f81d097a encodes the requested length at BA payload bytes 2–3 and the offset after the path (12–13 for MF/DF/EF).
-Both are big-endian. A zero API size becomes FFFF on the wire and requests the remainder.
-ISIMSG f81a2f40 reads BB field 103 at frame offset 16 using field 107 (16-bit length at offset 14, f81a2e38).
-The sim guest checks a three-byte slice of SST, reading to the end, crossing the boundary and a high offset byte.
-The service rejects a range outside the file with 45. The exact error code for such a range still needs a modem comparison.
+The transparent file path at 2D6F60 limits the result to the remaining
+bytes. The cached read at 2CEBA2 rejects an offset past EOF. Testing
+the Thumb handler in Unicorn with a ten-byte SST, stubbed file selection,
+metadata, allocation and copy routines gave these results. The range
+checks ran in the donor code. No physical modem was used.
+
+| Offset | Requested | BB status | Returned data |
+| --- | --- | --- | --- |
+| 6 | 3 | 01 | 30 03 00 |
+| 6 | FFFF | 01 | 30 03 00 0C |
+| 9 | 2 | 01 | 0C |
+| 10 | 2 | 01 | Empty |
+| 256 | 2 | 24 | Empty |
+
+A failed selection reaches 2D700E and returns 45. A failed transparent
+read reaches 2D6FC4 and returns 24. Both replies have an eight-byte
+header including the transaction byte and a zero data length. NOKIATSY
+at F81D25AC maps 24 to KErrNotFound and 45 to KErrPathNotFound. ISIMSG
+F81A2F40 reads field 103 at frame offset 16 using the 16-bit length at
+offset 14 (field 107, F81A2E38). Simba keeps the file allowlist and
+returns 45 for paths outside it. Incomplete CBMID pairs return 24.
 
 SIMATKTSY f81f7e38 passes field 103 to f8201ca4, which copies it into the descriptor at object offset 4.
 The constructor at f81f5c98 gives it 80 bytes. The next step at f81f7cbe builds a six-byte routing header plus up to 80 bytes of identifiers.
 A larger successful reply caused CTelServer to panic with USER 23. Limit BA/BB replies to 80 data bytes in the ISI service.
-Return 24 for an oversized request without truncating the file. This is a compatibility decision for RM-170.
+Return 24 if the result after clipping at EOF still exceeds 80 bytes. This is a compatibility decision for RM-170.
 The card layer retains all complete pairs. The cphs guest test requests 254 and 82 bytes, verifies an exact 80-byte slice and reads the final pair at offset 252.
-Run the sim test with default storage and again with only 3F00/7F20/6F48 set to 100110 to cover missing and odd-length data.
+Run sim.mmp with default storage and simodd.mmp with only 3F00/7F20/6F48 set to 100110. The first expects 45 for an absent file and the second expects 24 for an incomplete pair.
 This tests identifier retrieval only. Delivery of cell broadcast messages to the SIM requires separate support.
 
 ## CPHS message waiting and call forwarding

@@ -41,7 +41,7 @@ static TInt CheckCphs(RIscTest& aChannel) {
 	if (aChannel.Exchange(request, KProfile))
 		return 4;
 	request[21] = 0x48;
-	_LIT8(KTooLong, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0c\xbb\x64\x24");
+	_LIT8(KTooLong, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x0c\xbb\x64\x24\x00\x00\x00\x00");
 	if (aChannel.Exchange(request, KTooLong))
 		return 5;
 	request[12] = 0;
@@ -57,7 +57,7 @@ static TInt CheckCphs(RIscTest& aChannel) {
 	broadcast.AppendFill(0xFF, 76);
 	if (identifiers != broadcast)
 		return 8;
-	request[23] = 252;
+	request[25] = 252;
 	request[13] = 2;
 	_LIT8(KLast, "\x00\x6c\x00\x09\x0c\x00\x07\x00\x0c\xbb\x64\x01\x00\x00\x00\x02\xff\xff");
 	if (aChannel.Exchange(request, KLast))
