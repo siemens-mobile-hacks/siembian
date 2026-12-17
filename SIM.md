@@ -132,7 +132,7 @@ The card keeps CHV1 enablement separate from verification pending. Selector 02 r
 | 09/DC services 11 and 0F | Phonebook config, selection and read. The second DD byte counts subblocks. A diagnostic DD 11 24 incorrectly advertised 36 subblocks. See SIM contacts. |
 | 09/19 service 2F | READ_HPLMN now returns 1A with the home identity derived from EF_IMSI and EF_AD. |
 | 09/BC service 01 | EF_SMS capacity, followed by service 02 record reads. See SIM message store. |
-| 09/D4 01, 09/E4 01 | Observed generic rejections. Decode each E50 handler and the original request length. Their effect on startup is unproven. |
+| 09/D4 01, 09/E4 01 | Both receive generic rejections. See [D4 and E4 startup requests](#d4-and-e4-startup-requests) for the observed frames and donor checks. Their effect on startup is unproven. |
 | 02/06 and 02/18 | Separate PN_SMS resource. ETel 23026 sets the outgoing SMS bearer. ETel 23026 now completes in 1–2 ticks on RM-170. See SMS routing below. |
 
 - [x] Match ETel send, server acceptance and completion by client, slot and function. Compare the synchronous Telephone wait with outgoing ISI traffic separately from notifications.
@@ -488,6 +488,52 @@ download subscription. Both calls previously timed out. On a replacement
 virtual SIM the ARM message completion trace recorded 1000035 returning
 0 at tick 8167 and 1000003 returning -1 at tick 12514. No ETel timer
 changes were needed.
+
+### D4 and E4 startup requests
+
+An RM-170 v07.36 hybrid boot on cd820c6 with initialized C:, GSM off and a default
+virtual SIM captured the following PN_SIM requests at DIsiRouter::Route. Length
+includes the ten-byte ISI header. The payload column includes trailing padding.
+
+| Transaction | Request | Frame bytes | Payload |
+| --- | --- | --- | --- |
+| 04 | D4 | 16 | `01 01 00 70 00 00` |
+| 06 | E4 | 20 | `01 04 22 00 24 00 03 00 23 00` |
+
+NOKIATSY builds D4 at F81C2A56 with service 01, count 01 and identifier 0070.
+The D5 dispatch at F81C3EDE reaches F81C3336. It requires service and status 01,
+looks up subblock 0070 and, if found, copies field 214 to object offset 44.
+RAP3 NOR dispatch entry 30DCF8 maps D4/D5 to constructor 2D73FE. For service 01
+the length check at 2D7358 requires at least four bytes plus twice the count,
+starting at the transaction byte. Passing the decoded value 0070 to 2D717E
+returned index 12 in table 30D798. Passing 7000 returned FF. The wire bytes
+are 00 70. This isolated lookup did not exercise the modem byte-order conversion. Constructor 2E13CE selects a 12-byte subblock. The writer
+at 2E1378 sets its status at offset 4 to 01 or 02 based on the result of 2D101C.
+The send path at 2D71DC can change the outer status to 4B.
+
+NOKIATSY builds E4 at F81BE0CA. Each selected entry occupies two bytes.
+The E5 dispatch at F81BE022 reaches F81BDAB4. For service 01 it completes
+IPC 1000666 with zero for status 01 and KErrGeneral otherwise. RAP3 dispatch
+entry 30DDE0 maps E4/E5 to constructor 2DFDC6. The service 01 handler at
+2DFD5E starts with status 1C and changes it to 01 only if 2D5662 succeeds.
+The validator at 2DFD1C requires a nonzero count and enough two-byte entries.
+It checks the first byte of each pair against the inclusive range 01–5F.
+
+For the length checks, run the Thumb routines in the SOS+ISASW blocks of
+RM170p_0736.C01 mapped at 63100000 plus the NOR offset. Pass the object in R0,
+the message pointer at object offset 28, and the 16-bit message size at message
+offset -12. For the lookup at 2D717E pass the decoded identifier in R1. Messages begin with transaction and request bytes, excluding the
+eight preceding ISI header bytes. Unicorn returned the following results.
+
+| Check | Accepted | Rejected |
+| --- | --- | --- |
+| D4 at 2D7358 | Captured message, also without its two pad bytes | Missing one identifier byte or count 03 with the captured length |
+| E4 at 2DFD1C | Captured message, also with first identifier 01 or 5F | Last byte removed, zero count, first identifier 00 or 60 |
+
+These checks establish how the donor parses requests. They do not establish
+the card data for 0070 or the effects of accepting the E4 list. Simba still
+returns F0 for both. The E5 completion path above was read in the donor code,
+not measured in the boot trace.
 
 ## Customer service profile
 
