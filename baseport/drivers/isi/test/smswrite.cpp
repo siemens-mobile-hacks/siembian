@@ -97,6 +97,13 @@ static TInt CheckUpdates(RIscTest& aChannel) {
 	if (aChannel.Exchange(KMalformed, KRejected) || CheckRecord(aChannel, 5, expected))
 		return 5;
 
+	TBuf8<80> duplicateSca(KReport);
+	duplicateSca.Append(KReport().Right(8));
+	duplicateSca[19] = duplicateSca.Length() - 16;
+	duplicateSca[39] = 3;
+	if (WriteRecord(aChannel, 5, duplicateSca, 0x45) || CheckRecord(aChannel, 5, expected))
+		return 17;
+
 	TBuf8<80> dated(KDeliver);
 	dated[25] = 0x12;
 	if (WriteRecord(aChannel, 5, dated, 0x45) || CheckRecord(aChannel, 5, expected))
@@ -113,7 +120,13 @@ static TInt CheckUpdates(RIscTest& aChannel) {
 	expected[13] = 1;
 	if (aChannel.Exchange(KMark, KMarked) || CheckRecord(aChannel, 5, expected))
 		return 6;
-	if (WriteRecord(aChannel, 8, KSubmit))
+	_LIT8(KZeroSca, "\x01\x64\x00\x0c\x02\x00\x00\x01\x00\x00\x00\x00");
+	TBuf8<80> submit(KSubmit);
+	submit.Replace(40, 8, KZeroSca);
+	submit[19] = submit.Length() - 16;
+	expected.Copy(KSubmit);
+	expected[12] = 8;
+	if (WriteRecord(aChannel, 8, submit) || CheckRecord(aChannel, 8, expected))
 		return 7;
 	_LIT8(KDelete, "\x00\x00\x6c\x09\x06\x00\x00\x07\x0a\xbc\x04\x08");
 	_LIT8(KOk, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0a\xbd\x04\x01");

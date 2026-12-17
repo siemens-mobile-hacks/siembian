@@ -69,7 +69,7 @@ TBool AppendIsiSms(const TDesC8& aRecord, TDes8& aReply) {
 	TInt start = 2 + aRecord[1];
 	if (start + 3 > aRecord.Length())
 		return EFalse;
-	TPtrC8 sca = aRecord.Mid(1, start - 1);
+	TPtrC8 sca = aRecord.Mid(1, aRecord[1] ? start - 1 : 0);
 	TPtrC8 tpdu = aRecord.Mid(start);
 	TInt mti = tpdu[0] & 3;
 	TBool outgoing = (aRecord[0] & 4) != 0;
@@ -180,10 +180,15 @@ TBool DecodeIsiSms(TUint8 aStatus, const TDesC8& aBlock, TDes8& aRecord) {
 		TInt id = (block[0] << 8) | block[1];
 		TInt size = (block[2] << 8) | block[3];
 		TInt length = block[7];
-		if (!length || size != ((8 + length + 3) & ~3) || size > block.Length())
+		if (size != ((8 + length + 3) & ~3) || size > block.Length())
 			return EFalse;
 		TPtrC8 value = block.Mid(8, length);
-		if (id == ESmsAddress && block[4] == 1 && !address.Length()) {
+		if (!length) {
+			if (id != ESmsAddress || block[4] != 2 || sca.Length())
+				return EFalse;
+			_LIT8(KEmptySca, "\x00");
+			sca.Set(KEmptySca);
+		} else if (id == ESmsAddress && block[4] == 1 && !address.Length()) {
 			if (value[0] > 20 || length != 2 + (value[0] + 1) / 2)
 				return EFalse;
 			address.Set(value);

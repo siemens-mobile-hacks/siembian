@@ -613,7 +613,18 @@ Expect ISI phonebook regression result 0. Check the E50 user interface separatel
 
 ## SIM message store
 
-PN_SIM BC/01 reads the linear EF_SMS capacity under DF TELECOM. BC/02 uses a one-based slot index. The E50 handler at 0xf81cd4fc starts enumeration with record one. The loop at 0xf81cd782 requires the location at frame offset 12 even for an empty record. A failure at a malformed occupied slot must not stop the remaining scan. The TSY consumes the record status at 13, the subblock count at 15 and the first subblock at 16. The [encoder](baseport/drivers/isi/simsms.cpp) uses the E50 layouts for SMS-DELIVER, SMS-SUBMIT and the core SMS-STATUS-REPORT fields. Optional status-report extensions are not decoded.
+PN_SIM BC/01 reads the linear EF_SMS capacity under DF TELECOM. BC/02 uses a one-based slot index. The E50 handler at 0xf81cd4fc starts enumeration with record one. The loop at 0xf81cd782 requires the location at frame offset 12 even for an empty record. A failure at a malformed occupied slot must not stop the remaining scan. The TSY consumes the record status at 13, the subblock count at 15 and the first subblock at 16. The [encoder](baseport/drivers/isi/simsms.cpp) uses the E50 layouts for SMS-DELIVER, SMS-SUBMIT and the core SMS-STATUS-REPORT fields. The RAP3 reader at 0x2da6fc copies the timestamps and TP-ST, then emits
+two address blocks. In Unicorn, adding 07 00 04 02 41 42 after TP-ST
+left all three blocks unchanged. Slot 3 exercises this case with TP-ST
+20. Reading leaves the optional fields on the card. Writing the ISI
+report to a new slot reproduces only the fields returned by the reader.
+
+The shared RAP3 service centre encoder at 0x2da644 emits an eight-byte
+address block (01 64 00 08 02 00 00 00) when the EF_SMS address length
+is zero. A nonempty address includes its length octet. Simba accepts
+both the empty block and the older single-zero representation on write.
+Both store one zero length octet before the TPDU. The write guest checks
+readback of the older representation in slot 8 before deleting it.
 
 The [card layer](baseport/drivers/isi/simcard.cpp) checks the selected file type, 176-byte record length and whole record count. It remembers empty slots for this activation and reads occupied records on demand. Update the cached bits after a successful write and discard them on I/O failure. A new activation or file refresh clears the empty-slot bitmap. BC/01 and BC/02 require ReadUserData. Changes require WriteUserData. The virtual test uses synthetic data only. Build [sms.mmp](baseport/drivers/isi/test/sms.mmp) like the other ISI fixtures, replacing eshell.exe with isismstest.exe. Prepare the writable emulator fixture with
 

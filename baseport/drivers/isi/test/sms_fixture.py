@@ -9,7 +9,8 @@ def record(data):
 records = [record("00")] * 20
 records[0] = record("03 03912143 00 04916587 0000 62216121436500 08 41e19058341e91")
 records[1] = record("07 00 11 2a 04916587 0004 aa 02 4142")
-records[2] = record("01 00 02 2a 04916587 62216121436500 62216121536500 00")
+report = "01 00 02 2a 04916587 62216121436500 62216121536500 20"
+records[2] = record(report + " 07 00 04 02 4142")
 records[3] = record("03 00 00 04916587 0004 62216121436500 ff")
 records[5] = record("03 03912143 00 04916587 0000 62126121436500 08 41e19058341e91")
 records[6] = record("01 00 02 2a 04916587 62216121436500 62209221536500 00")
@@ -62,7 +63,7 @@ else:
     expected = [record("00")] * 20
     expected[4] = "01" + records[0][2:]
     expected[5] = "05" + records[1][2:]
-    expected[6] = records[2]
+    expected[6] = record(report)
     with open(sys.argv[1]) as storage:
         saved = json.load(storage)["files"]["3F00/7F10/6F3C"]["records"]
     if [value.lower() for value in saved] != expected:
