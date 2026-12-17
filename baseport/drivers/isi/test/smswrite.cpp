@@ -184,6 +184,29 @@ static TInt CheckUpdates(RIscTest& aChannel) {
 		"\x01\x66\x00\x10\x00\x00\x00\x07\x62\x21\x61\x21\x43\x65\x00\x00");
 	if (WriteRecord(aChannel, 14, KAbsolute) || CheckRecord(aChannel, 14, KAbsolute))
 		return 21;
+
+	_LIT8(KEnhanced, "\x00\x6c\x00\x09\xe2\x00\x07\x00\x0e\xbd\x02\x01\x0f\x05\x00\x01"
+		"\x01\x60\x00\xd8\x09\x2b\x00\x04\x00\x00\x00\x04"
+		"\x01\x64\x00\x14\x01\x00\x00\x0c\x14\x91\x21\x43\x65\x87\x09\x21\x43\x65\x87\x09"
+		"\x01\x64\x00\x14\x02\x00\x00\x0b\x0a\x91\x89\x67\x45\x23\x01\x89\x67\x45\x23\x00"
+		"\x01\x65\x00\x94\x00\x00\x8c\x8c");
+	_LIT8(KValidity, "\x01\x66\x00\x10\x00\x00\x00\x07\x01\x01\x00\x00\x00\x00\x00\x00");
+	TBuf8<256> enhanced(KEnhanced);
+	for (TInt i = 0; i < 140; ++i)
+		enhanced.Append(i);
+	TInt validity = enhanced.Length();
+	enhanced.Append(KValidity);
+	if (WriteRecord(aChannel, 15, enhanced) || CheckRecord(aChannel, 15, enhanced))
+		return 22;
+
+	enhanced[validity + 7] = 6;
+	if (WriteRecord(aChannel, 15, enhanced, 0x45))
+		return 23;
+	enhanced[validity + 7] = 7;
+	enhanced[55] = 12;
+	enhanced[56] = 11;
+	if (WriteRecord(aChannel, 15, enhanced, 0x45))
+		return 24;
 	return KErrNone;
 #endif
 }

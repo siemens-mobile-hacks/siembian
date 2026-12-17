@@ -67,6 +67,7 @@ else:
     expected[11] = record("03 03912143 00 04916587 0044 62216121436500 08 41e19058341e91")
     expected[12] = record("03 03912143 00 04916587 0060 62216121436500 08 41e19058341e91")
     expected[13] = record("05 00 19 2a 04916587 0004 62216121436500 02 4142")
+    expected[14] = record("05 0a91896745230189674523 09 2b 149121436587092143658709 0004 01010000000000 8c" + bytes(range(140)).hex())
     with open(sys.argv[1]) as storage:
         saved = json.load(storage)["files"]["3F00/7F10/6F3C"]["records"]
     if [value.lower() for value in saved] != expected:

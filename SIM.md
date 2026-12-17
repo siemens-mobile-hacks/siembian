@@ -649,6 +649,12 @@ at 0x2daab6 consumes the first validity byte as TP-UDL and the writer
 at 0x2da208 skips the validity block. Simba keeps the seven-byte
 enhanced field to avoid shifting the payload.
 
+The smswrite guest fills all 176 bytes of slot 15 with an SMS-SUBMIT
+using enhanced validity and a 140-byte payload from 00 to 8B. It checks
+the entire ISI reply. A six-byte validity field and an address extended
+by one byte beyond the record capacity must each return 45. The storage
+verifier checks that the original record survives both rejected writes.
+
 The [card layer](baseport/drivers/isi/simcard.cpp) checks the selected file type, 176-byte record length and whole record count. It remembers empty slots for this activation and reads occupied records on demand. Update the cached bits after a successful write and discard them on I/O failure. A new activation or file refresh clears the empty-slot bitmap. BC/01 and BC/02 require ReadUserData. Changes require WriteUserData. The virtual test uses synthetic data only. Build [sms.mmp](baseport/drivers/isi/test/sms.mmp) like the other ISI fixtures, replacing eshell.exe with isismstest.exe. Prepare the writable emulator fixture with
 
 ```sh
