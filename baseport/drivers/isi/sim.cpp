@@ -140,6 +140,7 @@ enum TSimStatus {
 	ESimDisconnected = 0x06,
 	ESimRejected = 0x07,
 	ESimUpdateImpossible = 0x10,
+	ESimSmsStoreUnavailable = 0x14,
 	ESimEndOfBook = 0x16,
 	ESimFdnEnabled = 0x19,
 	ESimFdnDisabled = 0x1A,
@@ -151,6 +152,7 @@ enum TSimStatus {
 	ESimImsiEqual = 0x2A,
 	ESimImsiNotEqual = 0x2B,
 	ESimInvalidLocation = 0x2C,
+	ESimSmsSlotEmpty = 0x2D,
 	ESimCipherIndicatorEnabled = 0x30,
 	ESimCipherIndicatorDisabled = 0x31,
 	ESimInvalidFile = 0x45,
@@ -906,16 +908,14 @@ TInt DSimServer::UpdateSms(const TIsiFrame& aRequest, TDes8& aRecord, TBool& aRe
 		if (payload[5] != 1 || !DecodeIsiSms(payload[2], payload.Mid(6), aRecord))
 			return KErrCorrupt;
 	} else if (payload[0] == ESimSmsSetStatus) {
-		if (payload[2] != 1 || payload[5])
+		if (payload[5])
 			return KErrCorrupt;
-		TInt r = iCard.ReadSms(index, aRecord);
+		if (iCard.SmsCapacity() < 0)
+			return KErrNotSupported;
+		TInt r = iCard.ReadRecord(index, aRecord);
 		if (r != KErrNone)
 			return r;
-		if (aRecord[0] == 1)
-			return KErrNone;
-		if (aRecord[0] != 3)
-			return KErrAccessDenied;
-		aRecord[0] = 1;
+		aRecord[0] = payload[2];
 	} else {
 		TInt count = iCard.SmsCapacity();
 		if (count < 0)
@@ -929,6 +929,8 @@ TInt DSimServer::UpdateSms(const TIsiFrame& aRequest, TDes8& aRecord, TBool& aRe
 				continue;
 			if (r != KErrNone)
 				return r;
+			if (!(aRecord[0] & 1))
+				continue;
 			aRecord.Fill(0xFF, KSimSmsSize);
 			aRecord[0] = 0;
 			if (index)
@@ -976,6 +978,8 @@ void DSimServer::HandleSms(const TIsiFrame& aRequest) {
 			data[1] = ESimInvalidLocation;
 		} else if (r == KErrCorrupt) {
 			data[1] = ESimInvalidFile;
+		} else if (payload[0] == ESimSmsSetStatus) {
+			data[1] = r == KErrNotSupported ? ESimSmsStoreUnavailable : ESimNotOk;
 		} else {
 			data[1] = ESimUpdateImpossible;
 		}
@@ -985,7 +989,7 @@ void DSimServer::HandleSms(const TIsiFrame& aRequest) {
 			data[1] = ESimOk;
 			data[2] = count;
 		} else {
-			data[1] = count == KErrNotFound ? ESimDataNotAvailable : ESimNotReady;
+			data[1] = ESimSmsStoreUnavailable;
 		}
 	} else {
 		TBuf8<KSimSmsSize> record;
@@ -994,9 +998,12 @@ void DSimServer::HandleSms(const TIsiFrame& aRequest) {
 		if (r == KErrArgument) {
 			data[1] = ESimInvalidLocation;
 		} else if (r == KErrNotFound) {
-			data[1] = ESimDataNotAvailable;
+			data[1] = ESimSmsSlotEmpty;
 		} else if (r != KErrNone) {
-			data[1] = ESimNotReady;
+			data[1] = r == KErrNotSupported ? ESimSmsStoreUnavailable : ESimNotOk;
+		} else if (!(record[0] & 7) || record[1] == 0xFF) {
+			data[1] = ESimSmsSlotEmpty;
+			data[3] = record[0];
 		} else if (AppendIsiSms(record, data)) {
 			data[1] = ESimOk;
 			data[3] = record[0];

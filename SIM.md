@@ -616,7 +616,24 @@ With the uninstrumented E50 build, Messaging > Options > SIM messages showed all
 
 On the normal RM-170 build, Copy > Inbox followed by F4 > Show opened the text viewer. The original slot 1 became read. For a distinct copy change the first packed text byte from 41 to 58 and the day byte from 61 to 71. Select XBCDEFGH by text, since sorting depends on the date. Both Show and opening the Inbox item displayed XBCDEFGH from +5678. All 20 SMS and three SMSP records matched the input except for slot 1 status 03 becoming 01.
 
-The E50 TSY builds BC/03 at 0xf81cbbfa with one message subblock. BC/04 deletes a single record, or all records when the slot is zero (0xf81cc41c). BC/05 at 0xf81cb1d8 marks an incoming message as read. The driver validates the complete message before UPDATE RECORD. Delete-all skips empty records and stops at the first error. Earlier successful writes remain committed.
+The E50 TSY builds BC/03 at 0xf81cbbfa with one message subblock. BC/04 deletes a single record, or all records when the slot is zero (0xf81cc41c). BC/05 at 0xf81cb1d8 marks an incoming message as read. BC/03 validates the complete message before UPDATE RECORD. Delete-all skips empty records and stops at the first error. Earlier successful writes remain committed.
+
+The RAP3 BC dispatcher at 0x2daff4 calls 0x2dadc4 for capacity,
+0x2dacf2 for reads and 0x2d9d6c for status changes. These operations
+return 14 when the store has no capacity. A record outside the store
+returns 2C and record I/O failure returns 1C. A read returns 2D with
+the slot and original status when the low three status bits are zero
+or the service centre length is FF. Only status 00 can be represented
+by the empty-slot bitmap without losing the status byte.
+
+BC/05 replaces byte zero with the requested status. RAP3 calls 0x2ce780
+with offset zero and length one. Simba reads the full record even for
+a cached free slot and preserves bytes 1 through 175. Changing the status
+to 00 leaves those bytes intact. BC/04 erases the message body.
+
+With the 2D empty response and the --smsp fixture, RM-170 Messaging
+listed slot 20, AB, ABCDEFGH and Delivery report. Opening SIM messages
+left all 20 EF_SMS and three EF_SMSP records byte-identical.
 
 Only run [smswrite.mmp](baseport/drivers/isi/test/smswrite.mmp) on a disposable virtual SIM. It clears the SMS store. Generate the fixture above, boot isismswritetest.exe with the same storage options, expect ISI SMS write regression result 0, then stop the emulator and run
 
@@ -624,7 +641,7 @@ Only run [smswrite.mmp](baseport/drivers/isi/test/smswrite.mmp) on a disposable 
 python3 baseport/drivers/isi/test/sms_fixture.py build/simcheck-sms.json
 ```
 
-All 20 stored records matched the independent fixture after deleting the store, writing three message types, rejecting a truncated write, marking slot 5 read and writing then deleting slot 8. The read-only test also checks that a caller without WriteUserData cannot delete or mark messages. Regenerate the fixture before repeating the tests.
+All 20 stored records matched the independent fixture after deleting the store, writing three message types, rejecting a truncated write, marking slot 5 read, changing slot 6 from 07 to 05 to 00 and back to 05, and changing the status of erased slot 8 before restoring 00. The read-only test also checks that a caller without WriteUserData cannot delete or mark messages. Regenerate the fixture before repeating the tests.
 
 In the E50 Messaging application, deleting the first displayed entry (slot 20) and confirming the prompt left three entries. Only slot 20 changed on disk, to 00 followed by 175 FF bytes. After a full restart with the same virtual SIM, SIM messages still listed AB, ABCDEFGH and the delivery report. Writing new records and marking them read were exercised through the guest ISI test only.
 
@@ -1048,7 +1065,7 @@ and reached standby. Incoming broadcast delivery and SAT envelopes remain open.
 | Identity and files | 1D/1E IMSI, 21/22 provider name, 33/34 operator name, BA/BB whole-file and ranged reads of LP 6F05, ONS 6F14, SST 6F38, SPN 6F46 and CBMID 6F48 under 3F00/7F20. 3B/3C compares the last subscriber. Recent SIMs are tracked across ordinary RM-170 boots. | S60 Contacts after PIN verified for new, unchanged and returning subscribers. SPN length, denied reads and TSY display flags verified. Standby rendering requires network registration. |
 | PIN and lock state | PIN1 verification, change, enable/disable, PUK1 recovery, retry count and blocked reporting. PIN state is separate from ability to read protected files. | PIN enablement remains set after successful verification. PIN2 change and PUK2 recovery passed on virtual storage. PIN2-protected FDN changes passed in Contacts. One card operation per valid user action, no automatic retry after uncertain completion. Keep capability checks and clear sensitive buffers. |
 | Phonebook | DF TELECOM record reads, capacity, ADN import, individual updates and full ADN deletion, EXT1/EXT2 reads and writes, FDN status, switching and entry updates, own number reads. | Access with b3 set on invalidated EF_ADN passed across restart. Interrupted S60 edit preserved the old contact. Manual retry, delete and new contact passed. |
-| SMS and indicators | PN_SMS multi-record parameter reads, writes and missing service in emulation. 2B/2C and 2D/2E read and update CPHS files in emulation. | Verify SMS status records, message waiting and forwarding indicators. Distinguish an empty store from an unsupported feature. Exercise the S60 Messaging client. Validate writes on disposable data only. |
+| SMS and indicators | PN_SMS multi-record parameter reads, writes and missing service in emulation. 2B/2C and 2D/2E read and update CPHS files in emulation. | SMS status changes and empty slots verified on disposable cards. Check unavailable storage on a card without EF_SMS. Verify message waiting and forwarding indicators in S60. |
 | SIM Toolkit | S60 opens the virtual SIM menu and displays Info. The guest exercises terminal profile, FETCH, ENVELOPE and terminal response. | Verify failed reads and recovery. Check absent features against SST and the original SIMATKTSY. |
 
 The virtual card model in the sibling emulator, `qemu/hw/smartcard/gsm-sim.c`, includes DF TELECOM, ADN, FDN, MSISDN, SMS, SMSP, SST and AD. SPN, CBMID and CPHS are optional storage entries. The optional Orange dynamic flags file also enables DF 7F40. The current guest [card code](baseport/drivers/isi/simcard.h) also reads linear EF_SMS, EF_SMSP, EF_ADN, EF_FDN and EF_MSISDN records. Keep file operations serialized across SELECT and the following command.

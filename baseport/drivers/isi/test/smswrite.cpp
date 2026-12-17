@@ -62,6 +62,31 @@ static TInt CheckUpdates(RIscTest& aChannel) {
 	expected[12] = 8;
 	if (aChannel.Exchange(KDelete, KOk) || CheckRecord(aChannel, 8, expected))
 		return 8;
+
+	TBuf8<16> mark(KMark);
+	mark[11] = 8;
+	expected[13] = 1;
+	if (aChannel.Exchange(mark, KMarked) || CheckRecord(aChannel, 8, expected))
+		return 15;
+	mark[12] = 0;
+	if (aChannel.Exchange(mark, KMarked))
+		return 16;
+
+	mark[11] = 6;
+	TBuf8<80> sent(KSubmit);
+	sent[12] = 6;
+	sent[13] = 5;
+	TBuf8<16> empty(KEmpty);
+	empty[12] = 6;
+	mark[12] = 5;
+	if (aChannel.Exchange(mark, KMarked) || CheckRecord(aChannel, 6, sent))
+		return 12;
+	mark[12] = 0;
+	if (aChannel.Exchange(mark, KMarked) || CheckRecord(aChannel, 6, empty))
+		return 13;
+	mark[12] = 5;
+	if (aChannel.Exchange(mark, KMarked) || CheckRecord(aChannel, 6, sent))
+		return 14;
 	return KErrNone;
 }
 

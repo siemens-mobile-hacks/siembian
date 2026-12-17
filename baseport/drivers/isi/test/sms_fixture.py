@@ -52,7 +52,8 @@ elif sys.argv[1:] in ([], ["--smsp"], ["--no-smsp"], ["--refresh"]):
 else:
     expected = [record("00")] * 20
     expected[4] = "01" + records[0][2:]
-    expected[5:7] = records[1:3]
+    expected[5] = "05" + records[1][2:]
+    expected[6] = records[2]
     with open(sys.argv[1]) as storage:
         saved = json.load(storage)["files"]["3F00/7F10/6F3C"]["records"]
     if [value.lower() for value in saved] != expected:

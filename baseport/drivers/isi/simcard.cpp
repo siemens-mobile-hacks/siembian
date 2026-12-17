@@ -301,7 +301,7 @@ TInt TSimCard::ReadSms(TUint8 aIndex, TDes8& aRecord) {
 	aRecord.Zero();
 	TInt count = SmsCapacity();
 	if (count < 0)
-		return count;
+		return KErrNotSupported;
 	if (!aIndex || aIndex > count)
 		return KErrArgument;
 	if (aRecord.MaxLength() < KSimSmsSize)
@@ -314,7 +314,7 @@ TInt TSimCard::ReadSms(TUint8 aIndex, TDes8& aRecord) {
 	TInt r = ReadRecord(aIndex, aRecord);
 	if (r != KErrNone)
 		return r;
-	if (aRecord[0] & 1)
+	if (aRecord[0])
 		return KErrNone;
 	empty |= mask;
 	aRecord.FillZ();
@@ -343,7 +343,7 @@ TInt TSimCard::UpdateSms(TUint8 aIndex, const TDesC8& aRecord) {
 	TInt r = UpdateRecord(aIndex, aRecord);
 	if (r != KErrNone)
 		return r;
-	if (!(aRecord[0] & 1))
+	if (!aRecord[0])
 		empty |= mask;
 	return KErrNone;
 }
