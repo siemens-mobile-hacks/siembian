@@ -55,12 +55,15 @@ enum TSimMessage {
 	ESimPbResp = 0xDD,
 	ESimRefreshReq = 0xE2,
 	ESimRefreshResp = 0xE3,
+	ESimRegistrationReq = 0xE4,
+	ESimRegistrationResp = 0xE5,
 	ESimInd = 0xEF
 };
 
 enum TSimService {
 	ESimCardStatus = 0x00,
 	ESimPin = 0x01,
+	ESimRegister = 0x01,
 	ESimWriteFlags = 0x01,
 	ESimReadFlags = 0x02,
 	ESimWriteIndicators = 0x03,
@@ -1238,6 +1241,13 @@ void DSimServer::HandleRequest(const TIsiFrame& aRequest) {
 		return;
 	}
 	const TUint8* payload = aRequest.iData + EIsiData;
+	if (message == ESimRegistrationReq && (!length || payload[0] == ESimRegister)) {
+		TBuf8<2> data;
+		data.Append(length ? ESimRegister : ESimNoService);
+		data.Append(length >= 2 ? ESimNotOk : ESimUnknownService);
+		IsiRouter::Reply(aRequest, ESimRegistrationResp, data);
+		return;
+	}
 	TBool provider = message == ESimProviderReq && length == 2 && !payload[1] &&
 		(payload[0] == ESimProviderName || payload[0] == ESimProviderDisplay);
 	TBool operatorName = message == ESimOperatorReq && length == 2 && payload[0] == ESimOperatorName && !payload[1];

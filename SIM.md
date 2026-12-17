@@ -132,7 +132,7 @@ The card keeps CHV1 enablement separate from verification pending. Selector 02 r
 | 09/DC services 11 and 0F | Phonebook config, selection and read. The second DD byte counts subblocks. A diagnostic DD 11 24 incorrectly advertised 36 subblocks. See SIM contacts. |
 | 09/19 service 2F | READ_HPLMN now returns 1A with the home identity derived from EF_IMSI and EF_AD. |
 | 09/BC service 01 | EF_SMS capacity, followed by service 02 record reads. See SIM message store. |
-| 09/D4 01, 09/E4 01 | Both receive generic rejections. See [D4 and E4 startup requests](#d4-and-e4-startup-requests) for the observed frames and donor checks. Their effect on startup is unproven. |
+| 09/D4 01, 09/E4 01 | D4 receives F0. E4 service 01 receives E5 with status 1C. See [D4 and E4 startup requests](#d4-and-e4-startup-requests) for the observed frames and donor checks. Their effect on startup is unproven. |
 | 02/06 and 02/18 | Separate PN_SMS resource. ETel 23026 sets the outgoing SMS bearer. ETel 23026 now completes in 1–2 ticks on RM-170. See SMS routing below. |
 
 - [x] Match ETel send, server acceptance and completion by client, slot and function. Compare the synchronous Telephone wait with outgoing ISI traffic separately from notifications.
@@ -530,10 +530,28 @@ eight preceding ISI header bytes. Unicorn returned the following results.
 | D4 at 2D7358 | Captured message, also without its two pad bytes | Missing one identifier byte or count 03 with the captured length |
 | E4 at 2DFD1C | Captured message, also with first identifier 01 or 5F | Last byte removed, zero count, first identifier 00 or 60 |
 
-These checks establish how the donor parses requests. They do not establish
-the card data for 0070 or the effects of accepting the E4 list. Simba still
-returns F0 for both. The E5 completion path above was read in the donor code,
-not measured in the boot trace.
+The E4 wrapper at 2D6ACC was also run in Unicorn with registration disabled
+(byte 27 of the backend at [[object + 16] + 100] set to zero). The harness
+supplied a four-byte allocation at 2C659A, returned client 7 at 278084 and
+skipped logging at 295F80, 295F9E and 2E9B50. The header checks at 2D69F8
+and 2DFC0C run before list validation. Responses below start at the transaction.
+
+| E4 input | Response |
+| --- | --- |
+| Captured request, truncated by one pair, zero count or first identifier 00 | `06 E5 01 1C` |
+| `06 E4 01` | `06 E5 01 FA` |
+| `06 E4` | `06 E5 FA FA` |
+
+Simba implements this failure path for service 01. A successful registration
+would require keeping the list for the client as RAP3 does at 2D5662.
+D4 still receives F0 while the card data for 0070 remains unknown.
+
+Two RM-170 boots from the same initialized C: with a virtual SIM traced
+transaction 06 at the router at tick 4716. The control delivered `F0 01 E4`
+and the updated server delivered `E5 01 1C` (message and first two payload
+bytes). This verifies ISI delivery only. The trace did not show a matching
+ETel completion for 1000666. The sim and simodd guests check the complete
+startup reply and both short headers.
 
 ## Customer service profile
 
