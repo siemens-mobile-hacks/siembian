@@ -177,7 +177,7 @@ gives two useful UICC terminal checks. They cover different phases of activation
 | Phase | Reference at 3.25 MHz | WaitForAtr |
 | --- | --- | --- |
 | No ATR after reset release | At least 40,000 clocks before deactivation (12.308 ms) | 1,000 ms until the first received byte |
-| TS to format character T0 | Up to 9,600 initial etu (1,098.831 ms) | 100 ms after observing a new byte count |
+| TS to format character T0 | Up to 9,600 initial etu (1,098.831 ms) | 1,098,831 µs after observing TS alone |
 
 The first limit is a minimum wait before deactivation. The driver sees a completed
 character through an interrupt, then samples the count on wakeup. Using 12.308 ms
@@ -185,9 +185,19 @@ as a hard receive deadline would omit character time. The existing 850 ms reacti
 case also depends on the longer allowance. The SIM guest passed with
 `-global gsm-sim.atr-delay-us=12308` and the startup guest passed with `-global gsm-sim.atr=none`.
 
-The gap limit can reject a delayed T0. The virtual card delay shifts the entire ATR,
-so neither test exercises this gap. Test a delayed T0 independently before changing
-the gap policy. These calculations cover the emulator clock path only.
+The previous 100 ms gap limit rejected a delayed T0. The [ATR timer](baseport/pmb8876/specific/sim_atr.h)
+now allows 9,600 × 372 clocks rounded up to whole microseconds while only TS has arrived.
+After T0 the existing 100 ms gap limit still applies. These values assume the emulated EL71
+clock path. The virtual card delay shifts the entire ATR, so the guest tests do not exercise
+a delayed T0 in isolation.
+
+The [host regression](tools/test-sim-atr.cpp) supplies byte counts and STM timestamps directly.
+It covers no response, a delayed T0, a missing T0 across timer wrap and a missing byte after T0.
+
+```sh
+g++ -std=c++11 -Wall -Wextra -Werror tools/test-sim-atr.cpp -o build/test-sim-atr
+build/test-sim-atr
+```
 
 ## Read-only PIN status
 

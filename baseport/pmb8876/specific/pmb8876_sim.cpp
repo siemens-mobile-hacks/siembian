@@ -2,9 +2,8 @@
 #include <assp.h>
 #include <pmb8876.h>
 #include <pmb8876_dma.h>
+#include "sim_atr.h"
 
-const TUint32 KSimAtrStartUs = 1000000;
-const TUint32 KSimAtrGapUs = 100000;
 const TInt KSimHeaderSize = 5;
 const TInt KSimMaxResponse = 256;
 const TInt KSimClockDivider = 4;
@@ -95,8 +94,7 @@ static TInt AtrLength(const TUint8* aAtr, TInt aCount) {
 }
 
 TInt DPmb8876Sim::WaitForAtr() {
-	TUint32 start = STM_TIM0;
-	TInt received = 0;
+	TSimAtrTimer timer(STM_TIM0);
 	for (;;) {
 		TInt count = iAtrLength;
 		if ((SIM_STAT & KSimErrors) || count >= (TInt)sizeof(iAtr))
@@ -106,12 +104,7 @@ TInt DPmb8876Sim::WaitForAtr() {
 			return KErrNone;
 		if (!Kern::PowerGood())
 			return KErrBadPower;
-		TUint32 now = STM_TIM0;
-		if (count != received) {
-			received = count;
-			start = now;
-		}
-		if (now - start >= (count ? KSimAtrGapUs : KSimAtrStartUs))
+		if (timer.Expired(STM_TIM0, count))
 			return KErrTimedOut;
 		NKern::Sleep(1);
 	}
