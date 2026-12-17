@@ -147,7 +147,7 @@ The card keeps CHV1 enablement separate from verification pending. Selector 02 r
 - [ ] Distinguish probing, absent, malformed or unsupported ATR, transport failure, PIN required, blocked and ready. If probing asynchronously, defer dependent calls or return a verified pending state. Never publish absent or ready prematurely.
 - [x] Check partial ATR and a late card response in the guest, parity and overflow in the host test, and DMA and supply shutdown in the register trace.
 - [x] Check shutdown with pending SIM interrupts and reopen the card.
-- [ ] Validate the command polling loop and DMA cancellation during an outstanding transfer independently of ATR reception.
+- [x] Check the command timeout and DMA cancellation during an active EF_SMS read independently of ATR reception.
 
 Temporary STM readings immediately before releasing reset, inside the
 receive interrupt and after WaitForAtr gave the following results in µs.
@@ -258,7 +258,24 @@ The second open binds the interrupt again, receives a new ATR and selects the GS
 
 Expected output is `SIM IRQ regression result 0`. Omitting the SIM_ICR write in
 the driver destructor in a diagnostic build produced result 3 for a pending event
-after close. Restoring the write returned 0. No command was in flight during close.
+after close. Restoring the write returned 0. No command was in flight during this first close.
+
+### Command timeout with receive DMA in progress
+
+The second part of simirq uses a fresh virtual SIM with 20 erased EF_SMS records.
+During READ RECORD 1, kernel timers sample DMA channel 0 at 30 and 75 ms.
+Both callbacks require an active transfer from SIM_RXB. The second clears UARTON.
+The destination must advance between samples by less than one record. The test
+requires KErrTimedOut, an empty output descriptor, disabled DMA requests, an idle
+channel and no outstanding terminal count or error status. After reopening, the
+guest reads the same record and checks all 176 bytes against 00 followed by 175 FF.
+
+With and without SIM and DMAC tracing, the destination advanced 33 bytes between
+samples. ReadRecord returned -33 after 5,995,599 µs of guest time including cleanup.
+Kern::PollingWait uses up to 1,000 polls with 999 intervening sleeps. The trace
+showed channel 0 still enabled just before cancellation, followed by writes to
+DMAC_CH_CONFIG0, DMAC_TC_CLEAR and DMAC_ERR_CLEAR. The measured duration is
+diagnostic. It does not define a protocol deadline.
 
 ## Read-only PIN status
 
