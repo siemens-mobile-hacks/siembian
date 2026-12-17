@@ -2,10 +2,24 @@
 #include <cstdint>
 
 typedef uint32_t TUint32;
+typedef uint8_t TUint8;
+typedef unsigned int TUint;
 typedef int TInt;
+const TInt KErrNotSupported = -5;
+const TInt KErrCorrupt = -20;
 #include "../baseport/pmb8876/specific/sim_atr.h"
 
 int main() {
+	const TUint8 inverse[] = { 0x3F };
+	const TUint8 malformed[] = { 0x00 };
+	const TUint8 direct[] = { 0x3B, 0x10, 0x95 };
+	assert(SimAtrLength(inverse, 0) == 0);
+	assert(SimAtrLength(inverse, 1) == KErrNotSupported);
+	assert(SimAtrLength(malformed, 1) == KErrCorrupt);
+	assert(SimAtrLength(direct, 1) == 0);
+	assert(SimAtrLength(direct, 2) == 3);
+	assert(SimAtrLength(direct, 3) == 3);
+
 	TSimAtrTimer absent(0);
 	assert(!absent.Expired(999999, 0));
 	assert(absent.Expired(1000000, 0));

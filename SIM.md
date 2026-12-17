@@ -1150,11 +1150,23 @@ The first activation is normal.
 
 | Guest | Additional override | Result |
 | --- | --- | --- |
+| refreshfailed | `-global gsm-sim.atr=3F` | Unsupported inverse convention, rejected (07) |
+| refreshfailed | `-global gsm-sim.atr=00` | Malformed initial character, rejected (07) |
+| refreshfailed | `-global gsm-sim.atr=3B` | Missing format character, rejected (07) |
 | refreshfailed | `-global gsm-sim.atr=3B10` | Partial ATR, rejected (07) |
 | refreshfailed | `-global gsm-sim.atr=3B800181` | T=1 unsupported, rejected (07) |
 | refreshabsent | `-global gsm-sim.atr=none` | No response, disconnected (06) |
 | refreshabsent | `-global gsm-sim.atr-delay-us=1200000` | Disconnected even after waiting past the scheduled byte |
 | refresh | `-global gsm-sim.atr-delay-us=850000` | Successful reactivation and new menu |
+
+The [ETSI SIM test vectors](https://www.etsi.org/deliver/etsi_ts/151000_151099/15101001/04.05.00_60/ts_15101001v040500p.pdf#page=2201)
+use 3B for direct convention and 3F for inverse convention. The driver supports only direct
+convention. It validates TS as soon as the first byte arrives. Previously a lone 3F timed out
+waiting for T0. To check the underlying errors, boot the standalone toolkit extension with
+the same ATR overrides without atr-skip. The extension logs the card open result before
+failing initialization on negative results. Observed 3F → KErrNotSupported (-5),
+00 → KErrCorrupt (-20), 3B → KErrTimedOut (-33) and none → KErrNotFound (-1).
+The default virtual SIM completed the toolkit test with 0.
 
 Both failure guests check cancellation of the outstanding search,
 E3/04 status FB, the security indication and denial of the previous

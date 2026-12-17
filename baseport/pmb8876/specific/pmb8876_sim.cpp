@@ -71,36 +71,14 @@ void DPmb8876Sim::ReceiveAtr(TAny* aSelf) {
 	sim.iAtrLength = index + 1;
 }
 
-static TInt AtrLength(const TUint8* aAtr, TInt aCount) {
-	if (aCount < 2)
-		return 0;
-	if (aAtr[0] != 0x3B)
-		return KErrNotSupported;
-	TUint8 format = aAtr[1];
-	TInt offset = 2;
-	for (;;) {
-		for (TUint mask = 0x10; mask <= 0x40; mask <<= 1) {
-			if (format & mask)
-				++offset;
-		}
-		if (!(format & 0x80))
-			return offset + (aAtr[1] & 15);
-		if (offset >= aCount)
-			return 0;
-		format = aAtr[offset++];
-		if (format & 15)
-			return KErrNotSupported;
-	}
-}
-
 TInt DPmb8876Sim::WaitForAtr() {
 	TSimAtrTimer timer(STM_TIM0);
 	for (;;) {
 		TInt count = iAtrLength;
 		if ((SIM_STAT & KSimErrors) || count >= (TInt)sizeof(iAtr))
 			return KErrNone;
-		TInt length = AtrLength(iAtr, count);
-		if (length && count >= length)
+		TInt length = SimAtrLength(iAtr, count);
+		if (length < 0 || (length > 0 && count >= length))
 			return KErrNone;
 		if (!Kern::PowerGood())
 			return KErrBadPower;
@@ -145,7 +123,7 @@ TInt DPmb8876Sim::Activate() {
 		return r;
 	if ((SIM_STAT & KSimErrors) || iAtrLength > (TInt)sizeof(iAtr))
 		return KErrCorrupt;
-	TInt length = AtrLength(iAtr, iAtrLength);
+	TInt length = SimAtrLength(iAtr, iAtrLength);
 	if (length < 0)
 		return length;
 	if (length != iAtrLength)

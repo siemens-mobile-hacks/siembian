@@ -6,6 +6,30 @@ const TUint32 KSimCardClockKHz = 3250;
 const TUint32 KSimAtrFormatUs = (9600u * 372 * 1000 + KSimCardClockKHz - 1) / KSimCardClockKHz;
 const TUint32 KSimAtrGapUs = 100000;
 
+inline TInt SimAtrLength(const TUint8* aAtr, TInt aCount) {
+	if (!aCount)
+		return 0;
+	if (aAtr[0] != 0x3B)
+		return aAtr[0] == 0x3F ? KErrNotSupported : KErrCorrupt;
+	if (aCount == 1)
+		return 0;
+	TUint8 format = aAtr[1];
+	TInt offset = 2;
+	for (;;) {
+		for (TUint mask = 0x10; mask <= 0x40; mask <<= 1) {
+			if (format & mask)
+				++offset;
+		}
+		if (!(format & 0x80))
+			return offset + (aAtr[1] & 15);
+		if (offset >= aCount)
+			return 0;
+		format = aAtr[offset++];
+		if (format & 15)
+			return KErrNotSupported;
+	}
+}
+
 class TSimAtrTimer {
 public:
 	explicit TSimAtrTimer(TUint32 aStart) : iStart(aStart), iReceived(0) {}
