@@ -50,19 +50,17 @@ void Pmb8876Assp::SleepTickless(TInt aTicks) {
 
 	TInt periods = (phase + elapsedCounts - wakePhase + KTpuTicksPerMsTick / 2) / KTpuTicksPerMsTick;
 	TInt skipped = Min(periods - 1, aTicks);
-	if (skipped > 0) {
-		static_cast<NTimerQ*>(iTimerQ)->Advance(skipped);
-		MsTicksSkipped(skipped);
-	}
+	if (skipped > 0)
+		iTimerQ->Advance(skipped);
 	Interrupt::Enable(VIC_TPU_INT0_IRQ);
 }
 
 // The interrupt that ends the wait is taken once interrupts are restored, so none is lost before the wait
 EXPORT_C void Pmb8876Assp::Idle() {
 	TInt irq = NKern::DisableAllInterrupts();
-	TInt idleTicks = Min(Min(NTimerQ::IdleTime(), MsTickIdleLimit()), KTicklessMaxTicks);
+	TInt idleTicks = iTimerQ ? Min(NTimerQ::IdleTime(), MsTickIdleLimit()) : 0;
 	if (idleTicks >= KTicklessMinTicks)
-		SleepTickless(idleTicks);
+		SleepTickless(Min(idleTicks, KTicklessMaxTicks));
 	else
 		Sleep();
 	NKern::RestoreInterrupts(irq);
@@ -70,7 +68,4 @@ EXPORT_C void Pmb8876Assp::Idle() {
 
 EXPORT_C TInt Pmb8876Assp::MsTickIdleLimit() {
 	return KMaxTInt;
-}
-
-EXPORT_C void Pmb8876Assp::MsTicksSkipped(TInt /*aTicks*/) {
 }

@@ -18,16 +18,7 @@ const TInt KBandLow = 2;
 // EL71 v45 A01A3320 and E71 v45 A01A34DC compare GetAkku(0, 3) strictly against 0xC80.
 const TInt KMinimumStartupMv = 3200;
 
-// The PMIC switches the phone off unless its watchdog input sees an edge at least every few seconds, and no
-// sooner than 450 ms after the previous one; the firmware toggles it from the frame interrupt every 2.2 s, so the
-// edges keep coming while the kernel is still starting. Before reset the EL71 leaves PM_WADOG low for at least 450 ms
-// (EL71 v45, 0xA04D1E5C). After a failed power-off request it toggles too fast on purpose.
 const TInt KPmWadogPinGpio = GPIO_DSPOUT1;
-const TInt KPmWadogFirstIntervalUs = 550000;
-const TInt KPmWadogPeriodUs = 2200000;
-const TInt KPmWadogMinIntervalUs = 450000;
-const TInt KPmWadogTerminalPeriodUs = 112500;
-
 const TUint8 KResetRecordType = 1;
 const TUint8 KResetRecordSize = 4;
 const TUint8 KDefaultBootMode = 1;
@@ -56,10 +47,7 @@ EXPORT_C Asic* VariantInitialise() {
 	return &TheVariant;
 }
 
-SiemensBoard::SiemensBoard()
-	: iModel(NULL),
-	iWatchdogPeriodUs(KPmWadogFirstIntervalUs),
-	iWatchdogElapsedUs(0) {
+SiemensBoard::SiemensBoard() : iModel(NULL) {
 }
 
 static TBool PinIsHigh(TInt aPin) {
@@ -88,7 +76,10 @@ static TBool PowerKeyPressed() {
 }
 
 void SiemensBoard::Init1() {
-	iWatchdogTime = *reinterpret_cast<const TUint32*>(Kern::SuperPage().iMachineData);
+	iWatchdog.iLastEdge = *reinterpret_cast<const TUint32*>(Kern::SuperPage().iMachineData);
+	if (iWatchdog.CanToggle(STM_TIM0))
+		ToggleWatchdog();
+
 	Pmb8876Assp::Init1();
 	TBool key = PowerKeyPressed();
 	TUint32 reset = SCU_RST_SR;
@@ -108,27 +99,7 @@ void SiemensBoard::Init1() {
 	Kern::Fault("SiemensHwid", iHwid);
 }
 
-void SiemensBoard::WaitForRtcOscillator(TUint32 aDelayUs) {
-	TUint32 started = STM_TIM0;
-	TUint32 elapsed = 0;
-	while (elapsed < aDelayUs) {
-		TUint32 wait = aDelayUs - elapsed;
-		if (iWatchdogPeriodUs == KPmWadogFirstIntervalUs) {
-			TUint32 sinceEdge = STM_TIM0 - iWatchdogTime;
-			if (sinceEdge >= KPmWadogFirstIntervalUs) {
-				ToggleWatchdog();
-				iWatchdogTime = STM_TIM0;
-			} else {
-				wait = Min(wait, KPmWadogFirstIntervalUs - sinceEdge);
-			}
-		}
-		Kern::NanoWait(wait * 1000);
-		elapsed = STM_TIM0 - started;
-	}
-}
-
 void SiemensBoard::Init3() {
-	iWatchdogElapsedUs = STM_TIM0 - iWatchdogTime;
 	Pmb8876Assp::Init3();
 	SiemensEeprom::Init();
 	TInt voltage = SiemensBatteryInit(iHwid);
@@ -185,42 +156,28 @@ void SiemensBoard::RequestRestart() {
 	record.iType = KResetRecordType;
 	record.iSize = KResetRecordSize;
 	record.iHeaderXor = KResetRecordType ^ KResetRecordSize;
-	iRestartRequested = ETrue;
+	iWatchdog.iMode = TPmWadog::ERestart;
 }
 
 void SiemensBoard::StartTerminalWatchdog() {
-	iWatchdogPeriodUs = KPmWadogTerminalPeriodUs;
+	iWatchdog.iMode = TPmWadog::EPowerOffFailed;
 }
 
 void SiemensBoard::ToggleWatchdog() {
 	GPIO_PIN(KPmWadogPinGpio) ^= GPIO_DATA;
-	iWatchdogElapsedUs = 0;
-	if (iWatchdogPeriodUs == KPmWadogFirstIntervalUs)
-		iWatchdogPeriodUs = KPmWadogPeriodUs;
+	iWatchdog.iLastEdge = STM_TIM0;
 }
 
-// Idle may skip ticks only up to the next PM_WADOG edge, which a real tick gives
 TInt SiemensBoard::MsTickIdleLimit() {
-	if (iRestartRequested)
-		return 0;
-	return (iWatchdogPeriodUs - iWatchdogElapsedUs) / MsTickPeriod() - 1;
-}
-
-void SiemensBoard::MsTicksSkipped(TInt aTicks) {
-	iWatchdogElapsedUs += aTicks * MsTickPeriod();
+	return iWatchdog.IdleLimit(STM_TIM0, MsTickPeriod());
 }
 
 void SiemensBoard::MsTick() {
-	iWatchdogElapsedUs += MsTickPeriod();
-	if (iRestartRequested) {
-		if (iWatchdogElapsedUs < KPmWadogMinIntervalUs)
-			return;
-		if (GPIO_PIN(KPmWadogPinGpio) & GPIO_DATA) {
-			ToggleWatchdog();
-			return;
-		}
+	if (!iWatchdog.Due(STM_TIM0))
+		return;
+	if (iWatchdog.iMode == TPmWadog::ERestart && !PinIsHigh(KPmWadogPinGpio)) {
 		Kern::Restart(0);
+		return;
 	}
-	if (iWatchdogElapsedUs >= iWatchdogPeriodUs)
-		ToggleWatchdog();
+	ToggleWatchdog();
 }

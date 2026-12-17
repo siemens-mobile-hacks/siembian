@@ -2,6 +2,7 @@
 #define __SIEMENS_BOARD_H__
 
 #include <pmb8876_assp.h>
+#include "siemens_wadog.h"
 
 // Where the PMIC enables the boost converter of the lights: a phone firmware build constant
 enum TVboostTopology {
@@ -30,7 +31,6 @@ public:
 	virtual TPtr8 MachineConfiguration();
 	virtual void Init1();
 	virtual void Init3();
-	virtual void WaitForRtcOscillator(TUint32 aDelayUs);
 	virtual void RequestRestart();
 	virtual void StartTerminalWatchdog();
 public:
@@ -42,15 +42,11 @@ public:
 protected:
 	virtual void MsTick();
 	virtual TInt MsTickIdleLimit();
-	virtual void MsTicksSkipped(TInt aTicks);
 private:
 	void ReadHardwareId();
 	void ToggleWatchdog();
 private:
-	TUint32 iWatchdogTime;
-	TInt iWatchdogPeriodUs;
-	TInt iWatchdogElapsedUs;
-	TBool iRestartRequested;
+	TPmWadog iWatchdog;
 };
 
 #endif

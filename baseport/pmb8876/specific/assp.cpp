@@ -9,7 +9,7 @@ static TUint32 DebugTxFifo;
 
 DECLARE_STANDARD_ASSP()
 
-EXPORT_C Pmb8876Assp::Pmb8876Assp() {
+EXPORT_C Pmb8876Assp::Pmb8876Assp() : iTimerQ(NULL) {
 }
 
 EXPORT_C TMachineStartupType Pmb8876Assp::StartupReason() {
@@ -21,11 +21,7 @@ EXPORT_C void Pmb8876Assp::Init1() {
 	RTC_CLC = KRtcClcRmc << MOD_CLC_RMC_SHIFT;
 	Kern::SetInitialTimeHandler(Pmb8876RtcInitialTime);
 	Pmb8876ClockInit();
-}
 
-EXPORT_C void Pmb8876Assp::Init3() {
-	iAlarmStartup = Pmb8876RtcAlarmStartup();
-	iTimerQ = NTimerQ::TimerAddress();
 	TInt r = Interrupt::Bind(VIC_TPU_INT0_IRQ, MsTimerTick, this);
 	if (r != KErrNone)
 		Kern::Fault("BindMsTick", r);
@@ -45,7 +41,12 @@ EXPORT_C void Pmb8876Assp::Init3() {
 	if (r != KErrNone)
 		Kern::Fault("EnableMsTick", r);
 	TPU_PARAM = TPU_PARAM_TINI | TPU_PARAM_FDIS;
+}
+
+EXPORT_C void Pmb8876Assp::Init3() {
+	iAlarmStartup = Pmb8876RtcAlarmStartup();
 	Pmb8876IdleInit();
+	iTimerQ = static_cast<NTimerQ*>(NTimerQ::TimerAddress());
 	Pmb8876NorInit();
 	Pmb8876AdcInit();
 }
@@ -53,9 +54,12 @@ EXPORT_C void Pmb8876Assp::Init3() {
 void Pmb8876Assp::MsTimerTick(TAny* aAssp) {
 	TPU_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
 	Pmb8876Assp& me = *static_cast<Pmb8876Assp*>(aAssp);
-	static_cast<NTimerQ*>(me.iTimerQ)->Tick();
-	Pmb8876ClockTick();
 	me.MsTick();
+	// The frame IRQ services the board during RTC startup, before the kernel starts its timer queue.
+	if (me.iTimerQ) {
+		me.iTimerQ->Tick();
+		Pmb8876ClockTick();
+	}
 }
 
 EXPORT_C void Pmb8876Assp::MsTick() {

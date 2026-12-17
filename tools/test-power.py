@@ -14,8 +14,22 @@ def wait_for_power(process, trace, serial, cold):
 	deadline = time.monotonic() + 180
 	with trace.open() as stream:
 		events = []
+		frame_seen = False
+		rtc_started = False
 		while time.monotonic() < deadline:
 			for line in stream:
+				if "(SCU_RST_CON)" in line and "WRITE[" in line:
+					if not rtc_started:
+						raise RuntimeError("Missing RTC startup before reset")
+					frame_seen = False
+					rtc_started = False
+				if not rtc_started:
+					if "00000077 (VIC_IRQ_CURRENT)" in line:
+						frame_seen = True
+					if "(RTC_CTRL)" in line and "READ[" in line:
+						if not frame_seen:
+							raise RuntimeError("RTC startup preceded the first TPU frame interrupt")
+						rtc_started = True
 				if "(SCU_RST_SR)" in line and "HDRST" in line:
 					events.append("HDRST")
 				if "(SCU_RST_SR)" in line and "WDTRST" in line:
@@ -30,6 +44,8 @@ def wait_for_power(process, trace, serial, cold):
 			if cold and "Power test request" in output:
 				raise RuntimeError(output[-512:])
 			if any("POWEROFF" in line for line in events):
+				if not rtc_started:
+					raise RuntimeError("Missing RTC startup trace")
 				return output, events
 			if process.poll() is not None:
 				raise RuntimeError(output[-512:])
@@ -65,7 +81,7 @@ def boot(flash, card, cold):
 	serial = flash.with_suffix(".serial")
 	trace = flash.with_suffix(".log")
 	serial.write_text("")
-	cmd = [Path(__file__).with_name("run.sh"), flash, serial, "--rw", "--trace-io", "scu,pmic,ebu,gpio"]
+	cmd = [Path(__file__).with_name("run.sh"), flash, serial, "--rw", "--trace-io", "scu,pmic,ebu,gpio,vic,rtc"]
 	cmd.extend(["--trace-log", "scu", "--qemu-monitor", f"unix:{monitor},server,nowait"])
 	if card:
 		cmd.extend(["--sdcard", card])

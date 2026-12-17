@@ -24,7 +24,7 @@ static void RtcStartOscillator() {
 	if (RtcOscillatorReady())
 		return;
 	RTC_CTRL = RTC_CTRL_PU32K;
-	static_cast<Pmb8876Assp*>(Arch::TheAsic())->WaitForRtcOscillator(KRtcOscillatorStartUs);
+	Kern::NanoWait(KRtcOscillatorStartUs * 1000);
 	RTC_CTRL |= RTC_CTRL_CLK32KEN;
 }
 

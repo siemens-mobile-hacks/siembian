@@ -4,6 +4,8 @@
 #include <assp.h>
 #include <pmb8876_norflash.h>
 
+class NTimerQ;
+
 struct TAdcStep {
 	TUint32 iControl;
 	TInt iSettleNs;
@@ -24,7 +26,6 @@ public:
 	IMPORT_C virtual TInt SetSystemTimeInSecondsFrom2000(TInt aTime);
 	IMPORT_C virtual TUint32 NanoWaitCalibration();
 public:
-	virtual void WaitForRtcOscillator(TUint32 aDelayUs) = 0;
 	IMPORT_C TInt SetPowerOnAlarm(TInt aSecondsFrom2000);
 	IMPORT_C static TUint CpuClockInKHz();
 	IMPORT_C static TUint16 RunNorCommand(TNorCommand& aCommand);
@@ -37,12 +38,11 @@ protected:
 	TBool iAlarmStartup;
 	IMPORT_C virtual void MsTick();
 	IMPORT_C virtual TInt MsTickIdleLimit();
-	IMPORT_C virtual void MsTicksSkipped(TInt aTicks);
 private:
 	static void MsTimerTick(TAny* aAssp);
 	void SleepTickless(TInt aTicks);
 private:
-	TAny* iTimerQ;
+	NTimerQ* iTimerQ;
 };
 
 #endif
