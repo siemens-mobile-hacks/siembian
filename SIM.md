@@ -145,7 +145,8 @@ The card keeps CHV1 enablement separate from verification pending. Selector 02 r
 - [x] Measure reset release to first and final ATR interrupts separately. Preserve power and reset sequencing and use elapsed guest time.
 - [x] Compare the BSP deadlines with the card clock and the applicable specification.
 - [ ] Distinguish probing, absent, malformed or unsupported ATR, transport failure, PIN required, blocked and ready. If probing asynchronously, defer dependent calls or return a verified pending state. Never publish absent or ready prematurely.
-- [ ] Check cancellation, late interrupts, partial ATR, parity and overflow, DMA cleanup and power-off. The command polling loop has a separate purpose. Validate it independently.
+- [x] Check partial ATR and a late card response in the guest, parity and overflow in the host test, and DMA and supply shutdown in the register trace.
+- [ ] Check cancellation with a pending interrupt. Validate the command polling loop independently of ATR reception.
 
 Temporary STM readings immediately before releasing reset, inside the
 receive interrupt and after WaitForAtr gave the following results in µs.
@@ -213,6 +214,29 @@ reopened the card and read records after a dropped write response. This exercise
 of the DMA channel. The driver allocates that channel only after a successful ATR.
 On failed activation the card layer deletes the driver, which unbinds the interrupt
 and requests supply shutdown. The tests do not measure the supply voltage.
+
+### EL71 shutdown after failed reactivation
+
+Use the [reactivation failure fixtures](#reactivation-failures) with synthetic data only.
+Run refreshfailed with `gsm-sim.atr=3B10` and refreshabsent with
+`gsm-sim.atr-delay-us=1200000`. Add `--trace-io PMIC,SIM --trace-time` before
+the emulator argument separator and capture the emulator trace in `build/simcheck-emu.log`.
+Keep the guest serial output separate. After each guest reports
+`ISI REFRESH regression result 0`, check its trace before starting the next run.
+
+```sh
+python3 tools/test-sim-shutdown.py build/simcheck-emu.log
+```
+
+Both traces showed PMIC register 06 changing from 0D to 1D and back twice.
+The [board driver](baseport/siemens/specific/board_sim.cpp) uses supply 9,
+labelled VAUDREGA_EN (bit 4). The other supply bits stayed unchanged.
+Before each falling edge SIM_CON, SIM_IMSC, SIM_IRQEN and SIM_DMAE were zero.
+Only the first activation enabled DMA. In the delayed case the second reset was
+released at 7.379 s and the supply bit cleared at 8.381 s of guest time.
+The guest checked again 350 ms later, past the configured 1.2 s response delay.
+This checks shutdown in the model. It does not force an already pending interrupt
+or measure the physical rail.
 
 ## Read-only PIN status
 
