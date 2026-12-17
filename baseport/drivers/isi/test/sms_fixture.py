@@ -19,6 +19,9 @@ records[9] = "05" + records[0][2:]
 records[10] = "07" + records[2][2:]
 records[19] = record("05 00 01 07 04916587 0004 8c" + "ab" * 140)
 
+if sys.argv[1:] == ["--full"]:
+    records = [records[0]] * 20
+
 chv = {"enabled": False, "pin": "1234", "attempts": 3, "puk": "12345678", "unblock_attempts": 10}
 files = {"3F00/7F10/6F3C": {"records": records}}
 primary = "ff" * 14 + "fd" + "ff" * 12 + "03912143" + "ff" * 11
@@ -31,7 +34,13 @@ if sys.argv[1:] in (["--smsp"], ["--no-smsp"], ["--refresh"]):
 if sys.argv[1:] == ["--refresh"]:
     files["3F00/7F20/6F14"] = {"data": b"ABCDEFGHIJKLMNOPQRSTUVWXYZ".hex() + "ff" * 228}
     files["3F00/7F20/6F46"] = {"data": "0353696d6261" + "ff" * 11}
-if len(sys.argv) == 3 and sys.argv[1] == "--verify-interrupted-clear":
+if len(sys.argv) == 3 and sys.argv[1] == "--verify-full":
+    with open(sys.argv[2]) as storage:
+        saved = json.load(storage)["files"]["3F00/7F10/6F3C"]["records"]
+    if [value.lower() for value in saved] != [records[0]] * 19 + [records[1]]:
+        raise SystemExit("Unexpected EF_SMS contents after reusing slot 20")
+    print("Verified 19 unchanged EF_SMS records and SMS-SUBMIT in slot 20")
+elif len(sys.argv) == 3 and sys.argv[1] == "--verify-interrupted-clear":
     with open(sys.argv[2]) as storage:
         saved = json.load(storage)["files"]["3F00/7F10/6F3C"]["records"]
     records[0] = record("00")
@@ -47,7 +56,7 @@ elif len(sys.argv) == 3 and sys.argv[1] == "--verify-smsp":
     if [value.lower() for value in saved["3F00/7F10/6F3C"]["records"]] != records:
         raise SystemExit("EF_SMS changed while updating EF_SMSP")
     print("Verified 3 EF_SMSP records and 20 unchanged EF_SMS records")
-elif sys.argv[1:] in ([], ["--smsp"], ["--no-smsp"], ["--refresh"]):
+elif sys.argv[1:] in ([], ["--full"], ["--smsp"], ["--no-smsp"], ["--refresh"]):
     json.dump({"chv1": chv, "chv2": chv, "files": files}, sys.stdout)
 else:
     expected = [record("00")] * 20

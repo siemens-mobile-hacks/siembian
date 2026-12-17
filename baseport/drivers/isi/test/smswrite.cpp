@@ -17,7 +17,37 @@ static TInt WriteRecord(RIscTest& aChannel, TInt aIndex, const TDesC8& aMessage,
 }
 
 static TInt CheckUpdates(RIscTest& aChannel) {
-#ifdef TEST_LOST_COMMAND
+#ifdef TEST_FULL_SMS
+	TBuf8<80> expected(KDeliver);
+	for (TInt slot = 1; slot <= 20; ++slot) {
+		expected[12] = slot;
+		if (CheckRecord(aChannel, slot, expected))
+			return 1;
+	}
+	if (WriteRecord(aChannel, 0, KSubmit, 0x2C) || WriteRecord(aChannel, 21, KSubmit, 0x2C))
+		return 2;
+
+	_LIT8(KRegister, "\x00\x00\x6c\x02\x0e\x00\x00\x07\x02\x06\x01\x01\x0d\x08\x06\x06\x00\x00\x00\x00");
+	_LIT8(KAccepted, "\x00\x6c\x00\x02\x06\x00\x07\x00\x02\x07\x00\x00");
+	if (aChannel.Exchange(KRegister, KAccepted))
+		return 3;
+	_LIT8(KDelete, "\x00\x00\x6c\x09\x06\x00\x00\x07\x0a\xbc\x04\x14");
+	_LIT8(KDeleted, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0a\xbd\x04\x01");
+	expected.Copy(KEmpty);
+	expected[12] = 20;
+	if (aChannel.Exchange(KDelete, KDeleted) || CheckRecord(aChannel, 20, expected))
+		return 4;
+
+	_LIT8(KResume, "\x00\x00\x6c\x02\x06\x00\x00\x07\x05\x1e\x00\x00");
+	_LIT8(KResumed, "\x00\x6c\x00\x02\x06\x00\x07\x00\x05\x1f\x00\x00");
+	if (aChannel.Exchange(KResume, KResumed) || CheckRecord(aChannel, 20, expected))
+		return 5;
+	expected.Copy(KSubmit);
+	expected[12] = 20;
+	if (WriteRecord(aChannel, 20, KSubmit) || CheckRecord(aChannel, 20, expected))
+		return 6;
+	return KErrNone;
+#elif defined(TEST_LOST_COMMAND)
 	if (CheckRecord(aChannel, 1, KDeliver))
 		return 1;
 	if (WriteRecord(aChannel, 1, KSubmit, 0x1C))

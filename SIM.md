@@ -718,7 +718,25 @@ which sends transaction 05 with a zero status byte. The reply dispatcher at f81c
 f81cd8f0, reads cause field 33 and completes 27004 for transaction 05.
 The registered TPDU owner gets an idempotent success. The service has no suspended receive queue yet.
 Cause 05 without a route and 04 for a competing owner are model choices. The guest checks these paths
-and startup checks access denial. Check resume after a full store with synthetic messages.
+and startup checks access denial.
+
+Build [smsfull.mmp](baseport/drivers/isi/test/smsfull.mmp) as
+`isismsfulltest.exe` with the ISI extension. Use only a disposable virtual
+card. Generate the full store, boot the guest and stop the emulator after
+`ISI SMS write regression result 0` before verifying the saved records.
+
+```sh
+python3 baseport/drivers/isi/test/sms_fixture.py --full >build/simcheck-sms.json
+SIMBA_SIM=virtual tools/run.sh build/simcheck.bin build/simcheck.log --sim-imsi 001010123456789 --sim-storage build/simcheck-sms.json
+python3 baseport/drivers/isi/test/sms_fixture.py --verify-full build/simcheck-sms.json
+```
+
+The guest reads all 20 incoming messages. BC/03 rejects slots 0 and 21
+with 2C, matching the RAP3 checks at 0x2da4c8. The route owner deletes
+slot 20, receives a successful 1F reply to Resume and reuses the slot
+for SMS-SUBMIT. The verifier checks all 176 bytes of each saved record.
+This exercises the ISI reply and local slot reuse only. Delivery of a
+queued incoming message remains untested.
 
 ### SIM Toolkit card transport
 
