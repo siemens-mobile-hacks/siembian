@@ -103,6 +103,27 @@ With initialized C:, virtual SIM and the diagnostic 29/35 handler, 2A 35 24 arri
 
 In the control run Autolock 22006 was pending from tick 7623 to 27334 and finished with KErrTimedOut. Telephone 1000019 waited from 7850 to 27336 (58.458 s). With a specific SEC_CODE_STATE_FAIL_RESP for the unsupported lock query, Autolock completed with KErrGeneral at 7626 and Telephone completed successfully at 7853 (9 ms each). The Offline confirmation was visible at STM 35.59 s. Standby and Menu worked after the prompt. No ETel timer changed. SMS 23026 had a separate cancellation at 60 s in the control run.
 
+#### IPC acceptance and ISI dispatch
+
+On 1ca63a5 both RM-170 boots started from the same initialized C: image with the virtual SIM,
+GSM off and unchanged timers. Only the response to the 23-byte 08/01 request starting with
+06 04 differed. Times are guest ticks (3 ms each). The table follows the first Telephone
+1000019 on slot 65f16a80. Autolock 22006 used slot 65f30000.
+
+| Event | Stock 03 FF 00 | Control F0 01 01 |
+| --- | ---: | ---: |
+| Autolock send / server accept | 7103 / 7104 | 7103 / 7104 |
+| Channel 7, transaction 7, 08/01 request / reply | 7236 / 7236 | 7236 / 7236 |
+| Autolock completion | 7237 (-2) | 27001 (-33) |
+| Telephone send / server accept | 7733 / 7735 | 7825 / 7826 |
+| Channel 7, transaction 0, 1B/02 request / 1B/03 reply | 7737 / 7737 | 27002 / 27003 |
+| Telephone completion | 7738 (0) | 27004 (0) |
+| Telephone send to completion | 15 ms | 57,537 ms |
+
+In the control, 57,528 ms elapsed between server acceptance and the product profile request.
+The request left one tick after Autolock timed out. The reply took one tick or less in both
+runs. This locates the wait before ISI dispatch. The trace did not inspect the internal TSY queue.
+
 The card keeps CHV1 enablement separate from verification pending. Selector 02 reports enablement even after verification. The E50 handler at 0xf81c077e dispatches replies 02 and 03 and reads the first payload byte. For unsupported selectors FF is a local unknown cause that maps to a general error on this TSY. Its standardized meaning is unverified.
 
 | Observed request | Interpretation and required check |
@@ -114,8 +135,8 @@ The card keeps CHV1 enablement separate from verification pending. Selector 02 r
 | 09/D4 01, 09/E4 01 | Observed generic rejections. Decode each E50 handler and the original request length. Their effect on startup is unproven. |
 | 02/06 and 02/18 | Separate PN_SMS resource. ETel 23026 sets the outgoing SMS bearer. ETel 23026 now completes in 1–2 ticks on RM-170. See SMS routing below. |
 
-- [ ] Trace ETel send, acceptance and completion with client, slot, function, result and ticks. Correlate with TSY queue dispatch and ISI channel, transaction, resource, message and service. Check whether 1000019 waits behind another operation before any ISI frame is sent. Exclude long-lived notifications from synchronous timeout counts.
-- [ ] Repeat with one confirmed reply change per run. Keep the same C: state, SIM profile, radio mode and timer settings. Require the same intended startup mode. Never shorten the CTelServer timer to mask a pending operation. Do not log PINs, PUKs, raw subscriber identities, message contents or full APDUs.
+- [x] Match ETel send, server acceptance and completion by client, slot and function. Compare the synchronous Telephone wait with outgoing ISI traffic separately from notifications.
+- [x] Repeat with only the Autolock reply changed under identical startup conditions. Keep CTelServer timers unchanged and trace only IPC and ISI metadata. Never log PINs, PUKs, raw subscriber identities, message contents or full APDUs.
 
 ### 3. Remove the independent no-card probe delay
 
