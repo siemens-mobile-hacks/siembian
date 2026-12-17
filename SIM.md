@@ -44,11 +44,19 @@ The later milestone advanced by 48.999 s. Startup work overlaps the wait. Neithe
 
 Implementation checklist for [KSimRequests](baseport/drivers/isi/sim.cpp):
 
-- [ ] Add named SIM_DYNAMIC_FLAGS_REQ 29, SIM_DYNAMIC_FLAGS_RESP 2A and READ_DYN_FLAGS 35. Match service 35 and exactly two request payload bytes. Verify the meaning of the observed trailing 00. Preserve the transaction ID. Exercise malformed lengths and unknown services separately.
-- [ ] Reuse the normal card-state checks. Verify 2A payloads 35 06 for absent, 35 07 for rejected, 35 02 for verification required, 35 22 for blocked and 35 24 for unavailable data. The guest regressions checked 35 06, 35 02 and 35 24. The other statuses follow the current SIM server convention and need E50 tests.
+- [x] Match 29/35 with exactly two payload bytes and preserve the transaction in 2A. The sim and als guests cover short and long requests, an unknown service and nonzero padding.
+- [x] Verify 2A/35 at the ISI boundary. The startup, refreshfailed, simpin, blocked, unrecoverable and sim guests cover disconnected (06), rejected (07), PIN required (02), PIN blocked (22), exhausted PUK (23) and missing data (24).
 - [x] Verify the RM-170 response field in the original TSY. Exercise both lines and missing flags with a subsequent GSM file read. At 0xf81be3ac the TSY maps wire 01 to ETel value 0 and 00 to value 1.
 - [ ] Keep the existing PN_PHONE_INFO 1B/02 product-profile query independent. Product support for ALS and the selected line on the card are different. Do not invent a selected line or enable writes without evidence.
-- [ ] Test absent and present cards in the same build. Check both request ordering variants, including prefetch before DosServer asks for the line.
+- [x] Query the auxiliary line before card status and check the same request after loss of the card in the same refreshabsent build.
+- [ ] Verify both request orderings in the original E50 clients, including prefetch before DosServer asks for the line.
+
+RM-170 RAP3 dispatch entry 30DDD0 selects constructor 2DDC08. The
+selector at 2DDB30 and read handler at 2DDB4C ignore request byte 3.
+In Unicorn with mocked file reads, all 256 trailing values for each of
+A4 and A5 produced the same line bit for that file. Only the transaction
+and service bytes were read by these routines. This verifies padding
+behavior for 35 only. Simba still checks the request length.
 
 #### SetALSLine
 
@@ -1051,9 +1059,14 @@ confirmed those three messages. Both runs erased only slot 1.
 
 ### Reactivation failures
 
-Use the single-file refresh fixture and menu above with
-`-global gsm-sim.atr-skip=1` and one additional QEMU override. The
-first activation is normal. The following cases passed during Reset.
+For refreshfailed and refreshabsent generate a fresh card with
+`python3 baseport/drivers/isi/test/sms_fixture.py --refresh-als >build/simcheck-sms.json`.
+This adds the auxiliary line (A4 in 3F00/7F40/6F9F) to the single-file
+fixture. The guests read it before the first card status query. After
+Reset the same request must return 07 or 06 without the cached line.
+For refresh use the usual --smsp profile. Enable gsm-sim.refresh-menu=on
+and gsm-sim.atr-skip=1 with one additional override from the table.
+The first activation is normal.
 
 | Guest | Additional override | Result |
 | --- | --- | --- |
