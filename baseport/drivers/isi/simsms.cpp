@@ -11,10 +11,10 @@ enum TSmsBlock {
 };
 
 static TBool UsesSeptets(TUint8 aDcs) {
-	if (aDcs < 0x80 && (aDcs & 0x20))
-		return EFalse;
-	if (aDcs < 0x80)
+	if (aDcs < 0x20)
 		return (aDcs & 0x0C) == 0 || (aDcs & 0x0C) == 0x0C;
+	if (aDcs < 0x40)
+		return EFalse;
 	if (aDcs >= 0xF0)
 		return !(aDcs & 4);
 	return aDcs < 0xE0;

@@ -159,6 +159,19 @@ static TInt CheckUpdates(RIscTest& aChannel) {
 	mark[12] = 5;
 	if (aChannel.Exchange(mark, KMarked) || CheckRecord(aChannel, 6, sent))
 		return 14;
+
+	TBuf8<80> packed(KDeliver);
+	packed[22] = 0x24;
+	if (WriteRecord(aChannel, 5, packed, 0x45))
+		return 18;
+	packed[12] = 12;
+	packed[22] = 0x44;
+	if (WriteRecord(aChannel, 12, packed) || CheckRecord(aChannel, 12, packed))
+		return 19;
+	packed[12] = 13;
+	packed[22] = 0x60;
+	if (WriteRecord(aChannel, 13, packed) || CheckRecord(aChannel, 13, packed))
+		return 20;
 	return KErrNone;
 #endif
 }

@@ -626,6 +626,15 @@ both the empty block and the older single-zero representation on write.
 Both store one zero length octet before the TPDU. The write guest checks
 readback of the older representation in slot 8 before deleting it.
 
+RM-170 uses the same length helper at RAP3 NOR offset 0x260dd4 for
+SMS-DELIVER and SMS-SUBMIT in both directions. For DCS 40 through DF
+it treats TP-UDL as a septet count. This is donor-specific behavior.
+For example, with DCS 44 and TP-UDL 8 only seven bytes are exposed on
+read. The card record itself is unchanged. With DCS 24 the same count
+requires eight bytes. The write guest rejects a seven-byte payload in
+that case, then writes and reads packed messages with DCS 44 and 60 in
+slots 12 and 13. The storage verifier checks the complete records.
+
 The [card layer](baseport/drivers/isi/simcard.cpp) checks the selected file type, 176-byte record length and whole record count. It remembers empty slots for this activation and reads occupied records on demand. Update the cached bits after a successful write and discard them on I/O failure. A new activation or file refresh clears the empty-slot bitmap. BC/01 and BC/02 require ReadUserData. Changes require WriteUserData. The virtual test uses synthetic data only. Build [sms.mmp](baseport/drivers/isi/test/sms.mmp) like the other ISI fixtures, replacing eshell.exe with isismstest.exe. Prepare the writable emulator fixture with
 
 ```sh
