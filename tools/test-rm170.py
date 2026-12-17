@@ -26,7 +26,7 @@ def check(process, test):
 		lines = data.split(b"\n")[:-1]
 		if any(line.startswith((b"Cannot start ", b"ROFS FAIL")) for line in lines):
 			break
-		if any(line.startswith(b"ROFS PASS") or b" result " in line for line in lines):
+		if any(line.startswith((b"ROFS PASS", b"Bluetooth result ")) for line in lines):
 			break
 	lines = iter(data.splitlines())
 	for marker in markers[test]:

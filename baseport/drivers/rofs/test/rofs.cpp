@@ -23,7 +23,7 @@ static void CheckVolumeL(TDes8& aData) {
 		pos += length;
 	}
 	RDebug::Print(_L("ROFS volume CRC32 %08x"), ~crc);
-	if (~crc != 0x9F4C3A43)
+	if (~crc != 0x204DBE0C)
 		User::Leave(KErrCorrupt);
 	CleanupStack::PopAndDestroy(&drive);
 }
