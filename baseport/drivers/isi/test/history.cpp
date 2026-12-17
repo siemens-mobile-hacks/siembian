@@ -1,5 +1,6 @@
 #include <e32debug.h>
 #include "isc.h"
+#include "spn.h"
 #include "sms.h"
 #include "../simhistory.h"
 
@@ -55,20 +56,18 @@ static TInt CheckHistory(RIscTest& aChannel) {
 		TBuf8<21> reply;
 		if (aChannel.Send(KRead) || aChannel.ReceiveFrame(reply) || reply.Length() != 21 || reply.Left(12) != KPrefix)
 			return 8;
-		_LIT8(KNameRequest, "\x00\x00\x6c\x09\x06\x00\x00\x07\x0e\x21\x2c\x00");
 		if (reply.Mid(12) == KEven) {
 			_LIT8(KName, "\x00\x6c\x00\x09\x2a\x00\x07\x00\x0e\x22\x2c\x01"
 				"\x00\x53\x00\x69\x00\x6d\x00\x62\x00\x61"
 				"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
 				"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x01");
-			if (aChannel.Exchange(KNameRequest, KName) || CheckRecord(aChannel, 1, KDeliver))
+			if (aChannel.Exchange(KProviderNameRequest, KName) || CheckRecord(aChannel, 1, KDeliver))
 				return 9;
 			RDebug::Print(_L("SIM identity even"));
 		} else if (reply.Mid(12) == KOdd) {
-			_LIT8(KNoName, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0e\x22\x2c\x24");
 			TBuf8<16> empty(KEmpty);
 			empty[12] = 1;
-			if (aChannel.Exchange(KNameRequest, KNoName) || CheckRecord(aChannel, 1, empty))
+			if (aChannel.Exchange(KProviderNameRequest, KNoProviderName) || CheckRecord(aChannel, 1, empty))
 				return 10;
 			RDebug::Print(_L("SIM identity odd"));
 		}

@@ -1207,11 +1207,16 @@ void DSimServer::HandleRequest(const TIsiFrame& aRequest) {
 			data[1] = PinStatus();
 		} else if (operatorName) {
 			ReadOperatorName(iCard.iOns, data);
-		} else if (payload[0] == ESimProviderName && iCard.iSpn.Length() == 17) {
-			AppendSimName(iCard.iSpn.Mid(1), 17, data);
+		} else if (payload[0] == ESimProviderName) {
+			const TDesC8& spn = iCard.iSpn;
+			if (spn.Length() == 17 && spn[1] != 0 && spn[1] != 0xFF)
+				AppendSimName(spn.Mid(1), 17, data);
 			if (data[1] == ESimOk) {
-				data.Append(iCard.iSpn[0] & 1);
-				data.Append((iCard.iSpn[0] >> 1) & 1);
+				data.Append(spn[0] & 1);
+				data.Append(iCard.ServiceActive(ESpdiService) ? (spn[0] >> 1) & 1 : 1);
+			} else {
+				while (data.Length() < 38)
+					data.Append(0);
 			}
 		}
 		TSimMessage response = provider ? ESimProviderResp : ESimHomeZoneResp;

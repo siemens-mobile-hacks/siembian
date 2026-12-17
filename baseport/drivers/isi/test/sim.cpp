@@ -1,5 +1,6 @@
 #include <e32debug.h>
 #include "isc.h"
+#include "spn.h"
 #include "../emergency.h"
 #include "../simcsp.h"
 
@@ -93,19 +94,19 @@ static TInt CheckSim(RIscTest& aChannel) {
 		return 4;
 	request[21] = 0x46;
 	_LIT8(KMissingFile, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x0c\xbb\x64\x45\x00\x00\x00\x00");
-	if (aChannel.Exchange(request, KMissingFile) != KErrNone)
+	_LIT8(KDataUnavailable, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x0c\xbb\x64\x24\x00\x00\x00\x00");
+#ifdef TEST_INVALID_FILES
+	const TDesC8& expectedFileError = KDataUnavailable;
+#else
+	const TDesC8& expectedFileError = KMissingFile;
+#endif
+	if (aChannel.Exchange(request, expectedFileError))
 		return 5;
 	request[21] = 0x15;
-	if (aChannel.Exchange(request, KMissingFile) != KErrNone)
+	if (aChannel.Exchange(request, KMissingFile))
 		return 15;
-	_LIT8(KDataUnavailable, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x0c\xbb\x64\x24\x00\x00\x00\x00");
 	request[21] = 0x48;
-#ifdef TEST_ODD_CBMID
-	const TDesC8& expectedCbmid = KDataUnavailable;
-#else
-	const TDesC8& expectedCbmid = KMissingFile;
-#endif
-	if (aChannel.Exchange(request, expectedCbmid))
+	if (aChannel.Exchange(request, expectedFileError))
 		return 68;
 	request[21] = 0x07;
 	if (aChannel.Exchange(request, KMissingFile))
@@ -151,9 +152,7 @@ static TInt CheckSim(RIscTest& aChannel) {
 	badOperator[11] = 1;
 	if (aChannel.Exchange(badOperator, KBadOperator))
 		return 74;
-	_LIT8(KNameRequest, "\x00\x00\x6c\x09\x06\x00\x00\x07\x0e\x21\x2c\x00");
-	_LIT8(KNoName, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0e\x22\x2c\x24");
-	if (aChannel.Exchange(KNameRequest, KNoName))
+	if (aChannel.Exchange(KProviderNameRequest, KNoProviderName))
 		return 75;
 	_LIT8(KDynamicFlags, "\x00\x00\x6c\x09\x06\x00\x00\x07\x06\x29\x35\x00");
 	_LIT8(KNoDynamicFlags, "\x00\x6c\x00\x09\x06\x00\x07\x00\x06\x2a\x35\x24");

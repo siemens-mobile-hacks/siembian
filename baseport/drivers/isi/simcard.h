@@ -57,7 +57,8 @@ enum TSimServiceNumber {
 	EFdnService = 3,
 	ESmspService = 12,
 	EProactiveSimService = 29,
-	EMoSmsControlService = 37
+	EMoSmsControlService = 37,
+	ESpdiService = 56
 };
 
 const TInt KSimMaxCbmidSize = 254;

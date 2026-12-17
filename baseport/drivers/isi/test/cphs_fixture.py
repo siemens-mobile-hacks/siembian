@@ -9,7 +9,7 @@ files = {
     "3F00/7F20/6F14": {"data": "00411b141b6501" + "ff" * 25},
     "3F00/7F20/6F15": {"data": "01880240"},
     "3F00/7F20/6F48": {"data": "10011002" + "ff" * 250},
-    "3F00/7F20/6F46": {"data": "0153696d6261" + "ff" * 11},
+    "3F00/7F20/6F46": {"data": b"\x01ABCDEFGHIJKLMNOP".hex()},
 }
 if sys.argv[1:] == ["--before-update"]:
     files["3F00/7F40/6F9F"]["data"] = "a4"
@@ -17,6 +17,7 @@ if sys.argv[1:] == ["--before-update"]:
     files["3F00/7F20/6F13"]["data"] = "5a"
 elif sys.argv[1:] == ["--invalid-names"]:
     files = {
+        "3F00/7F20/6F48": {"data": "100110"},
         "3F00/7F20/6F14": {"data": "41ff42"},
         "3F00/7F20/6F46": {"data": "0153696d6261" + "ff" * 11, "invalidated": True},
     }

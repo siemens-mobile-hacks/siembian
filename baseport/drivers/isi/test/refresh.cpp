@@ -1,5 +1,6 @@
 #include <e32debug.h>
 #include "isc.h"
+#include "spn.h"
 #ifdef TEST_TRANSPORT
 #include "sms.h"
 #endif
@@ -99,7 +100,6 @@ static TInt CheckRefresh(RIscTest& aChannel) {
 #endif
 	_LIT8(KSelection, "\x00\x00\x6c\x5a\x12\x00\x00\x07\xc7\x12\x00\x09\xd3\x07\x82\x02\x01\x81\x90\x01\x02\x00\x00\x00");
 	_LIT8(KSelected, "\x00\x6c\x00\x5a\x0a\x00\x07\x00\xc7\x13\x00\x00\x90\x00\x00\x00");
-	_LIT8(KNameRequest, "\x00\x00\x6c\x09\x06\x00\x00\x07\x0e\x21\x2c\x00");
 #ifdef TEST_REFRESH_MULTIPLE
 	_LIT8(KRefresh, "\x00\x6c\x00\x5a\x26\x00\x07\x00\x02\x10\x00\x00\x00\x1c"
 		"\xd0\x18\x81\x03\x02\x01\x01\x82\x02\x81\x82\x92\x0d\x02"
@@ -119,7 +119,7 @@ static TInt CheckRefresh(RIscTest& aChannel) {
 		"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"
 		"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x01");
 	TBuf8<48> name(KName);
-	if (aChannel.Exchange(KNameRequest, name))
+	if (aChannel.Exchange(KProviderNameRequest, name))
 		return 11;
 	_LIT8(KOperator, "\x00\x00\x6c\x09\x06\x00\x00\x07\x0e\x33\x3e\x00");
 	_LIT8(KOperatorName, "\x00\x6c\x00\x09\x38\x00\x07\x00\x0e\x34\x3e\x01"
@@ -131,8 +131,7 @@ static TInt CheckRefresh(RIscTest& aChannel) {
 	if (aChannel.Exchange(KDisplayRequest, KNoDisplayList))
 		return 12;
 #else
-	_LIT8(KNoName, "\x00\x6c\x00\x09\x06\x00\x07\x00\x0e\x22\x2c\x24");
-	if (aChannel.Exchange(KNameRequest, KNoName))
+	if (aChannel.Exchange(KProviderNameRequest, KNoProviderName))
 		return 13;
 	_LIT8(KRefresh, "\x00\x6c\x00\x5a\x1e\x00\x07\x00\x02\x10\x00\x00\x00\x16"
 		"\xd0\x12\x81\x03\x02\x01\x01\x82\x02\x81\x82\x92\x07\x01\x3f\x00\x7f\x20\x6f\x05\x90\x00");
@@ -197,7 +196,7 @@ static TInt CheckRefresh(RIscTest& aChannel) {
 			return 70;
 		provider[16] = 2 + (i & 1);
 		name[46] = i & 1;
-		if (aChannel.Exchange(KNameRequest, name))
+		if (aChannel.Exchange(KProviderNameRequest, name))
 			return 14;
 		if (aChannel.Exchange(readProvider, provider))
 			return 10;
