@@ -47,9 +47,9 @@ Implementation checklist for [KSimRequests](baseport/drivers/isi/sim.cpp):
 - [x] Match 29/35 with exactly two payload bytes and preserve the transaction in 2A. The sim and als guests cover short and long requests, an unknown service and nonzero padding.
 - [x] Verify 2A/35 at the ISI boundary. The startup, refreshfailed, simpin, blocked, unrecoverable and sim guests cover disconnected (06), rejected (07), PIN required (02), PIN blocked (22), exhausted PUK (23) and missing data (24).
 - [x] Verify the RM-170 response field in the original TSY. Exercise both lines and missing flags with a subsequent GSM file read. At 0xf81be3ac the TSY maps wire 01 to ETel value 0 and 00 to value 1.
-- [ ] Keep the existing PN_PHONE_INFO 1B/02 product-profile query independent. Product support for ALS and the selected line on the card are different. Do not invent a selected line or enable writes without evidence.
+- [x] Keep PN_PHONE_INFO 1B/02 independent. The cphswrite guest checks the same disabled product flag with the auxiliary line selected and after switching to primary.
 - [x] Query the auxiliary line before card status and check the same request after loss of the card in the same refreshabsent build.
-- [ ] Verify both request orderings in the original E50 clients, including prefetch before DosServer asks for the line.
+- [x] Verify both request orderings in the original E50 clients, including prefetch before DosServer asks for the line.
 
 RM-170 RAP3 dispatch entry 30DDD0 selects constructor 2DDC08. The
 selector at 2DDB30 and read handler at 2DDB4C ignore request byte 3.
@@ -57,6 +57,28 @@ In Unicorn with mocked file reads, all 256 trailing values for each of
 A4 and A5 produced the same line bit for that file. Only the transaction
 and service bytes were read by these routines. This verifies padding
 behavior for 35 only. Simba still checks the request length.
+
+#### DosServer request ordering
+
+The same diagnostic RM-170 v07.36 hybrid at `52c5b2f` booted from the
+same initialized C: snapshot for each row, with GSM off and no SD.
+Temporary probes recorded DSession::Send, the ARM MessageComplete path
+in cipc.cia and the ISI router's Route and Deliver calls. The client
+and message slot matched across each send and completion. Values below
+are kernel ticks since boot except for the hexadecimal 2A/35 status.
+
+| Card | IPC 1000019 send → complete | IPC 20026 send → complete | 29/35 request → reply | Status |
+| --- | --- | --- | --- | --- |
+| Absent | 4759 → 4761 | 4763 → 4765 | 4764 → 4765 | 06 |
+| Auxiliary line (cphs_fixture.py --auxiliary) | 4981 → 5024 | 5025 → 5027 | 5023 → 5023 | 01 |
+| Default virtual SIM without dynamic flags | 4674 → 4717 | 4718 → 4720 | 4716 → 4716 | 24 |
+
+Without a card the line request followed DosServer's 20026. Both
+card-present boots fetched the line before 1000019 completed. The
+exchange used channel 7 and transaction 06 in all three runs. Both
+IPCs completed with result 0. GetALSLine took two ticks (6 ms) in
+each run, including when no line data was available. This measures
+IPC completion only. The probes were removed after the experiment.
 
 #### SetALSLine
 

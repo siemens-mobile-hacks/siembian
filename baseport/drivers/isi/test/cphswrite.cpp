@@ -8,12 +8,18 @@ static TInt CheckUpdates(RIscTest& aChannel) {
 	_LIT8(KLine, "\x00\x00\x6c\x09\x06\x00\x00\x07\x19\x29\x35\x00");
 	_LIT8(KAuxiliary, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x19\x2a\x35\x01\x00\x00\x00\x00");
 	_LIT8(KPrimary, "\x00\x6c\x00\x09\x0a\x00\x07\x00\x19\x2a\x35\x01\x01\x00\x00\x00");
+	_LIT8(KProfile, "\x00\x00\x6c\x1b\x0e\x00\x00\x07\x00\x02\x00\x01\x47\x08\x00\x01\x01\x00\x00\x00");
+	_LIT8(KAlsOff, "\x00\x6c\x00\x1b\x0e\x00\x07\x00\x00\x03\x00\x01\x47\x08\x00\x01\x01\x00\x00\x00");
 	TBuf8<16> line(KSet);
 	line[13] = 0;
 	if (aChannel.Exchange(line, KFailed) || aChannel.Exchange(KLine, KAuxiliary))
 		return 7;
+	if (aChannel.Exchange(KProfile, KAlsOff))
+		return 11;
 	if (aChannel.Exchange(KSet, KWrittenLine) || aChannel.Exchange(KLine, KPrimary))
 		return 8;
+	if (aChannel.Exchange(KProfile, KAlsOff))
+		return 12;
 	line.Copy(KSet);
 	line[12] = 0;
 	if (aChannel.Exchange(line, KWrittenLine) || aChannel.Exchange(KLine, KAuxiliary))
