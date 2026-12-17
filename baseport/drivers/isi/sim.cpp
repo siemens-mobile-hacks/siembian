@@ -64,6 +64,7 @@ enum TSimService {
 	ESimCardStatus = 0x00,
 	ESimPin = 0x01,
 	ESimRegister = 0x01,
+	ESimUnregister = 0x02,
 	ESimWriteFlags = 0x01,
 	ESimReadFlags = 0x02,
 	ESimWriteIndicators = 0x03,
@@ -1241,9 +1242,9 @@ void DSimServer::HandleRequest(const TIsiFrame& aRequest) {
 		return;
 	}
 	const TUint8* payload = aRequest.iData + EIsiData;
-	if (message == ESimRegistrationReq && (!length || payload[0] == ESimRegister)) {
+	if (message == ESimRegistrationReq && (!length || payload[0] == ESimRegister || payload[0] == ESimUnregister)) {
 		TBuf8<2> data;
-		data.Append(length ? ESimRegister : ESimNoService);
+		data.Append(length ? payload[0] : ESimNoService);
 		data.Append(length >= 2 ? ESimNotOk : ESimUnknownService);
 		IsiRouter::Reply(aRequest, ESimRegistrationResp, data);
 		return;

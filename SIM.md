@@ -541,9 +541,11 @@ and 2DFC0C run before list validation. Responses below start at the transaction.
 | Captured request, truncated by one pair, zero count or first identifier 00 | `06 E5 01 1C` |
 | `06 E4 01` | `06 E5 01 FA` |
 | `06 E4` | `06 E5 FA FA` |
+| `06 E4 02 00` or `06 E4 02 FF` | `06 E5 02 1C` |
+| `06 E4 02` | `06 E5 02 FA` |
 
-Simba implements this failure path for service 01. A successful registration
-would require keeping the list for the client as RAP3 does at 2D5662.
+Simba implements the unavailable backend replies for registration (01)
+and removal (02). Both guest profiles also check the two removal lengths.
 D4 still receives F0 while the card data for 0070 remains unknown.
 
 Two RM-170 boots from the same initialized C: with a virtual SIM traced
@@ -552,6 +554,37 @@ and the updated server delivered `E5 01 1C` (message and first two payload
 bytes). This verifies ISI delivery only. The trace did not show a matching
 ETel completion for 1000666. The sim and simodd guests check the complete
 startup reply and both short headers.
+
+### E4 client lists in RAP3
+
+With backend byte 27 set to one, the same Unicorn probe used synthetic
+client IDs 7 and 8, a scratch allocator and no-op release functions.
+Both clients registered the startup list and received `E5 01 01`.
+Removing the last pair from client 7's request without changing its count
+returned `E5 01 1C` and preserved both lists. A valid replacement with
+one pair `03 01` changed only client 7. The list head is at backend offset 4.
+Each node holds the next pointer at 4, a copy of the pairs through a pointer
+at 12, the count at 27 and a 16-bit client ID at 28.
+
+Service 02 at 2DFCE2 calls 2D56A8. Sending `E4 02 00` twice for client 8
+returned `E5 02 01` both times and left client 7 intact. Removing client 7
+then emptied the list. These results cover explicit removal only.
+
+The constructor at 2D5FD2 selects 87 static entries at 30D574. With no
+dynamic entries, 2D5C98 expands the first byte of each startup pair as
+follows and carries the second byte into each match record.
+
+| Selector | Internal IDs |
+| --- | --- |
+| 22 | 0BBE, 0BBF |
+| 24 | 0BC2, 0BC3 |
+| 03 | 0132 |
+| 23 | 0000 |
+
+Passing those six IDs followed by 3412 to 2D5D2A with the original client
+list produced six matches at node offset 20, zero at offset 16 and state 3
+at offset 26. The probe stopped before any notification delivery. The IDs
+are internal to RAP3. Their mapping to card files remains open.
 
 ## Customer service profile
 
