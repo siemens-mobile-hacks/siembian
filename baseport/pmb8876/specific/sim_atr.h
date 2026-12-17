@@ -1,6 +1,7 @@
 #ifndef PMB8876_SIM_ATR_H
 #define PMB8876_SIM_ATR_H
 
+const TUint KSimErrors = SIM_STAT_OVRRUN | SIM_STAT_PARINT;
 const TUint32 KSimAtrStartUs = 1000000;
 const TUint32 KSimCardClockKHz = 3250;
 const TUint32 KSimAtrFormatUs = (9600u * 372 * 1000 + KSimCardClockKHz - 1) / KSimCardClockKHz;
@@ -28,6 +29,21 @@ inline TInt SimAtrLength(const TUint8* aAtr, TInt aCount) {
 		if (format & 15)
 			return KErrNotSupported;
 	}
+}
+
+inline TInt SimAtrResult(TInt aWait, TUint aStatus, const TUint8* aAtr, TInt aCount, TInt aCapacity) {
+	if (aWait != KErrNone && aWait != KErrTimedOut)
+		return aWait;
+	if ((aStatus & KSimErrors) || aCount > aCapacity)
+		return KErrCorrupt;
+	if (aWait == KErrTimedOut)
+		return aCount ? KErrTimedOut : KErrNotFound;
+	TInt length = SimAtrLength(aAtr, aCount);
+	if (length < 0)
+		return length;
+	if (length != aCount)
+		return KErrCorrupt;
+	return KErrNone;
 }
 
 class TSimAtrTimer {

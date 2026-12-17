@@ -199,6 +199,21 @@ g++ -std=c++11 -Wall -Wextra -Werror tools/test-sim-atr.cpp -o build/test-sim-at
 build/test-sim-atr
 ```
 
+### Receive errors at the ATR deadline
+
+After masking and disabling the receive interrupt, the driver checks the final SIM_STAT
+and byte count. A parity error, hardware overrun or count beyond the receive buffer
+returns KErrCorrupt even if the last poll timed out. A clean timeout with zero bytes
+returns KErrNotFound. A partial response retains KErrTimedOut. If the wait returned KErrBadPower, that result takes priority.
+
+The host regression supplies the final status bits directly. The virtual SIM does not
+inject parity faults. In the emulator, refreshfailed with 3B10 and refreshabsent with a
+1,200,000 µs delay checked rejection and disconnection respectively. The transport guest
+reopened the card and read records after a dropped write response. This exercises reuse
+of the DMA channel. The driver allocates that channel only after a successful ATR.
+On failed activation the card layer deletes the driver, which unbinds the interrupt
+and requests supply shutdown. The tests do not measure the supply voltage.
+
 ## Read-only PIN status
 
 RM-170 NOKIATSY sends PN_SIM 09 with 97 00 at f81bf28c. The 0A handler at

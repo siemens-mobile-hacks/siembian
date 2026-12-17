@@ -9,7 +9,6 @@ const TInt KSimMaxResponse = 256;
 const TInt KSimClockDivider = 4;
 const TInt KSimDefaultBrf = 372 / 4;
 const TInt KSimRxSpacing = 0x28;
-const TUint KSimErrors = SIM_STAT_OVRRUN | SIM_STAT_PARINT;
 const TUint KSimClear = SIM_ICR_ERR | SIM_ICR_IN | SIM_ICR_OK;
 
 DPmb8876Sim::~DPmb8876Sim() {
@@ -117,17 +116,9 @@ TInt DPmb8876Sim::Activate() {
 	r = WaitForAtr();
 	SIM_IMSC = 0;
 	Interrupt::Disable(VIC_SIM_OK_IRQ);
-	if (r == KErrTimedOut && !iAtrLength)
-		return KErrNotFound;
+	r = SimAtrResult(r, SIM_STAT, iAtr, iAtrLength, sizeof(iAtr));
 	if (r != KErrNone)
 		return r;
-	if ((SIM_STAT & KSimErrors) || iAtrLength > (TInt)sizeof(iAtr))
-		return KErrCorrupt;
-	TInt length = SimAtrLength(iAtr, iAtrLength);
-	if (length < 0)
-		return length;
-	if (length != iAtrLength)
-		return KErrCorrupt;
 
 	SIM_IRQEN = SIM_IRQEN_ENOVR | SIM_IRQEN_ENT0END;
 	SIM_CON = (SIM_CON | SIM_CON_SIMT0) & ~(SIM_CON_ERROFF | SIM_CON_RPTOFF);
