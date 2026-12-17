@@ -143,6 +143,7 @@ enum TSimStatus {
 	ESimEndOfBook = 0x16,
 	ESimFdnEnabled = 0x19,
 	ESimFdnDisabled = 0x1A,
+	ESimNotOk = 0x1C,
 	ESimNoPinRequired = 0x20,
 	ESimPinBlocked = 0x22,
 	ESimPinPermanentlyBlocked = 0x23,
@@ -1046,13 +1047,13 @@ static TSimStatus UpdateCphsFlags(TSimCard& aCard, TSimService aService, const T
 }
 
 static void AppendCphsFlags(TDes8& aReply, TSimCphsBlock aBlock, const TDesC8& aFile) {
+	TUint8 service = aReply[0];
+	aReply.FillZ(aFile.Length() ? 14 : 6);
+	aReply[0] = service;
 	if (!aFile.Length()) {
-		aReply.Append(ESimDataNotAvailable);
+		aReply[1] = ESimNotOk;
 		return;
 	}
-	TUint8 service = aReply[0];
-	aReply.FillZ(14);
-	aReply[0] = service;
 	aReply[1] = ESimOk;
 	aReply[5] = 1;
 	aReply[6] = aBlock >> 8;

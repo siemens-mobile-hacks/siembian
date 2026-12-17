@@ -304,12 +304,59 @@ ISIMSG at f81a3566 and f81a35fe places the count at frame byte 15 and the first 
 
 With initialized C: and GSM off, the E50 issued 2D twice and 2B once. Replies at ticks 4796, 4884 and 4885 had status 01 and length 18. The Offline confirmation was visible at STM 36.82 s. At 71.76 s standby displayed “New voice message”, the voicemail icon and a line 2 forwarding icon. Exit and F5 reached Menu. The existing FaxModem exception recurred. Release 4 records remain unverified.
 
-### Outstanding voicemail notification
+### Missing indicator files on RM-170 v07.36
 
-With the RM-170 CPHS fixture, stop the emulator while the voicemail
-popup is visible. Boot the same writable C: with a different subscriber
-and no CPHS files. The standby icons and voicemail row clear, but the
-previous popup can reappear. Exit dismisses it.
+The RAP3 code in RM170p_0736.C01 distinguishes failed reads from
+successfully read inactive flags. Offsets below refer to the NOR image
+assembled at the FPSX block addresses, before the Symbian ROM.
+
+| Request | Dispatch table | Thumb handler | CPHS file | Reply after both reads fail |
+| --- | --- | --- | --- | --- |
+| 2B/02 | 30DE00, 30DE48 | 2DD88E | 6F11 | `2C 02 1C 00 00 00 00` |
+| 2D/04 | 30DE08, 30DE58 | 2DD5B8 | 6F13 | `2E 04 1C 00 00 00 00` |
+
+Both handlers first try a record read at 2CE640, then a transparent file
+read at 2CEB6A. The failure paths at 2DD974 and 2DD722 set status 1C
+(SIM_SERV_NOT_OK) with no subblocks. The fixed part is eight bytes
+including the transaction byte. Running the handlers in Unicorn with
+stubbed file operations reproduced both results. No physical phone was used. The [SIM guest](baseport/drivers/isi/test/sim.cpp)
+checks the full ISI frames for the default virtual SIM.
+
+NOKIADSY at F81B6668 accepts only status 01 for 2C/02. In the hybrid,
+both the previous 24 and the corrected 1C produced KErrNotSupported
+(−5) and an initial voicemail status of KErrUnknown (−19). With an
+actual 6F11 containing 55 55, the DSY returned success and NcnList read
+status 1, clearing the notes. Reporting inactive flags for a missing
+file would incorrectly advertise card support.
+
+### Voicemail notification after a SIM change
+
+On RM-170 v07.36, stop the emulator with the line 1 voicemail popup
+open on subscriber A using the short CPHS profile. Restore the same
+writable C: snapshot before each boot. Avkon restores the saved note
+(0283D010) from softnote.dat. With the corrected modem response and
+the original NcnList, the final display depends on the subscriber
+and the availability of the voicemail file.
+
+| Virtual SIM | Key 100052EA | Voicemail 100052E3 | Standby |
+| --- | --- | --- | --- |
+| A with active 6F11 | 1 | 3 | Line 1 note reissued and row visible |
+| A without 6F11 | 1 | −19 | Restored note and generic voicemail row |
+| B without 6F11 | 2 | −19 | Restored note only |
+| No SIM, no key presses | Change handler skipped | −19 | Restored note and generic voicemail row |
+
+At F94F056C the startup code compares 100052EA with 2. On B,
+F94EF5B4 received true. Neither missing-file boot reached the
+voicemail cleanup at F94EF568. After selecting Switch off! on A,
+B started without the note. The note had already disappeared from
+view while selecting the power menu item, so this run does not
+isolate the effect of shutdown itself.
+
+NcnList reads the voicemail status key 100052E3 at startup. When the
+value is KErrUnknown, the original branch at F94F05CA skips both
+publication and the notification update. Simba preserves this behavior.
+Exit dismisses the restored popup. Forcing cleanup on every unknown
+status would also discard notifications for an unchanged subscriber.
 
 ### CPHS updates
 
