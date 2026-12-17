@@ -18,7 +18,6 @@ enum TSimInstruction {
 };
 
 enum TCphsFlag {
-	ECphsUnknown = 0,
 	ECphsInactive = 0x05,
 	ECphsActive = 0x0A
 };
@@ -358,15 +357,10 @@ TInt TSimCard::UpdateCphsFlags(TSimFile aFile, const TDesC8& aFlags) {
 		return KErrNotFound;
 
 	TBuf8<2> updated(current);
-	for (TInt i = 0; i < aFlags.Length(); ++i) {
+	for (TInt i = 0; i < 2 * current.Length(); ++i) {
 		TUint8 flag = aFlags[i];
 		TInt shift = (i & 1) * 4;
 		TInt offset = i / 2;
-		if (offset >= current.Length()) {
-			if (flag != ECphsUnknown && flag != ECphsInactive)
-				return KErrNotSupported;
-			continue;
-		}
 		if (flag == ((current[offset] >> shift) & 0x0F))
 			continue;
 		if (flag != ECphsInactive && flag != ECphsActive)

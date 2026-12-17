@@ -412,9 +412,21 @@ status would also discard notifications for an unchanged subscriber.
 
 ### CPHS updates
 
-E50 code at f81b5eaa builds 2B/01 with one 12-byte 01A4 block. The writer at f81c182e builds 2D/03 with 01A6. The first uses 01 in the block status byte and the second uses 00. Both place the four flags at the same offsets. Require WriteDeviceData for updates and ReadDeviceData for queries. The card layer selects DF GSM and the target EF, checks the structure and exact size, then uses UPDATE BINARY at offset zero. Only changed flags may introduce 05 or 0A. A one-byte file cannot enable fax or data. No automatic retry follows an uncertain transfer. The flags affect the SIM display state only. Network forwarding and voicemail configuration are separate operations.
+E50 code at f81b5eaa builds 2B/01 with one 12-byte 01A4 block. The writer at f81c182e builds 2D/03 with 01A6. The first uses 01 in the block status byte and the second uses 00. Both place the four flags at the same offsets. Require WriteDeviceData for updates and ReadDeviceData for queries. The card layer selects DF GSM and the target EF, checks the structure and exact size, then uses UPDATE BINARY at offset zero. Simba accepts 05 or 0A for changed flags in the stored bytes. On a one-byte file, ignore fax and data in the request and report both as unknown on readback. No automatic retry follows an uncertain transfer. The flags affect the SIM display state only. Network forwarding and voicemail configuration are separate operations.
 
-Generate the disposable initial state with `python3 baseport/drivers/isi/test/cphs_fixture.py --before-update >build/simcheck-cphs.json`. Boot [cphswrite](baseport/drivers/isi/test/cphswrite.cpp) with that storage, then boot [cphs](baseport/drivers/isi/test/cphs.cpp) with the same file. Run `python3 baseport/drivers/isi/test/cphs_fixture.py --verify build/simcheck-cphs.json` to check 6F11 changed from A55A to 5AA5 and 6F13 from 5A to A5 while 6F15, 6F46 and 6F48 stayed intact. The write test runs on a disposable virtual SIM only. Direct ISI tests cover these updates. The original E50 UI has only been verified for reading.
+RAP3 dispatch entries 30DE50 and 30DE60 select the writers at 2DD9BE
+and 2DD3F2. The CPHS paths at 2DDA70 and 2DD52C limit the write to
+the first one or two bytes of the file. With the original Thumb code
+in Unicorn and simulated file operations, flags 05 0A 0A 05 produced
+A5 for a one-byte file and A5 5A for a two-byte file. Both handlers
+returned 01 on success and 1C on missing files or failed writes.
+The simpin guest checks missing files after PIN verification. The
+cphswrite guest checks the immediate readback of A5 as 05 0A 00 00.
+
+Generate the disposable initial state with `python3 baseport/drivers/isi/test/cphs_fixture.py --before-update >build/simcheck-cphs.json`. Boot [cphswrite](baseport/drivers/isi/test/cphswrite.cpp) with that storage, then boot [cphs](baseport/drivers/isi/test/cphs.cpp) with the same file. Run `python3 baseport/drivers/isi/test/cphs_fixture.py --verify build/simcheck-cphs.json` to check 6F11 changed from A55A to 5AA5 and 6F13 from 5A to A5 while 6F15, 6F46 and 6F48 stayed intact. The write test runs on a disposable virtual SIM only. Direct ISI tests cover these updates. After verification, shortening only CBMID to 10011002 and booting
+RM-170 with this storage showed a line 1 voicemail notification and
+the line 2 forwarding icon. Both indicators remained on standby after
+dismissing the popup. The writes came from the ISI guest.
 
 ## SIM contacts
 
@@ -1065,7 +1077,7 @@ and reached standby. Incoming broadcast delivery and SAT envelopes remain open.
 | Identity and files | 1D/1E IMSI, 21/22 provider name, 33/34 operator name, BA/BB whole-file and ranged reads of LP 6F05, ONS 6F14, SST 6F38, SPN 6F46 and CBMID 6F48 under 3F00/7F20. 3B/3C compares the last subscriber. Recent SIMs are tracked across ordinary RM-170 boots. | S60 Contacts after PIN verified for new, unchanged and returning subscribers. SPN length, denied reads and TSY display flags verified. Standby rendering requires network registration. |
 | PIN and lock state | PIN1 verification, change, enable/disable, PUK1 recovery, retry count and blocked reporting. PIN state is separate from ability to read protected files. | PIN enablement remains set after successful verification. PIN2 change and PUK2 recovery passed on virtual storage. PIN2-protected FDN changes passed in Contacts. One card operation per valid user action, no automatic retry after uncertain completion. Keep capability checks and clear sensitive buffers. |
 | Phonebook | DF TELECOM record reads, capacity, ADN import, individual updates and full ADN deletion, EXT1/EXT2 reads and writes, FDN status, switching and entry updates, own number reads. | Access with b3 set on invalidated EF_ADN passed across restart. Interrupted S60 edit preserved the old contact. Manual retry, delete and new contact passed. |
-| SMS and indicators | PN_SMS multi-record parameter reads, writes and missing service in emulation. 2B/2C and 2D/2E read and update CPHS files in emulation. | SMS status changes and empty slots verified on disposable cards. Check unavailable storage on a card without EF_SMS. Verify message waiting and forwarding indicators in S60. |
+| SMS and indicators | PN_SMS multi-record parameter reads, writes and missing service in emulation. 2B/2C and 2D/2E read and update CPHS files in emulation. | SMS status changes and empty slots verified on disposable cards. Check unavailable storage on a card without EF_SMS. S60 displayed both CPHS indicators after guest writes. |
 | SIM Toolkit | S60 opens the virtual SIM menu and displays Info. The guest exercises terminal profile, FETCH, ENVELOPE and terminal response. | Verify failed reads and recovery. Check absent features against SST and the original SIMATKTSY. |
 
 The virtual card model in the sibling emulator, `qemu/hw/smartcard/gsm-sim.c`, includes DF TELECOM, ADN, FDN, MSISDN, SMS, SMSP, SST and AD. SPN, CBMID and CPHS are optional storage entries. The optional Orange dynamic flags file also enables DF 7F40. The current guest [card code](baseport/drivers/isi/simcard.h) also reads linear EF_SMS, EF_SMSP, EF_ADN, EF_FDN and EF_MSISDN records. Keep file operations serialized across SELECT and the following command.

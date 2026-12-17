@@ -1042,9 +1042,7 @@ static TSimStatus UpdateCphsFlags(TSimCard& aCard, TSimService aService, const T
 	TInt r = aCard.UpdateCphsFlags(waiting ? EVoiceMessageWaiting : ECallForwarding, TPtrC8(aData + 10, 4));
 	if (r == KErrNone)
 		return ESimOk;
-	if (r == KErrNotFound)
-		return ESimDataNotAvailable;
-	return r == KErrArgument ? ESimInvalidFile : ESimUpdateImpossible;
+	return r == KErrArgument ? ESimInvalidFile : ESimNotOk;
 }
 
 static void AppendIdentity(TDes8& aReply, const TDesC8& aIdentity, TInt aSize) {
