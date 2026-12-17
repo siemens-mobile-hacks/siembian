@@ -9,10 +9,11 @@ linkas				isi.dll
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 sourcepath			../pmb8876/specific
 source				pmb8876_sim.cpp
 sourcepath			specific
-source				board_sim.cpp
+source				board_sim.cpp board_lights.cpp
 userinclude ../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/include/kernel
 sourcepath ../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/kernel
 source sha256.cpp

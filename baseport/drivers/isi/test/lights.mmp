@@ -1,0 +1,8 @@
+target isilightstest.exe
+targettype exe
+sourcepath .
+source lights.cpp
+library euser.lib
+capability WriteDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

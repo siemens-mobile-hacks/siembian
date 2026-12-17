@@ -119,7 +119,7 @@ static DMutex* PasicLock;
 static TUint8 PasicShadow[KPasicShadowCount];
 static TPasicFamily PasicFamily = EPasicFamilyUnknown;
 static TInt PasicRevision;
-static TInt PasicSliMode;
+static TInt PasicSliMode = KErrNotReady;
 static TBool LightBoostOn;
 static const TSiemensModel* PasicModel;
 
@@ -565,6 +565,8 @@ EXPORT_C TInt Pasic::SetRegister(TUint aRegister, TUint8 aValue) {
 	if (aRegister >= KPasicShadowCount)
 		return KErrArgument;
 	TPasicLock lock;
+	if (aRegister == D1094XX_LIGHT_CONTROL || (aRegister >= D1094XX_LED_PATTERN_1 && aRegister <= D1094XX_LED_PATTERN_5))
+		PasicSliMode = KErrNotReady;
 	if (IsChangedBitwise(aRegister)) {
 		TUint8 changeable = ~FixedBits(aRegister);
 		return ChangeBits(aRegister, ~aValue & changeable, aValue & changeable);
@@ -604,18 +606,18 @@ EXPORT_C TInt Pasic::SetSliMode(TInt aMode) {
 	if (PasicFamily != EPasicFamilyMozart6 && PasicFamily != EPasicFamilyTwigo6)
 		return KErrNotSupported;
 	TPasicLock lock;
+	if (aMode < 0 || aMode > KSliModeKeep)
+		return KErrArgument;
 	if (aMode == PasicSliMode || aMode == KSliModeKeep)
 		return KErrNone;
-	if (aMode < 0 || aMode >= (TInt) sizeof(KSliModeLightControl))
-		return KErrArgument;
 
-	PasicSliMode = aMode;
 	SetShadowField(D1094XX_LIGHT_CONTROL, KLightControlOutput0 | D1094XX_LIGHT_CONTROL_LED1_EN,
 		KSliModeLightControl[aMode]);
 	memcpy(&PasicShadow[D1094XX_LED_PATTERN_1], KSliModePatterns[aMode], KPasicLedPatternCount);
 	TInt r = WriteShadow(D1094XX_LIGHT_CONTROL);
 	for (TUint reg = D1094XX_LED_PATTERN_1; r == KErrNone && reg <= D1094XX_LED_PATTERN_5; ++reg)
 		r = WriteShadow(reg);
+	PasicSliMode = r == KErrNone ? aMode : KErrNotReady;
 	return r;
 }
 
@@ -634,6 +636,7 @@ EXPORT_C TInt Pasic::SetControlOutput(TPasicControlOutput aOutput, TBool aHigh) 
 		case EPasicOutport:
 			return SetEnableBits(D1094XX_OUTPORT_CONTROL, D1094XX_OUTPORT_CONTROL_LEVEL, aHigh);
 		case EPasicLightControl0:
+			PasicSliMode = KErrNotReady;
 			return SetEnableBits(D1094XX_LIGHT_CONTROL, KLightControlOutput0, aHigh);
 		case EPasicLightControl2:
 			if (PasicModel->iVboostTopology == EVboostLightControl)
