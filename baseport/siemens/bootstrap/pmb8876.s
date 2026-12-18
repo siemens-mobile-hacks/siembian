@@ -189,6 +189,8 @@ GetHwBanks	ROUT
 		HW_MAPPING	KHwBaseCapcom1,	1,	HW_MULT_4K
 		HW_MAPPING	KHwSramBase,	2,	HW_MULT_4K
 		HW_MAPPING	KHwRestartPage,	1,	HW_MULT_4K
+		HW_MAPPING	KHwBaseSccu,	1,	HW_MULT_4K
+		HW_MAPPING	KHwSleepPage,	1,	HW_MULT_4K
 		DCD		0
 
 ;*******************************************************************************

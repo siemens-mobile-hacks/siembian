@@ -41,3 +41,4 @@ EXPORTS
 	_ZN13RealTimeClock9IsTimeSetEv @ 40 NONAME
 	_ZN11Pmb8876Assp18MeasureAdcSequenceEPK8TAdcStepi @ 41 NONAME
 	_ZN11Pmb8876Assp14SetClockActiveE13TPmb8876Clocki @ 42 NONAME
+	_ZN11Pmb8876Assp9InitSleepEv @ 43 NONAME

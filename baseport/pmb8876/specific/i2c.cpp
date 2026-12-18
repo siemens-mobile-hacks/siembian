@@ -2,6 +2,7 @@
 #include <drivers/iic.h>
 #include <drivers/iic_channel.h>
 #include <pmb8876.h>
+#include <pmb8876_assp.h>
 
 const TUint32 KI2cClcRmc = 4;
 const TUint32 KI2cFdivDec = 0x3D;
@@ -130,6 +131,7 @@ TInt DPmb8876I2c::DoRequest(TIicBusTransaction* aTransaction) {
 	TInt r = StartSlaveTimeOutTimer(config.iTimeoutPeriod);
 	if (r != KErrNone)
 		return r;
+	Pmb8876Assp::SetClockActive(EClockI2c, ETrue);
 	StartTransfer();
 	return KErrNone;
 }
@@ -243,6 +245,7 @@ void DPmb8876I2c::TransferEndDfc(TAny* aPtr) {
 	}
 	me.iTransaction = NULL;
 	me.CancelTimeOut();
+	Pmb8876Assp::SetClockActive(EClockI2c, EFalse);
 	me.CompleteRequest(me.iResult);
 }
 
@@ -254,6 +257,7 @@ TInt DPmb8876I2c::HandleSlaveTimeout() {
 	I2C_RUNCTRL = I2C_RUNCTRL_RUN;
 	ResetPacket();
 	iTransaction = NULL;
+	Pmb8876Assp::SetClockActive(EClockI2c, EFalse);
 	return KErrTimedOut;
 }
 

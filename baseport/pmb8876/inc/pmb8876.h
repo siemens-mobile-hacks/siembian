@@ -35,6 +35,11 @@ const TLinAddr KHwBaseCapcom0 = KPrimaryIOBase + 42 * KHwLinSeparation;
 const TLinAddr KHwBaseCapcom1 = KPrimaryIOBase + 43 * KHwLinSeparation;
 const TLinAddr KHwBaseSram = KPrimaryIOBase + 44 * KHwLinSeparation;		// First two pages
 
+const TLinAddr KHwBaseSccu = KPrimaryIOBase + 47 * KHwLinSeparation;
+const TLinAddr KHwSleepPage = KPrimaryIOBase + 48 * KHwLinSeparation;
+
+#undef SCCU_BASE
+#define SCCU_BASE	KHwBaseSccu
 #undef STM_BASE
 #define STM_BASE	KHwBaseStm
 #undef SIM_BASE

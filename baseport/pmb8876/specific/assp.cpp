@@ -21,7 +21,6 @@ EXPORT_C void Pmb8876Assp::Init1() {
 	RTC_CLC = KRtcClcRmc << MOD_CLC_RMC_SHIFT;
 	Kern::SetInitialTimeHandler(Pmb8876RtcInitialTime);
 	Pmb8876ClockInit();
-	SetClockActive(EClockUsart0, USART_CON(USART0) & USART_CON_CON_R);
 
 	TInt r = Interrupt::Bind(VIC_TPU_INT0_IRQ, MsTimerTick, this);
 	if (r != KErrNone)
@@ -87,7 +86,6 @@ EXPORT_C TInt Pmb8876Assp::ClaimDebugUart() {
 		return KErrNotReady;
 	}
 	DebugUartClaimed = ETrue;
-	SetClockActive(EClockUsart0, EFalse);
 	DebugControl = USART_CON(USART0);
 	DebugReload = USART_BG(USART0);
 	DebugFraction = USART_FDV(USART0);
@@ -105,9 +103,14 @@ EXPORT_C void Pmb8876Assp::ReleaseDebugUart() {
 	USART_CON(USART0) = DebugControl;
 	USART_RXFCON(USART0) = DebugRxFifo | USART_RXFCON_RXFFLU;
 	USART_TXFCON(USART0) = DebugTxFifo | USART_TXFCON_TXFFLU;
-	SetClockActive(EClockUsart0, DebugControl & USART_CON_CON_R);
 	DebugUartClaimed = EFalse;
 	NKern::RestoreInterrupts(irq);
+}
+
+TBool Pmb8876Usart0Active() {
+	if (USART_FSTAT(USART0) & USART_FSTAT_TXFFL)
+		return ETrue;
+	return (GPIO_PIN(GPIO_USART0_TXD) & (GPIO_OS | GPIO_PS)) == GPIO_OS_ALT0;
 }
 
 EXPORT_C void Pmb8876Assp::DebugOutput(TUint aChar) {

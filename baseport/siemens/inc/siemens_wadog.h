@@ -5,6 +5,8 @@ const TUint32 KPmWadogMinIntervalUs = 450000;
 const TUint32 KPmWadogPeriodUs = 2200000;
 const TUint32 KPmWadogTerminalPeriodUs = 112500;
 
+const TUint32 KPmWadogFrameUs = 4615;
+
 class TPmWadog {
 public:
 	enum TMode {
@@ -24,6 +26,19 @@ public:
 		if (iMode == ERestart)
 			return CanToggle(aNow);
 		return aNow - iLastEdge >= PeriodUs();
+	}
+
+	TInt SleepLimit(TUint32 aNow, TUint32& aElapsedUs) const {
+		if (iMode != ERunning)
+			return 0;
+		aElapsedUs = aNow - iLastEdge;
+		if (aElapsedUs >= KPmWadogPeriodUs)
+			return 0;
+		return (KPmWadogPeriodUs - aElapsedUs) / KPmWadogFrameUs;
+	}
+
+	void CorrectSleep(TUint32 aNow, TUint32 aElapsedUs, TInt aFrames) {
+		iLastEdge = aNow - aElapsedUs - aFrames * KPmWadogFrameUs;
 	}
 
 private:

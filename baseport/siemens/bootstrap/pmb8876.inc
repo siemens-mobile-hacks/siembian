@@ -3,6 +3,8 @@
 KHwRomBaseAddr		EQU	0xA0080000		; the bootcore, BCORE and EELITE keep the first 512 KB of the NOR flash
 KHwRomSize			EQU	0x01F80000		; up to the drive C: area at 0xA2000000
 KHwSramBase			EQU	0x00080000
+KHwSleepPage		EQU	0x00082000
+KHwBaseSccu			EQU	0xF4600000
 KHwRestartPage		EQU	0x00096000
 KHwSramSize			EQU	0x00018000
 

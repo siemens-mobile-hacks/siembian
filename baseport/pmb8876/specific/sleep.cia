@@ -49,3 +49,169 @@ __NAKED__ void Pmb8876LightSleep() {
 	asm("__KHwBaseCgu: ");
 	asm(".word	%a0" : : "i" (KHwBaseCgu));
 }
+
+// EL71 v45 0x1530. Preload the MMIO translations and keep code and literals in the same internal SRAM page.
+// r3 reaches zero only on the CPUCLK timeout. That path stops the timer after SDRAM is accessible again.
+__NAKED__ TInt SccuSleep(TInt /*aTimer*/) {
+	asm("stmfd	sp!, {r4-r11, lr} ");
+	asm("ldr	r4, sccu_base ");
+	asm("ldr	r5, cgu_base ");
+	asm("ldr	r6, ebu_refresh ");
+	asm("ldr	r7, tpu_src ");
+	asm("ldr	r8, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_CON1 - KHwBaseCgu));
+	asm("ldr	r9, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_CON2 - KHwBaseCgu));
+	asm("ldr	r10, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_OSC - KHwBaseCgu));
+	asm("ldr	r11, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_SRC - KHwBaseCgu));
+	asm("ldr	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_SCCUCLKSTA - KHwBaseSccu));
+	asm("ldr	r1, [r7] ");
+	asm("ldr	lr, vic_pending ");
+	asm("ldr	r1, [lr] ");
+	asm("mrc	p15, 0, r12, c1, c0, 0 ");
+
+	asm("clean_cache: ");
+	asm("mrc	p15, 0, apsr_nzcv, c7, c14, 3 ");
+	asm("bne	clean_cache ");
+	asm("mcr	p15, 0, r1, c7, c10, 4 ");
+	asm("bic	r1, r12, #4 ");
+	asm("mcr	p15, 0, r1, c1, c0, 0 ");
+	asm("ldr	r1, [r6] ");
+	asm("orr	r1, r1, #%a0" : : "i" (EBU_SDRMREF_SELFREN));
+	asm("str	r1, [r6] ");
+
+	asm("enter_refresh: ");
+	asm("ldr	r1, [r6] ");
+	asm("tst	r1, #%a0" : : "i" (EBU_SDRMREF_SELFRENST));
+	asm("beq	enter_refresh ");
+	asm("bic	r1, r1, #%a0" : : "i" (EBU_SDRMREF_SELFREN));
+	asm("str	r1, [r6] ");
+	asm("bic	r2, r8, #%a0" : : "i" (CGU_CON1_AHB_CLKSEL | CGU_CON1_FPI2_CLKSEL | CGU_CON1_FPI2_OSC_DISABLE));
+	asm("bic	r2, r2, #%a0" : : "i" (CGU_CON1_FPI1_CLKSEL));
+	asm("str	r2, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_CON1 - KHwBaseCgu));
+	asm("orr	r1, r9, #%a0" : : "i" (CGU_CON2_MS_CLKSEL));
+	asm("orr	r1, r1, #%a0" : : "i" (CGU_CON2_CPU_DIV | CGU_CON2_CPU_DIV_EN));
+	asm("orr	r1, r1, #%a0" : : "i" (CGU_CON2_EBU_CLKSEL | CGU_CON2_DSP_CLKSEL));
+	asm("str	r1, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_CON2 - KHwBaseCgu));
+	asm("str	r0, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_TDMINI - KHwBaseSccu));
+	asm("ldr	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_SLPCTRL - KHwBaseSccu));
+	asm("orr	r1, r1, #%a0" : : "i" (SCCU_SLPCTRL_SLPEN));
+	asm("str	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_SLPCTRL - KHwBaseSccu));
+
+	asm("freeze_gsm: ");
+	asm("ldr	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_SCCUCLKSTA - KHwBaseSccu));
+	asm("tst	r1, #%a0" : : "i" (SCCU_SCCUCLKSTA_GSMCLK));
+	asm("bne	freeze_gsm ");
+
+	// The ICU wake input requires a new edge. A request may have arrived while waiting for GSMCLK.
+	asm("ldr	r1, [lr] ");
+	asm("tst	r1, #%a0" : : "i" (VIC_IRQ_CON_PRIORITY));
+	asm("movne	r3, #1 ");
+	asm("bne	stop_timer ");
+	asm("bic	r1, r2, #%a0" : : "i" (CGU_CON1_FSYS_CLKSEL));
+	asm("str	r1, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_CON1 - KHwBaseCgu));
+	asm("bic	r1, r11, #%a0" : : "i" (MOD_SRC_SRE));
+	asm("orr	r1, r1, #%a0" : : "i" (MOD_SRC_CLRR));
+	asm("str	r1, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_SRC - KHwBaseCgu));
+	asm("ldr	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_SCCTRL - KHwBaseSccu));
+	asm("orr	r1, r1, #%a0" : : "i" (SCCU_SCCTRL_UCSLP));
+	asm("str	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_SCCTRL - KHwBaseSccu));
+	asm("mov	r3, #0x2000 ");
+	asm("add	r3, r3, #0x710 ");
+
+	asm("wait_cpu_stop: ");
+	asm("ldr	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_SCCUCLKSTA - KHwBaseSccu));
+	asm("tst	r1, #%a0" : : "i" (SCCU_SCCUCLKSTA_CPUCLK));
+	asm("beq	power_down ");
+	asm("subs	r3, r3, #1 ");
+	asm("bne	wait_cpu_stop ");
+	asm("b	wake_cpu ");
+
+	asm("power_down: ");
+	asm("bic	r1, r10, #0x1f00 ");
+	asm("bic	r1, r1, #0x1f ");
+	asm("str	r1, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_OSC - KHwBaseCgu));
+	asm("mcr	p15, 0, r1, c7, c0, 4 ");
+
+	asm("wake_cpu: ");
+	asm("ldr	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_SCCTRL - KHwBaseSccu));
+	asm("orr	r1, r1, #%a0" : : "i" (SCCU_SCCTRL_UCWUP));
+	asm("str	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_SCCTRL - KHwBaseSccu));
+
+	asm("wait_cpu_start: ");
+	asm("ldr	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_SCCUCLKSTA - KHwBaseSccu));
+	asm("tst	r1, #%a0" : : "i" (SCCU_SCCUCLKSTA_CPUCLK));
+	asm("beq	wait_cpu_start ");
+	asm("cmp	r3, #0 ");
+	asm("beq	restore_clocks ");
+	asm("ldr	r1, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_OSC - KHwBaseCgu));
+	asm("orr	r1, r1, #%a0" : : "i" (CGU_OSC_PLL_POWER_UP));
+	asm("str	r1, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_OSC - KHwBaseCgu));
+
+	asm("pll_lock: ");
+	asm("ldr	r0, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_STAT - KHwBaseCgu));
+	asm("tst	r0, #%a0" : : "i" (CGU_STAT_LOCK));
+	asm("beq	pll_lock ");
+	asm("orr	r1, r1, #%a0" : : "i" (CGU_OSC_PLL_BYPASS_N));
+	asm("str	r1, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_OSC - KHwBaseCgu));
+	asm("str	r10, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_OSC - KHwBaseCgu));
+	asm("str	r2, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_CON1 - KHwBaseCgu));
+	asm("ldr	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_WAKE_SRC - KHwBaseSccu));
+	asm("tst	r1, #%a0" : : "i" (MOD_SRC_SRR));
+	asm("beq	check_frame ");
+	asm("orr	r1, r1, #%a0" : : "i" (MOD_SRC_CLRR));
+	asm("str	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_WAKE_SRC - KHwBaseSccu));
+	asm("mcr	p15, 0, r1, c7, c0, 4 ");
+
+	asm("check_frame: ");
+	asm("ldr	r1, [r7] ");
+	asm("tst	r1, #%a0" : : "i" (MOD_SRC_SRR));
+	asm("bne	restore_clocks ");
+
+	asm("stop_timer: ");
+	asm("ldr	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_SLPCTRL - KHwBaseSccu));
+	asm("orr	r1, r1, #%a0" : : "i" (SCCU_SLPCTRL_SLPSTP));
+	asm("str	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_SLPCTRL - KHwBaseSccu));
+
+	asm("wait_gsm: ");
+	asm("ldr	r1, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_SCCUCLKSTA - KHwBaseSccu));
+	asm("tst	r1, #%a0" : : "i" (SCCU_SCCUCLKSTA_GSMCLK));
+	asm("beq	wait_gsm ");
+	asm("cmp	r3, #0 ");
+	asm("beq	read_frames ");
+
+	asm("restore_clocks: ");
+	asm("str	r8, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_CON1 - KHwBaseCgu));
+	asm("str	r9, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_CON2 - KHwBaseCgu));
+	asm("ldr	r1, [r6] ");
+	asm("orr	r1, r1, #%a0" : : "i" (EBU_SDRMREF_SELFREX));
+	asm("str	r1, [r6] ");
+
+	asm("exit_refresh: ");
+	asm("ldr	r1, [r6] ");
+	asm("tst	r1, #%a0" : : "i" (EBU_SDRMREF_SELFREXST));
+	asm("beq	exit_refresh ");
+	asm("bic	r1, r1, #%a0" : : "i" (EBU_SDRMREF_SELFREX));
+	asm("str	r1, [r6] ");
+	asm("mcr	p15, 0, r12, c1, c0, 0 ");
+	asm("orr	r1, r11, #%a0" : : "i" (MOD_SRC_CLRR));
+	asm("str	r1, [r5, #%a0]" : : "i" ((TLinAddr)&CGU_SRC - KHwBaseCgu));
+	asm("cmp	r3, #0 ");
+	asm("beq	stop_timer ");
+
+	asm("read_frames: ");
+	asm("ldr	r0, [r4, #%a0]" : : "i" ((TLinAddr)&SCCU_TDMOUT - KHwBaseSccu));
+	asm("ldmfd	sp!, {r4-r11, lr} ");
+	asm("bx	lr ");
+
+	asm("sccu_base: ");
+	asm(".word %a0" : : "i" (KHwBaseSccu));
+	asm("cgu_base: ");
+	asm(".word %a0" : : "i" (KHwBaseCgu));
+	asm("ebu_refresh: ");
+	asm(".word %a0" : : "i" ((TLinAddr)&EBU_SDRMREF(0)));
+	asm("tpu_src: ");
+	asm(".word %a0" : : "i" ((TLinAddr)&TPU_SRC(0)));
+	asm("vic_pending: ");
+	asm(".word %a0" : : "i" ((TLinAddr)&VIC_IRQ_CON));
+	asm(".global SccuSleepEnd ");
+	asm("SccuSleepEnd: ");
+}

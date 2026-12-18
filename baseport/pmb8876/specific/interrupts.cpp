@@ -58,7 +58,13 @@ EXPORT_C TInt Interrupt::Enable(TInt anId) {
 		return KErrArgument;
 	if (Pmb8876Interrupt::Handlers[anId].iIsr == Pmb8876Interrupt::Spurious)
 		return KErrNotReady;
-	VIC_CON(anId) = anId == VIC_TPU_INT0_IRQ ? KTpuFramePriority : KVicConPriorityLowest;
+	TUint32 priority = KVicConPriorityLowest;
+	if (anId == VIC_TPU_INT0_IRQ) {
+		priority = KTpuFramePriority;
+	} else if (anId == VIC_SCCU_WAKE_IRQ) {
+		priority = 11;
+	}
+	VIC_CON(anId) = priority;
 	return KErrNone;
 }
 

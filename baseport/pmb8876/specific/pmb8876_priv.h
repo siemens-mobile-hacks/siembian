@@ -34,13 +34,16 @@ public:
 
 void Pmb8876WaitForInterrupt();
 void Pmb8876LightSleep();
+TBool Pmb8876Usart0Active();
+extern "C" TInt SccuSleep(TInt aTimer);
+extern "C" const TUint8 SccuSleepEnd[];
 void Pmb8876NorInit();
 void Pmb8876AdcInit();
 extern "C" TUint16 NorFlashRun(TNorCommand* aCommand);
 extern "C" const TUint8 NorFlashRunEnd[];
 void Pmb8876ClockInit();
 void Pmb8876ClockTick();
-void Pmb8876ClockIdle(TUint32 aIdleUs);
+void Pmb8876ClockIdle(TUint32 aMeasuredUs, TInt aFrames);
 TBool Pmb8876RtcAlarmStartup();
 TInt Pmb8876RtcInitialTime();
 

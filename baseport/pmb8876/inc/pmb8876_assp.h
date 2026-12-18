@@ -7,9 +7,15 @@
 class NTimerQ;
 
 enum TPmb8876Clock {
+	EClockDsp = 1u << 0,
 	EClockCamif = 1u << 12,
+	EClockDif = 1u << 13,
+	EClockMmc = 1u << 16,
+	EClockI2c = 1u << 19,
+	EClockSim = 1u << 20,
 	EClockUsart0 = 1u << 22,
-	EClockUsart1 = 1u << 23
+	EClockUsart1 = 1u << 23,
+	EClockL1 = 1u << 30
 };
 
 struct TAdcStep {
@@ -44,6 +50,9 @@ public:
 protected:
 	TBool iAlarmStartup;
 	IMPORT_C virtual void MsTick();
+	IMPORT_C void InitSleep();
+	virtual TInt WatchdogSleepLimit(TUint32& aElapsedUs) = 0;
+	virtual void CorrectWatchdog(TUint32 aElapsedUs, TInt aFrames) = 0;
 private:
 	static void MsTimerTick(TAny* aAssp);
 	NTimerQ* iTimerQ;

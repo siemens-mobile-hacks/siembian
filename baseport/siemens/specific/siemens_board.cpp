@@ -47,7 +47,7 @@ EXPORT_C Asic* VariantInitialise() {
 	return &TheVariant;
 }
 
-SiemensBoard::SiemensBoard() : iModel(NULL) {
+SiemensBoard::SiemensBoard() : iHwid(0), iModel(NULL) {
 }
 
 static TBool PinIsHigh(TInt aPin) {
@@ -115,6 +115,8 @@ void SiemensBoard::Init3() {
 		Kern::Printf("Startup cancelled: VBAT %d mV <= %d mV", voltage, KMinimumStartupMv);
 		iStartRequested = EFalse;
 	}
+	if (iHwid == KHwidEl71 && iStartRequested)
+		InitSleep();
 	Kern::Printf("Siemens %s, HWID %02X, bluetooth %d, band %d", iModel->iName, iHwid, iBluetooth, iBand);
 }
 
@@ -168,7 +170,20 @@ void SiemensBoard::ToggleWatchdog() {
 	iWatchdog.iLastEdge = STM_TIM0;
 }
 
+TInt SiemensBoard::WatchdogSleepLimit(TUint32& aElapsedUs) {
+	if (iWatchdog.iMode == TPmWadog::ERunning && iWatchdog.CanToggle(STM_TIM0))
+		ToggleWatchdog();
+	return iWatchdog.SleepLimit(STM_TIM0, aElapsedUs);
+}
+
+void SiemensBoard::CorrectWatchdog(TUint32 aElapsedUs, TInt aFrames) {
+	iWatchdog.CorrectSleep(STM_TIM0, aElapsedUs, aFrames);
+}
+
 void SiemensBoard::MsTick() {
+	// This variant has no GSM L1 scheduler. Grant one attempt per serviced TPU frame.
+	if (iHwid == KHwidEl71)
+		SetClockActive(EClockL1, EFalse);
 	if (!iWatchdog.Due(STM_TIM0))
 		return;
 	if (iWatchdog.iMode == TPmWadog::ERestart && !PinIsHigh(KPmWadogPinGpio)) {

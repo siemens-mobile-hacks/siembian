@@ -552,6 +552,7 @@ EXPORT_C TInt Pmb8876Dsp::ClosePlayback(TUint aChannel) {
 		if (TheRoute != EReceiverPcm || TheModel == TAudioScript::EE71)
 			ReleasePins();
 		ThePlaybackOpen = EFalse;
+		Pmb8876Assp::SetClockActive(EClockDsp, TheUpload != NULL);
 	}
 	return r == KErrNone ? close : r;
 }
@@ -578,6 +579,7 @@ static TInt OpenRoute(TPlaybackRoute aRoute, TUint8 aRate, TInt aVolume = -1) {
 		AcquirePins();
 	DSP_COM_CLEAR = KPcmFlag[0] | KPcmFlag[1] | KDspMidiFlag;
 	TheOutputRate = aRate;
+	Pmb8876Assp::SetClockActive(EClockDsp, ETrue);
 	ThePlaybackOpen = ETrue;
 	ThePcm[0].iRateSelector = aRate;
 	ThePcm[0].iOpen = ETrue;
@@ -904,6 +906,7 @@ void TMidiUpload::Advance(TAny* aSelf) {
 		TheBankState = EBankFailed;
 	TAudioOpened complete = upload->iComplete;
 	TheUpload = NULL;
+	Pmb8876Assp::SetClockActive(EClockDsp, ThePlaybackOpen);
 	delete upload;
 	complete(r);
 }
@@ -931,11 +934,13 @@ EXPORT_C TInt Pmb8876Dsp::LoadMidiBank(TDfcQue* aQueue, TAudioOpened aComplete) 
 	TheUpload = new TMidiUpload(aQueue, aComplete);
 	if (!TheUpload)
 		return KErrNoMemory;
+	Pmb8876Assp::SetClockActive(EClockDsp, ETrue);
 	r = TheUpload->Submit();
 	if (r != KRequestPending) {
 		TheBankState = EBankFailed;
 		delete TheUpload;
 		TheUpload = NULL;
+		Pmb8876Assp::SetClockActive(EClockDsp, ThePlaybackOpen);
 	}
 	return r;
 }

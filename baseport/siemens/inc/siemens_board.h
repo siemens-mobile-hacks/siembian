@@ -41,6 +41,8 @@ public:
 	TBool iStartRequested;
 protected:
 	virtual void MsTick();
+	virtual TInt WatchdogSleepLimit(TUint32& aElapsedUs);
+	virtual void CorrectWatchdog(TUint32 aElapsedUs, TInt aFrames);
 private:
 	void ReadHardwareId();
 	void ToggleWatchdog();

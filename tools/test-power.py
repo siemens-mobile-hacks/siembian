@@ -14,11 +14,24 @@ def wait_for_power(process, trace, serial, cold):
 	deadline = time.monotonic() + 180
 	with trace.open() as stream:
 		events = []
+		request = None
+		sleeps = 0
 		frame_seen = False
 		frame_priority = False
 		rtc_started = False
 		while time.monotonic() < deadline:
 			for line in stream:
+				if "(SCCU_TDMINI)" in line and "WRITE[" in line:
+					if request is not None:
+						raise RuntimeError(f"SCCU restarted before wake: {line}")
+					request = int(line.split()[3], 16)
+					if not cold or not 6 <= request <= 474:
+						raise RuntimeError(f"Unexpected SCCU entry: {line}")
+				if "(SCCU_TDMOUT)" in line and "READ[" in line:
+					if request is None or int(line.split()[3], 16) > request:
+						raise RuntimeError(f"Invalid SCCU wake: {line}")
+					request = None
+					sleeps += 1
 				if "(SCU_RST_CON)" in line and "WRITE[" in line:
 					if not rtc_started:
 						raise RuntimeError("Missing RTC startup before reset")
@@ -52,6 +65,10 @@ def wait_for_power(process, trace, serial, cold):
 			if any("POWEROFF" in line for line in events):
 				if not rtc_started:
 					raise RuntimeError("Missing RTC startup trace")
+				if cold and (sleeps < 2 or request is not None):
+					raise RuntimeError(f"Incomplete SCCU cycles: {sleeps}, pending {request}")
+				if cold:
+					print(f"Power test SCCU cycles {sleeps}")
 				return output, events
 			if process.poll() is not None:
 				raise RuntimeError(output[-512:])
@@ -87,7 +104,8 @@ def boot(flash, card, cold):
 	serial = flash.with_suffix(".serial")
 	trace = flash.with_suffix(".log")
 	serial.write_text("")
-	cmd = [Path(__file__).with_name("run.sh"), flash, serial, "--rw", "--trace-io", "scu,pmic,ebu,gpio,vic,rtc"]
+	cmd = [Path(__file__).with_name("run.sh"), flash, serial, "--rw", "--trace-io", "scu,pmic,ebu,gpio,vic,rtc,sccu"]
+	cmd.extend(["--accessory", "none" if cold else "data-cable"])
 	cmd.extend(["--trace-log", "scu", "--qemu-monitor", f"unix:{monitor},server,nowait"])
 	if card:
 		cmd.extend(["--sdcard", card])

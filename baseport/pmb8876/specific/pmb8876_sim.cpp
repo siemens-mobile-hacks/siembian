@@ -1,6 +1,7 @@
 #include <pmb8876_sim.h>
 #include <assp.h>
 #include <pmb8876.h>
+#include <pmb8876_assp.h>
 #include <pmb8876_dma.h>
 #include "sim_atr.h"
 
@@ -20,6 +21,7 @@ DPmb8876Sim::~DPmb8876Sim() {
 		SIM_ICR = KSimClear;
 		Interrupt::Unbind(VIC_SIM_OK_IRQ);
 		SimBoardSetPower(EFalse);
+		Pmb8876Assp::SetClockActive(EClockSim, EFalse);
 	}
 	if (iChannel) {
 		iChannel->CancelAll();
@@ -37,6 +39,7 @@ TInt DPmb8876Sim::Open() {
 	if (r != KErrNone)
 		return r;
 	iBound = ETrue;
+	Pmb8876Assp::SetClockActive(EClockSim, ETrue);
 	r = Activate();
 	if (r != KErrNone)
 		return r;

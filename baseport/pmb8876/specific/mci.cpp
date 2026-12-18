@@ -4,6 +4,7 @@
 #include <kernel/kern_priv.h>
 #include <kernel/cache.h>
 #include <pmb8876.h>
+#include <pmb8876_assp.h>
 #include <pmb8876_dma.h>
 #include <pmb8876_clock.h>
 #include <pmb8876_mci.h>
@@ -219,6 +220,7 @@ void DPmb8876MciStack::StopHardware() {
 	iInData = EFalse;
 	iRxDma->CancelAll();
 	iTxDma->CancelAll();
+	Pmb8876Assp::SetClockActive(EClockMmc, EFalse);
 }
 
 // The stack also disengages after it has dropped the session, and then clears its state itself
@@ -329,6 +331,7 @@ TMMCErr DPmb8876MciStack::IssueMMCCommandSM() {
 		MCI_MASK0 = cmd.iSpec.iResponseType == ERespTypeNone ? MCI_MASK0_CMDSENT :
 			(MCI_MASK0_CMDCRCFAIL | MCI_MASK0_CMDTIMEOUT | MCI_MASK0_CMDRESPEND);
 		MCI_ARGUMENT = cmd.iArgument;
+		Pmb8876Assp::SetClockActive(EClockMmc, ETrue);
 		BlockCurrentSession(KMMCBlockOnASSPFunction);
 		MCI_COMMAND = command;
 		SMF_WAITS(EStResponse)
@@ -359,6 +362,7 @@ TMMCErr DPmb8876MciStack::IssueMMCCommandSM() {
 		MCI_DATACTRL = MCI_DATACTRL_ENABLE | MCI_DATACTRL_DIRECTION_WRITE | MCI_DATACTRL_MODE_BLOCK |
 			MCI_DATACTRL_DMAENABLE | (blockSizeLog2 << MCI_DATACTRL_BLOCKSIZE_SHIFT);
 		WaitWriteGap();
+		Pmb8876Assp::SetClockActive(EClockMmc, ETrue);
 		BlockCurrentSession(KMMCBlockOnDataTransfer);
 		StartDataInterrupts();
 		SMF_WAITS(EStDataDone)
@@ -377,6 +381,7 @@ TMMCErr DPmb8876MciStack::IssueMMCCommandSM() {
 		MCI_CLEAR = KMciAllClear;
 		MCI_MASK0 = MCI_MASK0_CMDCRCFAIL | MCI_MASK0_CMDTIMEOUT | MCI_MASK0_CMDRESPEND;
 		MCI_ARGUMENT = 0;
+		Pmb8876Assp::SetClockActive(EClockMmc, ETrue);
 		BlockCurrentSession(KMMCBlockOnASSPFunction);
 		MCI_COMMAND = ECmdStopTransmission | MCI_COMMAND_RESPONSE | MCI_COMMAND_ENABLE;
 		SMF_WAITS(EStStopped)
@@ -434,6 +439,7 @@ void DPmb8876MciStack::Complete(TUint32 aBlockedOn, TMMCErr aErr) {
 
 void DPmb8876MciStack::CompletionDfc(TAny* aPtr) {
 	DPmb8876MciStack& me = *static_cast<DPmb8876MciStack*>(aPtr);
+	Pmb8876Assp::SetClockActive(EClockMmc, EFalse);
 	me.UnBlockCurrentSession(me.iBlockedOn, me.iCompletionErr);
 }
 

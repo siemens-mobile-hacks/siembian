@@ -6,6 +6,13 @@ typedef uint32_t TUint32;
 #include "../baseport/pmb8876/specific/governor.h"
 
 int main() {
+	cpu_load load = { 0xfffff000, 0 };
+	load.record_idle(1000, 0);
+	load.record_idle(5600, 22 * 4615);
+	TUint32 elapsed = 0x1000u - load.last_tick_us;
+	assert(elapsed == 104122);
+	assert(elapsed - load.idle_us == 1592);
+
 	TCpuGovernor frames = {};
 	for (int i = 0; i < 5; ++i) {
 		TUint32 us = i % 2 ? 4616 : 4615;

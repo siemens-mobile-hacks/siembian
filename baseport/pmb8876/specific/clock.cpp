@@ -19,8 +19,7 @@ static const TUint KCpuLevelHz[] = {52000000, 104000000, 208000000};
 
 static volatile TPmb8876CpuLevel CpuLevel = ECpu104MHz;
 static TCpuGovernor Governor;
-static TUint32 LastTickUs;
-static TUint32 IdleUs;
+static cpu_load CpuLoad;
 static TBool EbuClockAsync;
 static TNanoWaitHandler KernelNanoWait;
 
@@ -99,19 +98,19 @@ static void SelectCpu208MHz() {
 void Pmb8876ClockInit() {
 	CGU_CON0 = KCguPhaseConfig;
 	KernelNanoWait = Kern::SetNanoWaitHandler(NanoWait);
-	LastTickUs = STM_TIM0;
+	CpuLoad.last_tick_us = STM_TIM0;
 }
 
-void Pmb8876ClockIdle(TUint32 aIdleUs) {
-	IdleUs += aIdleUs;
+void Pmb8876ClockIdle(TUint32 aMeasuredUs, TInt aFrames) {
+	CpuLoad.record_idle(aMeasuredUs, aFrames * KMsTickPeriod);
 }
 
 void Pmb8876ClockTick() {
 	TUint32 now = STM_TIM0;
-	TUint32 elapsed = now - LastTickUs;
-	LastTickUs = now;
-	TPmb8876CpuLevel level = Governor.Sample(CpuLevel, elapsed, elapsed - IdleUs);
-	IdleUs = 0;
+	TUint32 elapsed = now - CpuLoad.last_tick_us;
+	CpuLoad.last_tick_us = now;
+	TPmb8876CpuLevel level = Governor.Sample(CpuLevel, elapsed, elapsed - CpuLoad.idle_us);
+	CpuLoad.idle_us = 0;
 	if (level == CpuLevel)
 		return;
 

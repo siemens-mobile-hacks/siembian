@@ -11,6 +11,21 @@ const TUint32 KCpuBusyTickUs = 2100;
 const TUint32 KCpuBurstUs = 24000;
 const TUint32 KCpuWindowUs = 96000;
 
+struct cpu_load {
+	TUint32 last_tick_us;
+	TUint32 idle_us;
+
+	void record_idle(TUint32 measured_us, TUint32 sleep_us) {
+		if (sleep_us) {
+			// EL71 A04D7DF4 counts the alignment wait in the corrected frame interval.
+			last_tick_us += measured_us - sleep_us;
+			idle_us += sleep_us;
+		} else {
+			idle_us += measured_us;
+		}
+	}
+};
+
 class TCpuGovernor {
 public:
 	TPmb8876CpuLevel Sample(TPmb8876CpuLevel aLevel, TUint32 aElapsedUs, TUint32 aBusyUs) {
