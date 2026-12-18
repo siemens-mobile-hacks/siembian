@@ -15,7 +15,7 @@ def wait_for_power(process, trace, serial, cold):
 	with trace.open() as stream:
 		events = []
 		request = None
-		sleeps = 0
+		full_sleeps = 0
 		frame_seen = False
 		frame_priority = False
 		rtc_started = False
@@ -25,13 +25,19 @@ def wait_for_power(process, trace, serial, cold):
 					if request is not None:
 						raise RuntimeError(f"SCCU restarted before wake: {line}")
 					request = int(line.split()[3], 16)
+					cpu_stopped = False
 					if not cold or not 6 <= request <= 474:
 						raise RuntimeError(f"Unexpected SCCU entry: {line}")
+				if request is not None and "(SCCU_SCCUCLKSTA)" in line and "READ[" in line:
+					if not (int(line.split()[3], 16) & 1):
+						cpu_stopped = True
 				if "(SCCU_TDMOUT)" in line and "READ[" in line:
-					if request is None or int(line.split()[3], 16) > request:
+					elapsed = int(line.split()[3], 16)
+					if request is None or elapsed > request:
 						raise RuntimeError(f"Invalid SCCU wake: {line}")
+					if cpu_stopped and elapsed == request:
+						full_sleeps += 1
 					request = None
-					sleeps += 1
 				if "(SCU_RST_CON)" in line and "WRITE[" in line:
 					if not rtc_started:
 						raise RuntimeError("Missing RTC startup before reset")
@@ -65,10 +71,10 @@ def wait_for_power(process, trace, serial, cold):
 			if any("POWEROFF" in line for line in events):
 				if not rtc_started:
 					raise RuntimeError("Missing RTC startup trace")
-				if cold and (sleeps < 2 or request is not None):
-					raise RuntimeError(f"Incomplete SCCU cycles: {sleeps}, pending {request}")
+				if cold and (full_sleeps < 2 or request is not None):
+					raise RuntimeError(f"Expected repeated deep sleep, full cycles {full_sleeps}, pending {request}")
 				if cold:
-					print(f"Power test SCCU cycles {sleeps}")
+					print(f"Power test full SCCU cycles {full_sleeps}")
 				return output, events
 			if process.poll() is not None:
 				raise RuntimeError(output[-512:])
