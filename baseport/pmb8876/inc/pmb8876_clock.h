@@ -4,6 +4,6 @@
 const TUint KHwCpuHz = 104000000;
 const TUint KHwFsysHz = 52000000;
 const TUint KHwFpi1Hz = 52000000;
-const TUint KHwFpi2Hz = 52000000;
+const TUint KHwBootFpi2Hz = 52000000;
 
 #endif

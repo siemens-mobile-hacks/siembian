@@ -6,6 +6,9 @@ import tempfile
 import time
 
 
+SCCU_SLPCTRL_REFERR = 1 << 4
+
+
 def wait_for_power(process, trace, serial, cold):
 	registers = (
 		"(SCU_RST_CON)", "(SCU_BOOT_FLAG)", "(PMIC_POWER)", "(GPIO_PIN59_", "(GPIO_PIN62_",
@@ -16,11 +19,21 @@ def wait_for_power(process, trace, serial, cold):
 		events = []
 		request = None
 		full_sleeps = 0
+		calibrated = False
 		frame_seen = False
 		frame_priority = False
 		rtc_started = False
 		while time.monotonic() < deadline:
 			for line in stream:
+				if "(SCCU_SLPCTRL)" in line and "READ[" in line and (int(line.split()[3], 16) & SCCU_SLPCTRL_REFERR):
+					raise RuntimeError(f"SCCU rejected the reference clock: {line}")
+				if "(SCCU_REF)" in line and "READ[" in line:
+					ref = int(line.split()[3], 16)
+					refpos = (ref >> 16) & 0x1fff
+					refout = ref & 0x1fff
+					if refpos != 128 or refout <= 16:
+						raise RuntimeError(f"Invalid SCCU calibration: {line}")
+					calibrated = True
 				if "(SCCU_TDMINI)" in line and "WRITE[" in line:
 					if request is not None:
 						raise RuntimeError(f"SCCU restarted before wake: {line}")
@@ -41,6 +54,9 @@ def wait_for_power(process, trace, serial, cold):
 				if "(SCU_RST_CON)" in line and "WRITE[" in line:
 					if not rtc_started:
 						raise RuntimeError("Missing RTC startup before reset")
+					if not calibrated:
+						raise RuntimeError("Missing SCCU calibration before reset")
+					calibrated = False
 					frame_seen = False
 					rtc_started = False
 					frame_priority = False
@@ -71,6 +87,8 @@ def wait_for_power(process, trace, serial, cold):
 			if any("POWEROFF" in line for line in events):
 				if not rtc_started:
 					raise RuntimeError("Missing RTC startup trace")
+				if not calibrated:
+					raise RuntimeError("Missing SCCU calibration before shutdown")
 				if cold and (full_sleeps < 2 or request is not None):
 					raise RuntimeError(f"Expected repeated deep sleep, full cycles {full_sleeps}, pending {request}")
 				if cold:

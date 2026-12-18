@@ -97,6 +97,8 @@ static void SelectCpu208MHz() {
 
 void Pmb8876ClockInit() {
 	CGU_CON0 = KCguPhaseConfig;
+	// EL71 v45 A054E9E4 selects the 26 MHz oscillator. SCCU uses FPI2 / 2 for its 13 MHz reference.
+	CGU_CON1 &= ~(CGU_CON1_FPI2_OSC_DISABLE | CGU_CON1_FPI2_CLKSEL | CGU_CON1_FPI2_CLKDIV);
 	KernelNanoWait = Kern::SetNanoWaitHandler(NanoWait);
 	CpuLoad.last_tick_us = STM_TIM0;
 }

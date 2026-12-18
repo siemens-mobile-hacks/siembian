@@ -12,7 +12,7 @@ const TUint32 KEl71SdramAltControl = 0x00891C70;
 const TUint32 KEl71DebugBaudRate = 115200;
 
 const TUint32 KStmRmc = 26;
-const TUint32 KStmRmc2 = KHwFpi2Hz / 1000000 - KStmRmc;
+const TUint32 KStmRmc2 = KHwBootFpi2Hz / 1000000 - KStmRmc;
 
 TUint32 BoardInitialiseHardware() {
 	Pmb8876StopWatchdog();
