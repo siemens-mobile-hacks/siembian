@@ -1,0 +1,10 @@
+target ecamtest.exe
+targettype exe
+sourcepath .
+source ecamtest.cpp
+library euser.lib ecam.lib
+capability UserEnvironment
+epocheapsize 0x1000 0x380000
+userinclude ../../drivers/camera
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

@@ -1,0 +1,10 @@
+target ecam.dll
+targettype dll
+sourcepath .
+source ecam.cpp jpeg.cpp
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+library euser.lib
+deffile ./ecam.def
+uid 0x1000008d 0x101fb4c3
+capability all

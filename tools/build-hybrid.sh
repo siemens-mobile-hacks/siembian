@@ -58,7 +58,7 @@ python3 tools/brf6150.py "$SIMBA_BASE_FULLFLASH" "$include/brf6150.inc"
 python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/btpower.mmp"
 python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" baseport/drivers/bt/hci.mmp
 if [ "$#" -eq 1 ] && {
-	[ "$1" = --rm170 ] || [ "$1" = --rm170-48k ] || [ "$1" = --rm170-midi ] || [ "$1" = --rm170-smf ] || [ "$1" = --rm170-test ] || [ "$1" = --rm170-bt ] || [ "$1" = --rm170-power ] || [ "$1" = --rm170-sd ]
+	[ "$1" = --rm170 ] || [ "$1" = --rm170-48k ] || [ "$1" = --rm170-midi ] || [ "$1" = --rm170-smf ] || [ "$1" = --rm170-test ] || [ "$1" = --rm170-bt ] || [ "$1" = --rm170-power ] || [ "$1" = --rm170-sd ] || [ "$1" = --rm170-ecam ]
 }; then
 	native=--rm170-native
 	if [ -n "$standalone" ]; then
@@ -98,6 +98,12 @@ if [ "$#" -eq 1 ] && {
 		python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/bt/test/bttest.mmp
 		printf '%s\n' 'file= build/epoc32/release/armv5/urel/bttest.exe \sys\bin\bttest.exe' >> "$OUT/files.oby"
 	fi
+	python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" baseport/drivers/camera/ecam.mmp
+	printf '%s\n' 'file= build/epoc32/release/armv5/urel/ecam.dll \sys\bin\ecam.dll' >> "$OUT/files.oby"
+	if [ "$1" = --rm170-ecam ]; then
+		python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/test/ecamtest.mmp"
+		printf '%s\n' 'file= build/epoc32/release/armv5/urel/ecamtest.exe \sys\bin\sysstart.exe heapmax=0x380000' >> "$OUT/files.oby"
+	fi
 	if [ "$1" = --rm170-power ] || [ "$1" = --rm170-sd ]; then
 		test_name=${1#--rm170-}test
 		python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/test/$test_name.mmp"
@@ -123,7 +129,7 @@ elif [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ -n "$audio_test" ]; }; then
 	cat "$ROM/system.oby" "$OUT/donor.oby" > "$OUT/files.oby"
 	set -- --drop usbuinotif.dll --drop drmbb5keystorage.dll
 else
-	echo "usage: tools/build-hybrid.sh [--rm133-midi | --rm133-smf | --rm170 | --rm170-48k | --rm170-native | --rm170-native-test | --rm170-position-test [44100|48000|64k|original] | --rm170-midi | --rm170-smf | --rm170-test | --rm170-bt | --rm170-power | --rm170-sd]" >&2
+	echo "usage: tools/build-hybrid.sh [--rm133-midi | --rm133-smf | --rm170 | --rm170-48k | --rm170-native | --rm170-native-test | --rm170-position-test [44100|48000|64k|original] | --rm170-midi | --rm170-smf | --rm170-test | --rm170-bt | --rm170-power | --rm170-sd | --rm170-ecam]" >&2
 	exit 1
 fi
 python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/controller.mmp"
@@ -182,7 +188,7 @@ sed -e "s/^romsize=.*/romsize=$OURS_SIZE/" -e "s/^romlinearbase=.*/romlinearbase
 	-e "s|^romname=.*|romname=$OUT/ours.img|" \
 	-e "/^romchecksum=/r $OUT/files.oby" "$ROM/hybrid.oby" > "$OUT/ours.oby"
 if [ -n "$standalone" ]; then
-	sed -E -i "s@build/epoc32/release/armv5/urel/(_sg2_dsp.dll|_sg2_isi.dll|aamdaifdriver.ldd|btpower.ldd|hci.dll|scdv.dll|baemmfmidicontroller.dll|positionaudio.exe|nativeaudio.exe|mmfmidi.exe|smfaudio.exe)@$OUT/urel/\\1@g" "$OUT/ours.oby"
+	sed -E -i "s@build/epoc32/release/armv5/urel/(_sg2_dsp.dll|_sg2_isi.dll|aamdaifdriver.ldd|btpower.ldd|ecam.dll|hci.dll|scdv.dll|baemmfmidicontroller.dll|positionaudio.exe|nativeaudio.exe|mmfmidi.exe|smfaudio.exe)@$OUT/urel/\\1@g" "$OUT/ours.oby"
 fi
 build/hosttools/rombuild -logfile="$OUT/rombuild.log" "$OUT/ours.oby"
 python3 tools/romlink.py "$DONOR/core.rom" "$OUT/ours.img" "$OUT/hybrid.img" --keep-both drtaeabi.dll \

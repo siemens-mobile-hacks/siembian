@@ -1,0 +1,22 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target              sgcamera.ldd
+targettype          ldd
+
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
+userinclude         ../drivers/camera
+sourcepath          specific
+source              board_camera.cpp
+sourcepath          ../pmb8876/specific
+source              cif.cpp
+sourcepath          ../drivers/camera
+source              camera.cpp ov9650.cpp
+
+library             iic.lib
+library             VariantTarget(kapmb8876,lib)
+uid                 0x100000af 0
+capability          all
+vendorid            0x70000001

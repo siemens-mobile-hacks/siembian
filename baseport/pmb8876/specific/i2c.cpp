@@ -1,5 +1,5 @@
 #include <kernel/kern_priv.h>
-#include <drivers/iic.h>
+#include <pmb8876_i2c.h>
 #include <drivers/iic_channel.h>
 #include <pmb8876.h>
 #include <pmb8876_assp.h>
@@ -35,6 +35,8 @@ private:
 	virtual TInt CheckHdr(TDes8* aHdr);
 	virtual TInt HandleSlaveTimeout();
 	void ConfigureHardware();
+	void SelectAlternatePins(const TPmb8876I2cConfig& aConfig);
+	void RestorePins();
 	void StartTransfer();
 	void SendAddressAndData();
 	void ReceiveData();
@@ -47,6 +49,11 @@ private:
 	TIicBusTransaction* iTransaction;
 	TIicBusTransfer* iTransfer;
 	TUint32 iAddress;
+	TPmb8876I2cPin iAlternateClock;
+	TPmb8876I2cPin iAlternateData;
+	TBool iAlternate;
+	TUint32 iSavedClock;
+	TUint32 iSavedData;
 	TBool iRead;
 	TBool iAddressPending;
 	TUint8* iData;
@@ -109,12 +116,44 @@ TInt DPmb8876I2c::DoCreate() {
 }
 
 TInt DPmb8876I2c::CheckHdr(TDes8* aHdr) {
-	if (aHdr == NULL || aHdr->Length() != sizeof(TConfigI2cV01))
+	if (!aHdr || (aHdr->Length() != sizeof(TConfigI2cV01) && aHdr->Length() != sizeof(TPmb8876I2cConfig)))
 		return KErrArgument;
-	const TConfigI2cV01& config = (*reinterpret_cast<TConfigI2cBufV01*>(aHdr))();
-	if (config.iAddrType != EI2cAddr7Bit)
+	const TConfigI2cV01* config = reinterpret_cast<const TConfigI2cV01*>(aHdr->Ptr());
+	if (config->iAddrType != EI2cAddr7Bit)
 		return KErrNotSupported;
+	if (aHdr->Length() == sizeof(TPmb8876I2cConfig)) {
+		const TPmb8876I2cConfig& pins = *static_cast<const TPmb8876I2cConfig*>(config);
+		const TUint KGpioPinCount = 114;
+		if (pins.iClock.iId >= KGpioPinCount || pins.iData.iId >= KGpioPinCount)
+			return KErrArgument;
+		if (pins.iClock.iId == pins.iData.iId)
+			return KErrArgument;
+	}
 	return KErrNone;
+}
+
+void DPmb8876I2c::SelectAlternatePins(const TPmb8876I2cConfig& aConfig) {
+	iSavedClock = GPIO_PIN(GPIO_I2C_SCL);
+	iSavedData = GPIO_PIN(GPIO_I2C_SDA);
+	iAlternateClock.iId = aConfig.iClock.iId;
+	iAlternateData.iId = aConfig.iData.iId;
+	iAlternateClock.iMode = GPIO_PIN(iAlternateClock.iId);
+	iAlternateData.iMode = GPIO_PIN(iAlternateData.iId);
+	GPIO_PIN(GPIO_I2C_SCL) = GPIO_ENAQ_TRISTATE;
+	GPIO_PIN(GPIO_I2C_SDA) = GPIO_ENAQ_TRISTATE;
+	GPIO_PIN(iAlternateData.iId) = aConfig.iData.iMode;
+	GPIO_PIN(iAlternateClock.iId) = aConfig.iClock.iMode;
+	iAlternate = ETrue;
+}
+
+void DPmb8876I2c::RestorePins() {
+	if (!iAlternate)
+		return;
+	GPIO_PIN(iAlternateClock.iId) = iAlternateClock.iMode;
+	GPIO_PIN(iAlternateData.iId) = iAlternateData.iMode;
+	GPIO_PIN(GPIO_I2C_SDA) = iSavedData;
+	GPIO_PIN(GPIO_I2C_SCL) = iSavedClock;
+	iAlternate = EFalse;
 }
 
 TInt DPmb8876I2c::DoRequest(TIicBusTransaction* aTransaction) {
@@ -124,14 +163,17 @@ TInt DPmb8876I2c::DoRequest(TIicBusTransaction* aTransaction) {
 	if (transfer == NULL)
 		return KErrArgument;
 
-	const TConfigI2cV01& config = (*reinterpret_cast<TConfigI2cBufV01*>(GetTransactionHeader(aTransaction)))();
+	const TDes8* header = GetTransactionHeader(aTransaction);
+	const TConfigI2cV01* config = reinterpret_cast<const TConfigI2cV01*>(header->Ptr());
+	TInt r = StartSlaveTimeOutTimer(config->iTimeoutPeriod);
+	if (r != KErrNone)
+		return r;
 	iTransaction = aTransaction;
 	iTransfer = transfer;
 	iAddress = GET_SLAVE_ADDR(aTransaction->GetBusId());
-	TInt r = StartSlaveTimeOutTimer(config.iTimeoutPeriod);
-	if (r != KErrNone)
-		return r;
 	Pmb8876Assp::SetClockActive(EClockI2c, ETrue);
+	if (header->Length() == sizeof(TPmb8876I2cConfig))
+		SelectAlternatePins(*static_cast<const TPmb8876I2cConfig*>(config));
 	StartTransfer();
 	return KErrNone;
 }
@@ -245,6 +287,7 @@ void DPmb8876I2c::TransferEndDfc(TAny* aPtr) {
 	}
 	me.iTransaction = NULL;
 	me.CancelTimeOut();
+	me.RestorePins();
 	Pmb8876Assp::SetClockActive(EClockI2c, EFalse);
 	me.CompleteRequest(me.iResult);
 }
@@ -257,6 +300,7 @@ TInt DPmb8876I2c::HandleSlaveTimeout() {
 	I2C_RUNCTRL = I2C_RUNCTRL_RUN;
 	ResetPacket();
 	iTransaction = NULL;
+	RestorePins();
 	Pmb8876Assp::SetClockActive(EClockI2c, EFalse);
 	return KErrTimedOut;
 }

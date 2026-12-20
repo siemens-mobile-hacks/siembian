@@ -174,6 +174,64 @@ the image.
 python3 tools/mmpbuild.py build -I baseport/siemens baseport/siemens/dsp.mmp baseport/siemens/isi.mmp
 ```
 
+#### Camera
+
+The RM-170 build provides ECam over the SG2 camera driver. The board controls
+the sensor supply and CLKOUT2. The IIC channel switches pins for a complete
+sensor transaction and restores the PASIC route on completion or timeout.
+The driver probes OV9650 (PID/VER 0x9652) and captures planar Y, Cb, Cr
+through the PMB8876 CIF. The emulator's E71 board has this sensor.
+
+Build the kernel and user side first. For an E71 in QEMU use an E71 v45
+base image, set SIMBA_DONOR as above, and provide a scene with the launcher
+option `--camera image:FILE.png`. Without a scene the sensor sees black.
+
+On pin-based emulator boards the E71 camera uses I2C_2_CLK and I2C_2_DAT.
+If the board file connects it to the PMIC pins instead, set this override
+before running either test or the stock image from a sibling checkout.
+
+```sh
+cat > build/camera-board.toml <<'EOF'
+[board]
+extends = "../../pmb887x-emu/bsp/lib/data/board/siemens-e71.toml"
+[peripheral.CAMERA]
+in = { SCL = "I2C_2_CLK", SDA = "I2C_2_DAT", DVDD = "CIF_PD" }
+EOF
+export SIMBA_BOARD_CONFIG="$PWD/build/camera-board.toml"
+```
+
+Run the two camera checks from the Simba checkout.
+
+```sh
+export BOARD=siemens-e71
+export SIMBA_BASE_FULLFLASH=/path/to/E71v45.bin
+tools/test-camera.sh
+tools/build-hybrid.sh --rm170-ecam
+python3 tools/test-ecam.py
+```
+
+The first test checks pin restoration and PASIC access after a camera
+NACK. It then boots TextShell and checks sensor color bars in all three
+planes at 320x240, 640x480 and 1280x1024. The second boots a diagnostic
+RM-170 image, supplies an RGB test chart and checks bitmap and planar
+viewfinders, cancellation across size changes, JPEG decoding with Pillow,
+video buffer ownership, monotonic timestamps and power cycling.
+Both tests write to their generated test images in build/.
+
+The public formats are JPEG and planar YUV420 for stills, RGB565 bitmaps
+or planar YUV420 for preview and one planar YUV420 frame per video buffer
+at 320x240, 176x144 or 128x96. One recorder can open a duplicate handle
+while the owner runs the viewfinder. Return borrowed buffers with Release().
+The recorder can request one or two buffers. The nominal video mode is
+15 fps. Single-shot capture delivered about 6.7 fps in the E71 emulator.
+
+For the stock application build with `tools/build-hybrid.sh --rm170`.
+**Select Options > Mute before recording video.** Live microphone capture
+is unavailable. With sound enabled the RM-170 audio service panics and
+resets the phone. Muted H.263 recording to a 3GP file works. Direct screen
+access, manual image adjustments, zoom, flash and other sensor types are
+unsupported. Physical handset operation has not been verified.
+
 #### Native playback
 
 Check the default 16 MiB build with the Python Unicorn package installed.

@@ -1,0 +1,21 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+target VariantTarget(camerabus,dll)
+targettype kext
+linkas camerabus.dll
+noexportlibrary
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
+SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
+userinclude ../../drivers/camera
+sourcepath ../specific
+source board_camera.cpp
+sourcepath .
+source camerabus.cpp
+library VariantTarget(pmic,lib)
+library VariantTarget(kapmb8876,lib)
+library iic.lib
+uid 0x1000008d 0x100039e8
+capability all
+vendorid 0x70000001

@@ -1,0 +1,10 @@
+target cameratest.exe
+targettype exe
+sourcepath .
+source cameratest.cpp
+library euser.lib
+capability UserEnvironment
+epocheapsize 0x1000 0x280000
+userinclude ../../drivers/camera
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
