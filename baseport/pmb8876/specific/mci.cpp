@@ -13,7 +13,7 @@
 const TUint KMciMclkDivider = 8;
 const TUint KMciIdentificationKhz = 400;
 const TUint32 KMciDataTimeoutCycles = 0x00FFFFFF;
-const TInt KMciPowerRampUs = 10000;
+const TInt KMciPowerRampMs = 10;
 const TInt KMciInitialisationClocksUs = 1000;
 const TInt KMciWriteGapUs = 10;
 const TInt KMciBufferSize = 64 * 1024;
@@ -66,6 +66,7 @@ private:
 	static void DmaDone(DDmaRequest::TResult aResult, TAny* aPtr);
 	void Complete(TUint32 aBlockedOn, TMMCErr aErr);
 	TInt SetCardClock(TUint aKhz);
+	TBool StartPowerDelay();
 	void StopHardware();
 private:
 	DPlatChunkHw* iBufferChunk;
@@ -80,6 +81,7 @@ private:
 	TBool iWrite;
 	TBool iNoCrc;
 	RPmb8876Clock iClock;
+	NTimer iPowerTimer;
 	TDfc iCompletionDfc;
 	TUint32 iBlockedOn;
 	TMMCErr iCompletionErr;
@@ -230,6 +232,8 @@ void DPmb8876MciStack::InitClockOff() {
 
 void DPmb8876MciStack::StopHardware() {
 	MCI_MASK0 = 0;
+	iPowerTimer.Cancel();
+	iCompletionDfc.Cancel();
 	MCI_COMMAND = 0;
 	MCI_DATACTRL = 0;
 	MCI_CLEAR = KMciAllClear;
@@ -256,11 +260,25 @@ void DPmb8876MciStack::DoPowerDown() {
 	MCI_POWER = MCI_POWER_CTRL_POWER_OFF;
 }
 
+TBool DPmb8876MciStack::StartPowerDelay() {
+	iBlockedOn = KMMCBlockOnASSPFunction;
+	iCompletionErr = KMMCErrNone;
+	if (iPowerTimer.OneShot(NKern::TimerTicks(KMciPowerRampMs), iCompletionDfc) != KErrNone) {
+		DoPowerDown();
+		MMCSocket()->iVcc->SetState(EPsuOff);
+		return EFalse;
+	}
+	BlockCurrentSession(KMMCBlockOnASSPFunction);
+	return ETrue;
+}
+
 // The card clock and the command and data lines start once the card supply is on; CMD and DAT0 need their
 // pull-ups or block reads fail with DATACRCFAIL (pmb887x-emu bsp/unit/mmci/sdcard.c)
 TMMCErr DPmb8876MciStack::DoPowerUpSM() {
 	enum TStates {
 		EStBegin,
+		EStSupplyReady,
+		EStControllerReady,
 		EStEnd
 	};
 	SMF_BEGIN
@@ -268,13 +286,25 @@ TMMCErr DPmb8876MciStack::DoPowerUpSM() {
 		MCI_SELECT = MCI_SELECT_SDCARD;
 		StopHardware();
 		MCI_POWER = MCI_POWER_CTRL_POWER_OFF;
-		MMCSocket()->iVcc->SetState(EPsuOnCurLimit);
-		Kern::NanoWait(KMciPowerRampUs * 1000);
+		if (MMCSocket()->iVcc->SetState(EPsuOnCurLimit) != KErrNone) {
+			MMCSocket()->iVcc->SetState(EPsuOff);
+			SMF_RETURN(KMMCErrHardware)
+		}
+		ReportASSPEngaged();
+		if (!StartPowerDelay())
+			SMF_RETURN(KMMCErrHardware)
+		SMF_WAITS(EStSupplyReady)
+
+	SMF_STATE(EStSupplyReady)
 		GPIO_PIN(GPIO_MMCI_CLK) = GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT;
 		GPIO_PIN(GPIO_MMCI_CMD) = GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_PDPU_PULLUP;
 		GPIO_PIN(GPIO_MMCI_DAT0) = GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_PDPU_PULLUP;
 		MCI_POWER = MCI_POWER_CTRL_POWER_UP;
-		Kern::NanoWait(KMciPowerRampUs * 1000);
+		if (!StartPowerDelay())
+			SMF_RETURN(KMMCErrHardware)
+		SMF_WAITS(EStControllerReady)
+
+	SMF_STATE(EStControllerReady)
 		MCI_POWER = MCI_POWER_CTRL_POWER_ON;
 		WaitWriteGap();
 		ReportPowerUp();
