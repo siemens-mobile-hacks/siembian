@@ -8,6 +8,7 @@ enum TAudioOpcode {
 	EASetAmpG = 0x11,
 	EACtrlPPAm = 0x12,
 	EASwitMux = 0x14,
+	EASetAdcSR = 0x15,
 	EASetDacSR = 0x16,
 	EAConModeS = 0x17,
 	EASetMuxI = 0x18,
@@ -34,7 +35,7 @@ enum TAudioOpcode {
 	EAudioExit = 0x32,
 	EJTabReset = 0x33,
 	EJTabBank = 0x36,
-	EAudioOp37 = 0x37,
+	EAspQuery = 0x37,
 	EDAfeVrx1 = 0x3a,
 	ECallFunT = 0x3e,
 	ECallSubC = 0x3f
@@ -67,10 +68,14 @@ struct TToneRoute {
 class TAudioScript {
 public:
 	enum TEntry { EOpen = 0x10, EClose = 0x11, EAdd = 0x12, ERemove = 0x13, ESetVolume = 0x14 };
-	enum TSelector { EAction = 2, EFormat = 3, EMMiOpt = 4, EWiredAcc = 5, EAsp = 7, EVolume = 9, ESMVoice = 10, ESampleChn = 15 };
+	enum TSelector {
+		ETestMode = 1, EAction = 2, EFormat = 3, EMMiOpt = 4, EWiredAcc = 5,
+		EAsp = 7, EVolume = 9, ESMVoice = 10, ESampleChn = 15
+	};
 	enum TModel { EEl71, EE71 };
 	TInt SelectE71Asp(TBool& aActive);
 	TInt Start(TEntry aEntry, TModel aModel = EEl71);
+	TInt Start(TEntry aEntry, const TUint16* aScript, TInt aWords);
 	TInt Next(TAudioCommand& aCommand);
 	TUint8 iSelectors[16];
 private:

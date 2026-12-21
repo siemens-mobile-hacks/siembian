@@ -12,7 +12,6 @@ static const TUint16 KPcmFlag[] = { 1 << 8, 1 << 7 };
 static const TUint16 KPcmCommand[] = { 45, 49 };
 static const TUint16 KPcmAddress[] = { 0xd6db, 0xd95b };
 const TUint16 KSharedBase = 0xd000;
-const TUint16 KIdle = 14;
 const TUint8 KPlaySpk = 0;
 const TUint8 KSse160 = 4;
 const TInt KMidiWords = 0x500;
@@ -160,10 +159,11 @@ static TInt ExecuteCommand(TAudioCommand& aCommand) {
 			return Pasic::ControlPushPullAmplifier(args[0], args[1], args[2]);
 		case EASwitMux:
 			return Pasic::SetAudioMux(args[0], args[1]);
-		case EASetDacSR: {
-			TUint8 rate = Pasic::Register(D1094XX_SAMPLE_RATE) & ~D1094XX_SAMPLE_RATE_DAC;
-			return Pasic::SetRegister(D1094XX_SAMPLE_RATE, rate | (args[0] << D1094XX_SAMPLE_RATE_DAC_SHIFT));
-		}
+		case EASetAdcSR:
+		case EASetDacSR:
+			if (aCommand.iCount != 1)
+				return KErrCorrupt;
+			return Pasic::SetSampleRate(aCommand.iOpcode == EASetAdcSR ? EPasicAdc : EPasicDac, args[0]);
 		case EAConModeS:
 			return Pasic::SetRegister(D1094XX_STEREO_MODE, args[0]);
 		case EASetMuxI:
@@ -567,9 +567,6 @@ static TInt OpenRoute(TPlaybackRoute aRoute, TUint8 aRate, TInt aVolume = -1) {
 		return KErrNotSupported;
 	if (ThePlaybackOpen || TheUpload)
 		return KErrInUse;
-	r = DspCommand(0, KIdle, NULL, 0);
-	if (r != KErrNone)
-		return r;
 	TheMidiVolume = aVolume;
 	ThePcm[0].iMidi = aRoute == EMidi;
 	TheRoute = aRoute;

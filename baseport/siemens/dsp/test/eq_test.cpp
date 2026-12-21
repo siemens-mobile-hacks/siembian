@@ -584,7 +584,11 @@ static void Send(TAny*) {
 
 static void Opened(TInt aResult) {
 	if (aResult == KErrNone) {
-		aResult = EnableStereoCapture();
+		TUint8 expected = TheRate == 44100 ? 0x73 : 0x83;
+		if (Pasic::Register(D1094XX_SAMPLE_RATE) != expected)
+			aResult = KErrCorrupt;
+		else
+			aResult = EnableStereoCapture();
 		if (aResult != KErrNone)
 			Pmb8876Dsp::ClosePlayback();
 	}
@@ -626,7 +630,9 @@ static void Opened(TInt aResult) {
 }
 
 static void Start(TAny*) {
-	TInt r = Pmb8876Dsp::SetPlaybackVolume(10, 0);
+	TInt r = Pasic::SetSampleRate(EPasicAdc, 3);
+	if (r == KErrNone)
+		r = Pmb8876Dsp::SetPlaybackVolume(10, 0);
 	if (r == KErrNone)
 		r = Pmb8876Dsp::OpenPlayback();
 	if (r != KRequestPending)

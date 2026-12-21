@@ -19,3 +19,4 @@ EXPORTS
 	_ZN5Pasic24ControlPushPullAmplifierEiii @ 18 NONAME
 	_ZN5Pasic14ReadUsbPresentERi @ 19 NONAME
 	_ZN5Pasic8KeyClickEhhhh @ 20 NONAME
+	_ZN5Pasic13SetSampleRateE15TPasicConverteri @ 21 NONAME

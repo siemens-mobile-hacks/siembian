@@ -216,10 +216,70 @@ static TInt CheckTone() {
 	return KErrNone;
 }
 
+static TInt CheckBranchAndTemplate(TAudioScript& aScript) {
+	static const TUint16 KScript[] = {
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17,
+		0x0001, 0x0c08, 0x7e01, 26, 0x7c42, 31, 0x00ba, 0x5601, 0x6017,
+		0x0001, 0x0804, 0x0000, 0x2c81, 0x0800,
+		0x0000, 0x0002, 0x5602, 0x6016
+	};
+	TInt r = aScript.Start(TAudioScript::EOpen, KScript, sizeof(KScript) / sizeof(TUint16));
+	if (r != KErrNone)
+		return r;
+
+	TAudioCommand command;
+	if (aScript.Next(command) != KErrNone || command.iOpcode != EDConfJTab || command.iCount != 3 ||
+		command.iArgs[0] != 0xfffe || command.iArgs[1] != 0x6016 || command.iArgs[2] != 0x00ba)
+		return 30;
+	if (aScript.Next(command) != KErrNone || command.iOpcode != EDConfJTab || command.iCount != 2 ||
+		command.iArgs[0] != 1 || command.iArgs[1] != 0x6017)
+		return 31;
+	return aScript.Next(command) == KErrEof ? KErrNone : 32;
+}
+
+static TInt CheckMic(TAudioScript::TModel aModel) {
+	TAudioScript script = TAudioScript();
+	script.iSelectors[TAudioScript::ETestMode] = 1;
+	TInt r = script.Start(TAudioScript::EOpen, aModel);
+	if (r != KErrNone)
+		return r;
+
+	static const TAudioCommand KSetup[] = {
+		{ EASetVolt, 2, { 0x12, 0x0b } },
+		{ EASetDacSR, 1, { 0 } },
+		{ EASetAdcSR, 1, { 0 } },
+		{ EAAdcCtrl, 1, { 0x50 } }
+	};
+	const TInt KCount = sizeof(KSetup) / sizeof(KSetup[0]);
+	TInt step = 0;
+	TAudioCommand command;
+	while ((r = script.Next(command)) == KErrNone) {
+		if (command.iOpcode != EASetVolt && command.iOpcode != EASetDacSR &&
+			command.iOpcode != EASetAdcSR && command.iOpcode != EAAdcCtrl)
+			continue;
+		if (step == KCount)
+			return 26;
+		const TAudioCommand& expected = KSetup[step++];
+		if (command.iOpcode != expected.iOpcode || command.iCount != expected.iCount)
+			return 27;
+		for (TInt i = 0; i < command.iCount; ++i) {
+			if (command.iArgs[i] != expected.iArgs[i])
+				return 28;
+		}
+	}
+	return r == KErrEof && step == KCount ? KErrNone : 29;
+}
+
 GLDEF_C TInt E32Main() {
 	TAudioScript script;
 	memclr(script.iSelectors, sizeof(script.iSelectors));
-	TInt r = CheckTone();
+	TInt r = CheckBranchAndTemplate(script);
+	if (r == KErrNone)
+		r = CheckMic(TAudioScript::EEl71);
+	if (r == KErrNone)
+		r = CheckMic(TAudioScript::EE71);
+	if (r == KErrNone)
+		r = CheckTone();
 	if (r == KErrNone)
 		r = CheckSpeaker(script);
 	if (r == KErrNone)

@@ -63,14 +63,17 @@ TInt TAudioScript::SelectE71Asp(TBool& aActive) {
 }
 
 TInt TAudioScript::Start(TEntry aEntry, TModel aModel) {
-	if (aModel == EE71) {
-		iScript = KE71Script;
-		iScriptWords = sizeof(KE71Script) / sizeof(TUint16);
-	} else {
-		iScript = KEl71Script;
-		iScriptWords = sizeof(KEl71Script) / sizeof(TUint16);
-	}
+	if (aModel == EE71)
+		return Start(aEntry, KE71Script, sizeof(KE71Script) / sizeof(TUint16));
+	return Start(aEntry, KEl71Script, sizeof(KEl71Script) / sizeof(TUint16));
+}
+
+TInt TAudioScript::Start(TEntry aEntry, const TUint16* aScript, TInt aWords) {
 	iDepth = 0;
+	if (!aScript || aEntry < EOpen || aEntry > ESetVolume || aWords <= aEntry)
+		return KErrCorrupt;
+	iScript = aScript;
+	iScriptWords = aWords;
 	iBank = 0;
 	iAspQuery = 0;
 	memclr(iIndices, sizeof(iIndices));
@@ -107,6 +110,7 @@ TInt TAudioScript::Decode(TFrame& aFrame, TAudioCommand& aCommand) {
 		return KErrCorrupt;
 	TUint16 word = iScript[pc++];
 	TBool packed = word & KPacked;
+	TBool absolute = word & KAbsolute;
 	TInt count = word & KCountMask;
 	TInt words = packed ? (count + 1) / 2 : count;
 	TInt fixed = pc;
@@ -176,9 +180,9 @@ TInt TAudioScript::Decode(TFrame& aFrame, TAudioCommand& aCommand) {
 			TInt group = args[0] >> 13;
 			for (TInt i = count; i > 0; --i)
 				args[i] = args[i - 1];
-			args[0] = (word & KAbsolute) ? -count : count;
+			args[0] = absolute ? -count : count;
 			args[1] += iBank;
-			if (!(word & KAbsolute)) {
+			if (!absolute) {
 				args[1] += iIndices[group];
 				iIndices[group] += 0x100;
 			}
@@ -211,9 +215,11 @@ TInt TAudioScript::Next(TAudioCommand& aCommand) {
 					return r;
 				break;
 			case ENoCmd:
+				frame.iRemaining = 0;
+				break;
 			case EJTabBank:
 				break;
-			case EAudioOp37:
+			case EAspQuery:
 				if (aCommand.iCount != 1)
 					return KErrCorrupt;
 				iAspQuery = aCommand.iArgs[0];

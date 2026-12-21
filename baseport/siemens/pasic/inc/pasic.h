@@ -43,10 +43,16 @@ enum TPasicControlOutput {
 	EPasicLightControl2
 };
 
+enum TPasicConverter {
+	EPasicAdc,
+	EPasicDac
+};
+
 class Pasic {
 public:
 	IMPORT_C static TInt SetVoltage(TPasicSupply aSupply, TInt aCode);
 	IMPORT_C static TInt KeyClick(TUint8 aGain, TUint8 aLevel, TUint8 aModulation, TUint8 aDuration);
+	IMPORT_C static TInt SetSampleRate(TPasicConverter aConverter, TInt aCode);
 	IMPORT_C static TInt SetAudioMux(TInt aPath, TUint8 aValue);
 	IMPORT_C static TInt ControlPushPullAmplifier(TInt aPath, TInt aEnable, TInt aSource);
 	IMPORT_C static TInt SetRegister(TUint aRegister, TUint8 aValue);
