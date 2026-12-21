@@ -220,11 +220,15 @@ The recorder can request one or two buffers. The nominal video mode is
 15 fps. Single-shot capture delivered about 6.7 fps in the E71 emulator.
 
 For the stock application build with `tools/build-hybrid.sh --rm170`.
-**Select Options > Mute before recording video.** Live microphone capture
-is unavailable. With sound enabled the RM-170 audio service panics and
-resets the phone. Muted H.263 recording to a 3GP file works. Direct screen
-access, manual image adjustments, zoom, flash and other sensor types are
-unsupported. Physical handset operation has not been verified.
+**Select Options > Mute before recording video.** The built-in microphone
+has an 8 kHz mono PCM path through MDAIF slot 3. Recording with sound in
+the stock RM-170 Camera remains unverified. Muted H.263 recording to a 3GP
+file works. Direct screen access, manual image adjustments, zoom, flash
+and other sensor types are unsupported. Physical handset operation has not been verified.
+
+See the [microphone implementation and test plan](MICROPHONE.md) for Voice Recorder and
+video with sound, and the [wired accessory plan](ACCESSORIES.md) for
+headset detection, routing and button handling.
 
 #### Native playback
 

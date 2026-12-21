@@ -20,6 +20,7 @@ enum TAudioOpcode {
 	EAI2sRx = 0x1e,
 	EDSetLevels = 0x21,
 	EDConfAux = 0x22,
+	EDSetVmPar = 0x23,
 	EDConfVBSy = 0x24,
 	EDConf2S = 0x25,
 	EDSetVol = 0x28,

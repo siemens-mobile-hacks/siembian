@@ -8,6 +8,7 @@ import struct
 import subprocess
 import sys
 import time
+import wave
 
 
 def run_guest(directory, mode, image="test.bin"):
@@ -15,7 +16,7 @@ def run_guest(directory, mode, image="test.bin"):
 		"position": "Position", "native": "Native audio", "mmf": "MMF MIDI", "smf": "Audio MIDI",
 		"equalizer": "EQ", "drain": "PCM drain", "drain-short": "PCM drain",
 		"bank": "MIDI playback", "player": "MIDI client", "irq": "Audio IRQ", "recovery": "MIDI recovery", "shared": "MIDI shared",
-		"click": "Key click", "script": "Audio script", "startup": "Mdaif startup", "mixer": "Mdaif startup", "rates": "PCM rate",
+		"mic": "Microphone", "click": "Key click", "script": "Audio script", "startup": "Mdaif startup", "mixer": "Mdaif startup", "rates": "PCM rate",
 		"oscillators": "DSP oscillator", "pulses": "DSP oscillator", "isi": "ISI audio", "tails": "PCM tails", "underrun": "PCM underrun",
 	}[mode]
 	result += " regression result "
@@ -28,6 +29,13 @@ def run_guest(directory, mode, image="test.bin"):
 	capture = mode in ("position", "native", "equalizer", "drain", "drain-short", "mmf", "smf", "bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators", "pulses")
 	if mode in ("click", "isi", "mixer", "tails"):
 		cmd.extend(["--trace-io", "PMIC"])
+	if mode == "mic":
+		source = directory / "mic.wav"
+		with wave.open(str(source), "wb") as stream:
+			stream.setparams((1, 2, 16000, 0, "NONE", ""))
+			stream.writeframes(b'')
+		plays = 0
+		cmd.extend(["--", "-audio", f"wav,path={wav},out.frequency=48000,in-path={source}"])
 	if capture:
 		cmd.extend(["--", "-audio", f"wav,path={wav},out.frequency=48000", "-monitor", "stdio"])
 	with (directory / "emu.log").open("w") as log:
@@ -38,6 +46,12 @@ def run_guest(directory, mode, image="test.bin"):
 			while process.poll() is None and time.monotonic() < deadline:
 				if serial.exists():
 					output = serial.read_text(errors="replace")
+					if mode == "mic" and output.count("Mic started") > plays:
+						with source.open("ab") as stream:
+							period = 16 if plays == 0 else 32
+							samples = [round(256 * math.sin(i * 2 * math.pi / period)) for i in range(period)]
+							stream.write(struct.pack(f"<{period}h", *samples) * (16000 // period))
+						plays += 1
 					if "regression result" in output or "FAULT:" in output:
 						break
 				time.sleep(0.1)

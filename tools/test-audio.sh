@@ -23,9 +23,10 @@ case "${1:-}" in
 	script) mmp="$VARIANT_DIR/dsp/test/script.mmp"; exe=audioscript ;;
 	tails|underrun) exe=mdaif$1; mmp=baseport/drivers/s60mdaif/test/$1.mmp ;;
 	startup|mixer) mmp=baseport/drivers/s60mdaif/test/startup.mmp; exe=mdaifstartup ;;
+	mic) mmp=baseport/drivers/s60mdaif/test/mic.mmp; exe=mdaifmic ;;
 	isi) mmp=baseport/drivers/isi/test/audio.mmp; exe=isiaudiotest ;;
 	click) mmp=baseport/drivers/isi/test/click.mmp; exe=keyclick ;;
-	*) echo "usage: tools/test-audio.sh bank|player|mmf|smf|irq|shared|recovery|equalizer|drain|drain-short|rates|oscillators|pulses|script|click|mixer|startup|isi|tails|underrun" >&2; exit 1 ;;
+	*) echo "usage: tools/test-audio.sh bank|player|mmf|smf|irq|shared|recovery|equalizer|drain|drain-short|rates|oscillators|pulses|script|click|mixer|startup|mic|isi|tails|underrun" >&2; exit 1 ;;
 esac
 rm -f "$testdir/control.bin" "$testdir/control.bin.esn" "$testdir/control.wav"
 rom="$VARIANT_DIR/rom"
@@ -75,7 +76,7 @@ if [ "$1" = irq ]; then
 	python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/test/irq_driver.mmp" >> "$testdir/build.log" 2>&1 ||
 		{ tail -30 "$testdir/build.log"; exit 1; }
 fi
-if [ "$1" = irq ] || [ "$1" = shared ] || [ "$1" = mixer ] || [ "$1" = startup ] || [ "$1" = tails ] || [ "$1" = underrun ]; then
+if [ "$1" = mic ] || [ "$1" = irq ] || [ "$1" = shared ] || [ "$1" = mixer ] || [ "$1" = startup ] || [ "$1" = tails ] || [ "$1" = underrun ]; then
 	python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" "$VARIANT_DIR/aamdaifdriver.mmp" >> "$testdir/build.log" 2>&1 ||
 		{ tail -30 "$testdir/build.log"; exit 1; }
 	sed -n "s|$release/aamdaifdriver.ldd|$testdir/urel/aamdaifdriver.ldd|p" "$rom/rm170.oby" >> "$testdir/test.oby"

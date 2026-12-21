@@ -75,6 +75,10 @@ static TInt Check(RIscTest& aFirst, RIscTest& aSecond) {
 		return 7;
 	if (aSecond.Exchange(KOpen, KOpened) != KErrNone || aSecond.Exchange(KOr, KWritten) != KErrNone)
 		return 8;
+	_LIT8(KMic, "\x00\x00\x6c\x0b\x1e\x00\x00\x25\x00\x14\x01\x05\x00\x00\x00\x02"
+		"\x03\x08\x00\x00\x00\x01\x00\x00\x03\x08\x0e\x03\x00\x01\x00\x00\x00\x00\x00\x00");
+	if (aSecond.Exchange(KMic, KWritten) != KErrNone)
+		return 90;
 	if (aSecond.Exchange(KAnd, KWritten) != KErrNone)
 		return 9;
 	_LIT8(KMask, "\x00\x00\x6c\x0b\x06\x00\x00\x24\x51\x11\x05\x0d");

@@ -52,6 +52,7 @@ const TAudioParameter KAudioParameters[] = {
 	{4, 0x00},
 	{4, 0x01},
 	{4, 0x0C},
+	{5, 0x00},
 	{5, 0x05},
 	{5, 0x06},
 	{5, 0x0C},

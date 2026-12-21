@@ -23,6 +23,10 @@ public:
 	IMPORT_C static TBool IsMidiChannel(TUint aChannel);
 	IMPORT_C static void NotifyPlayback(TUint aChannel, TDfc* aDfc);
 	IMPORT_C static TBool WaitForSpeakerGain(TDfc* aReady);
+	IMPORT_C static TInt OpenCapture();
+	IMPORT_C static void NotifyCapture(TDfc* aReady);
+	IMPORT_C static TInt ReadCapture(TInt16* aSamples, TInt aCapacity);
+	IMPORT_C static TInt CloseCapture();
 	IMPORT_C static TInt OpenTone();
 	IMPORT_C static TInt SetTone(TInt aFirst, TInt aSecond, TInt aThird);
 	IMPORT_C static TInt OpenPlayback();
@@ -43,6 +47,7 @@ public:
 	IMPORT_C static TInt ReadData(TUint16 aAddress, TUint16* aResult, TInt aWords);
 };
 
+const TInt KDspCaptureSamples = 1280;
 const TInt KDspPcmWords = 640;
 const TInt KDspReceiverWords = 160;
 const TUint16 KDspMidiFlag = 1 << 10;

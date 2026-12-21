@@ -23,14 +23,31 @@ static void PlaybackIsr(TAny* aPtr) {
 	static_cast<TDfc*>(aPtr)->Add();
 }
 
-static TInt BindPlaybackInterrupt() {
+static void CaptureIsr(TAny* aPtr) {
+	SCU_DSP_SRC(3) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	static_cast<TDfc*>(aPtr)->Add();
+}
+
+static TInt BindAudioInterrupt(TInt aSource, TInt aIrq, TIsr aHandler, TDfc* aDispatch) {
+	TInt r = Interrupt::Bind(aIrq, aHandler, aDispatch);
+	if (r != KErrNone)
+		return r;
+	SCU_DSP_SRC(aSource) = MOD_SRC_CLRR | MOD_SRC_SRE;
+	r = Interrupt::Enable(aIrq);
+	if (r != KErrNone) {
+		SCU_DSP_SRC(aSource) = MOD_SRC_CLRR;
+		Interrupt::Unbind(aIrq);
+	}
+	return r;
+}
+
+static TInt BindAudioInterrupts() {
 	TDfc* dispatch = new TDfc(DspDispatchAudio, NULL);
 	if (!dispatch)
 		return KErrNoMemory;
-	TInt r = Interrupt::Bind(VIC_SCU_DSP1_IRQ, PlaybackIsr, dispatch);
+	TInt r = BindAudioInterrupt(1, VIC_SCU_DSP1_IRQ, PlaybackIsr, dispatch);
 	if (r == KErrNone) {
-		SCU_DSP_SRC(1) = MOD_SRC_CLRR | MOD_SRC_SRE;
-		r = Interrupt::Enable(VIC_SCU_DSP1_IRQ);
+		r = BindAudioInterrupt(3, VIC_SCU_DSP3_IRQ, CaptureIsr, dispatch);
 		if (r == KErrNone)
 			return r;
 		SCU_DSP_SRC(1) = MOD_SRC_CLRR;
@@ -244,7 +261,7 @@ TInt DspInit() {
 	if (r == KErrNone)
 		r = DspRestart();
 	if (r == KErrNone)
-		r = BindPlaybackInterrupt();
+		r = BindAudioInterrupts();
 	if (r != KErrNone) {
 		TheDspReady = EFalse;
 		TheDspClock.Close();

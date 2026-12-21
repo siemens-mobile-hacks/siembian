@@ -100,6 +100,10 @@ static TAudioJobs TheJobs;
 static TPcmConfig ThePcm[2];
 static TUint8 TheOutputRate;
 static TBool ThePlaybackOpen;
+static TBool TheCaptureOpen;
+static TDfc* TheCaptureDfc;
+const TUint16 KCaptureFlag = 1 << 6;
+const TUint16 KConfAux = 25;
 enum TPlaybackRoute { ESpeakerPcm, EReceiverPcm, ELocalTone, EMidi };
 static TPlaybackRoute TheRoute;
 static TAudioScript::TModel TheModel;
@@ -187,7 +191,7 @@ static TInt ExecuteCommand(TAudioCommand& aCommand) {
 			return DspCommand(1, KUpdateAfe, update, 3);
 		}
 		case EDConfAux:
-			return DspCommand(2, 25, args, 7);
+			return DspCommand(2, KConfAux, args, 7);
 		case EDConf2S: {
 			static const TUint8 KWords[] = { 11, 11, 20, 20, 20, 16, 16, 25 };
 			TInt mode = args[1] & 15;
@@ -254,6 +258,7 @@ static void NotifyReady(TDfc*& aWaiter, TBool aReady) {
 
 void DspDispatchAudio(TAny* /*aPtr*/) {
 	TUint status = DSP_COM_STATUS;
+	NotifyReady(TheCaptureDfc, status & KCaptureFlag);
 	if (TheMidiDfc)
 		NotifyReady(TheMidiDfc, TheUpload ? TheMailbox[0] != TheUpload->iLength : !(status & KDspMidiFlag));
 	for (TUint i = 0; i < 2; ++i)
@@ -557,7 +562,7 @@ EXPORT_C TInt Pmb8876Dsp::ClosePlayback(TUint aChannel) {
 	return r == KErrNone ? close : r;
 }
 
-static TInt OpenRoute(TPlaybackRoute aRoute, TUint8 aRate, TInt aVolume = -1) {
+static TInt SelectAudioModel() {
 	TPmb8876DspVersion version;
 	TInt r = Pmb8876Dsp::GetVersion(version);
 	if (r != KErrNone)
@@ -565,12 +570,110 @@ static TInt OpenRoute(TPlaybackRoute aRoute, TUint8 aRate, TInt aVolume = -1) {
 	TInt hwid = static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid;
 	if (version.iMaskRom != 0x0801 || (hwid != KHwidEl71 && hwid != KHwidE71))
 		return KErrNotSupported;
-	if (ThePlaybackOpen || TheUpload)
+	if (ThePlaybackOpen || TheCaptureOpen || TheUpload)
 		return KErrInUse;
+	TheModel = hwid == KHwidE71 ? TAudioScript::EE71 : TAudioScript::EEl71;
+	return KErrNone;
+}
+
+static TInt CaptureScript(TAudioScript::TEntry aEntry, TUint16* aStart) {
+	TAudioScript script = TAudioScript();
+	const TUint8 KRecord = 6;
+	const TUint8 KAmr = 2;
+	script.iSelectors[TAudioScript::EAction] = KRecord;
+	script.iSelectors[TAudioScript::EFormat] = KAmr;
+	script.iSelectors[TAudioScript::EMMiOpt] = KStdHdsfre;
+	if (TheModel == TAudioScript::EE71 && aEntry == TAudioScript::EOpen) {
+		TInt r = script.SelectE71Asp(TheAspActive);
+		if (r != KErrNone)
+			return r;
+	}
+	TInt r = script.Start(aEntry, TheModel);
+	if (r != KErrNone)
+		return r;
+
+	TBool configured = EFalse;
+	TInt result = KErrNone;
+	for (;;) {
+		TAudioCommand command = {};
+		r = script.Next(command);
+		if (r == KErrEof)
+			return aStart && !configured ? KErrCorrupt : result;
+		if (r != KErrNone)
+			return r;
+		if (command.iOpcode == EDSetVmPar) {
+			if (!aStart || command.iCount != 6)
+				return KErrCorrupt;
+			memcpy(aStart + 2, command.iArgs + 1, 5 * sizeof(TUint16));
+			configured = ETrue;
+			continue;
+		}
+		r = ExecuteCommand(command);
+		if (r != KErrNone) {
+			if (aEntry == TAudioScript::EOpen)
+				return r;
+			if (result == KErrNone)
+				result = r;
+		}
+	}
+}
+
+EXPORT_C TInt Pmb8876Dsp::OpenCapture() {
+	TInt r = SelectAudioModel();
+	if (r != KErrNone)
+		return r;
+	Pmb8876Assp::SetClockActive(EClockDsp, ETrue);
+	TheCaptureOpen = ETrue;
+	const TUint16 KPcmRecord = 0x10;
+	TUint16 start[7] = { KPcmRecord, 0x7fff };
+	r = CaptureScript(TAudioScript::EClose, NULL);
+	if (r == KErrNone)
+		r = CaptureScript(TAudioScript::EOpen, start);
+	if (r == KErrNone) {
+		DSP_COM_CLEAR = KCaptureFlag;
+		r = DspCommand(2, KConfAux, start, 7);
+	}
+	if (r != KErrNone)
+		CloseCapture();
+	return r;
+}
+
+EXPORT_C void Pmb8876Dsp::NotifyCapture(TDfc* aReady) {
+	ArmNotification(TheCaptureDfc, TheCaptureOpen ? aReady : NULL);
+}
+
+EXPORT_C TInt Pmb8876Dsp::ReadCapture(TInt16* aSamples, TInt aCapacity) {
+	if (!aSamples || aCapacity < KDspCaptureSamples)
+		return KErrArgument;
+	if (!TheCaptureOpen || !(DSP_COM_STATUS & KCaptureFlag))
+		return KErrNotReady;
+	volatile TUint16* block = reinterpret_cast<volatile TUint16*>(DSP_RAM_BASE) + (KPcmAddress[0] - KSharedBase);
+	for (TInt i = 0; i < KDspCaptureSamples; ++i)
+		aSamples[i] = TInt16(block[i]);
+	DSP_COM_CLEAR = KCaptureFlag;
+	return KErrNone;
+}
+
+EXPORT_C TInt Pmb8876Dsp::CloseCapture() {
+	if (!TheCaptureOpen)
+		return KErrNotReady;
+	NotifyCapture(NULL);
+	const TUint16 off = 0;
+	TInt r = DspCommand(2, KConfAux, &off, 1);
+	TInt close = CaptureScript(TAudioScript::EClose, NULL);
+	DSP_COM_CLEAR = KCaptureFlag;
+	TheCaptureOpen = EFalse;
+	Pmb8876Assp::SetClockActive(EClockDsp, EFalse);
+	return r == KErrNone ? close : r;
+}
+
+static TInt OpenRoute(TPlaybackRoute aRoute, TUint8 aRate, TInt aVolume = -1) {
+	TInt r = SelectAudioModel();
+	if (r != KErrNone)
+		return r;
 	TheMidiVolume = aVolume;
 	ThePcm[0].iMidi = aRoute == EMidi;
 	TheRoute = aRoute;
-	TheModel = hwid == KHwidE71 ? TAudioScript::EE71 : TAudioScript::EEl71;
 	TheTone = TToneRoute();
 	if (TheRoute != EReceiverPcm || TheModel == TAudioScript::EE71)
 		AcquirePins();
@@ -850,7 +953,7 @@ EXPORT_C TInt Pmb8876Dsp::PublishPlayback(TUint aChannel) {
 }
 
 TInt DspRestartAudio() {
-	if (ThePlaybackOpen || TheUpload)
+	if (ThePlaybackOpen || TheCaptureOpen || TheUpload)
 		return KErrInUse;
 	TInt r = DspRestart();
 	TheBankState = r == KErrNone ? EBankEmpty : EBankFailed;
@@ -911,7 +1014,7 @@ void TMidiUpload::Advance(TAny* aSelf) {
 EXPORT_C TInt Pmb8876Dsp::LoadMidiBank(TDfcQue* aQueue, TAudioOpened aComplete) {
 	if (!aQueue || !aComplete)
 		return KErrArgument;
-	if (TheUpload || ThePcm[0].iMidi || ThePcm[1].iMidi || (ThePcm[0].iOpen && ThePcm[1].iOpen))
+	if (TheCaptureOpen || TheUpload || ThePcm[0].iMidi || ThePcm[1].iMidi || (ThePcm[0].iOpen && ThePcm[1].iOpen))
 		return KErrInUse;
 	if (ThePlaybackOpen && !CanAddSource())
 		return KErrInUse;
