@@ -4,5 +4,5 @@
 const TInt KSimSupplyOn = 10;
 
 TInt SimBoardSetPower(TBool aOn) {
-	return Pasic::SetVoltage(EPasicVaudregA, aOn ? KSimSupplyOn : 0);
+	return Pasic::SetVoltage(EPasicVsimregA, aOn ? KSimSupplyOn : 0);
 }

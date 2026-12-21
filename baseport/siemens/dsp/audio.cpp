@@ -177,9 +177,9 @@ static TInt ExecuteCommand(TAudioCommand& aCommand) {
 		case EADacCtrl:
 			return Pasic::SetRegister(D1094XX_DAC_CONTROL, args[0]);
 		case EASetVolt:
-			if (args[0] != EPasicVlpreg)
+			if (args[0] != EPasicMicBias)
 				return KErrNotSupported;
-			return Pasic::SetVoltage(EPasicVlpreg, args[1]);
+			return Pasic::SetVoltage(EPasicMicBias, args[1]);
 		case EAI2sRx:
 			return Pasic::SetRegister(D1094XX_I2S_RX_CONTROL, args[0]);
 		case EDAfeVrx1: {

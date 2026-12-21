@@ -49,12 +49,12 @@ case "$1" in
 esac
 sed -i "s|$release/_sg2_dsp.dll|$testdir/urel/$dsp.dll|" "$testdir/test.oby"
 if [ "$1" = equalizer ] || [ "$1" = pulses ]; then
-	board=${SIMBA_BOARD_CONFIG:-$HOME/dev/sie/pmb887x-emu/bsp/lib/data/board/$BOARD.toml}
+	board=${SIMBA_BOARD_CONFIG:-$HOME/dev/sie/pmb887x-emu/hwdb/board/$BOARD.toml}
 	cat > "$testdir/stereo.toml" <<EOF
 [board]
 extends = "$(realpath --relative-to="$testdir" "$board")"
 [peripheral.LOUDSPEAKER]
-port = { in = "PMIC:STEREO" }
+port = { IN = "PMIC:STEREO" }
 EOF
 	export SIMBA_BOARD_CONFIG="$testdir/stereo.toml"
 fi

@@ -1,17 +1,9 @@
 #include <pmb8876_cif.h>
 #include <pmb8876.h>
 
-const TInt KCifFrameIrq = VIC_CIF_UNK1_IRQ;
-const TUint32 KCifFrame = 1u << 1;
-const TUint32 KCifBusy = 1u << 16;
-const TUint32 KCifSingle = 1u << 1;
-const TUint32 KCifScale = 1u << 4;
-const TUint32 KCifPlanar420 = 4u << 5;
-const TUint32 KCifWindow = 1u << 8;
-const TUint32 KCifThreePlanes = 2u << 10;
-const TUint32 KCifYuvInput = 0x511;
-const TUint32 KCifErrors = 6;
-const TUint32 KCifClearAll = 7;
+const TUint32 KCifYuvInput = CIF_INPUT_CONFIG_SYNC_PCLK | CIF_INPUT_CONFIG_MODE_YUV | CIF_INPUT_CONFIG_UNK4 |
+	CIF_INPUT_CONFIG_EN;
+const TUint32 KCifClearAll = CIF_ICR_MBL | CIF_ICR_FRAME | CIF_ICR_ERR;
 
 struct TCifRegisters {
 	TUint32 iClc;
@@ -60,13 +52,13 @@ TInt TPmb8876Cif::Open(TDfc& aFrame) {
 	iRegs->iClc = 1 << MOD_CLC_RMC_SHIFT;
 	iRegs->iMask = 0;
 	iRegs->iClear = KCifClearAll;
-	iRegs->iErrorMask = KCifErrors;
+	iRegs->iErrorMask = CIF_ERRIRQSM_OVERRUN | CIF_ERRIRQSM_UNK2;
 	iRegs->iInput = KCifYuvInput;
-	r = Interrupt::Bind(KCifFrameIrq, FrameIsr, this);
+	r = Interrupt::Bind(VIC_CIF_FRAME_IRQ, FrameIsr, this);
 	if (r < 0)
 		return r;
 	iFrame = &aFrame;
-	return Interrupt::Enable(KCifFrameIrq);
+	return Interrupt::Enable(VIC_CIF_FRAME_IRQ);
 }
 
 void TPmb8876Cif::Release() {
@@ -97,7 +89,7 @@ TInt TPmb8876Cif::Allocate(TInt aSize) {
 }
 
 TInt TPmb8876Cif::Capture(TInt aWidth, TInt aHeight, TInt aSourceWidth, TInt aSourceHeight) {
-	if (iRegs->iStatus & KCifBusy)
+	if (iRegs->iStatus & CIF_STAT_BUSY)
 		return KErrInUse;
 	TInt pixels = aWidth * aHeight;
 	iBytes = pixels * 3 / 2;
@@ -118,22 +110,23 @@ TInt TPmb8876Cif::Capture(TInt aWidth, TInt aHeight, TInt aSourceWidth, TInt aSo
 	iRegs->iCb = iPhysical + pixels;
 	iRegs->iCr = iPhysical + pixels + pixels / 4;
 	iRegs->iSize = iBytes;
-	iRegs->iErrorClear = KCifClearAll;
+	iRegs->iErrorClear = CIF_ERRIRQSC_INPUT_END | CIF_ERRIRQSC_OVERRUN | CIF_ERRIRQSC_UNK2;
 	iRegs->iClear = KCifClearAll;
-	iRegs->iMask = KCifFrame;
-	iRegs->iControl = KCifWindow | KCifScale | KCifPlanar420 | KCifThreePlanes | KCifSingle;
+	iRegs->iMask = CIF_IMSC_FRAME;
+	iRegs->iControl = CIF_CTRL_WIN_EN | CIF_CTRL_SCALE_EN | CIF_CTRL_FORMAT_PLANAR420 | CIF_CTRL_PLANES_THREE |
+		CIF_CTRL_MODE_SINGLE;
 	return KErrNone;
 }
 
 void TPmb8876Cif::FrameIsr(TAny* aSelf) {
 	TPmb8876Cif& self = *static_cast<TPmb8876Cif*>(aSelf);
 	self.iRegs->iMask = 0;
-	self.iRegs->iClear = KCifFrame;
+	self.iRegs->iClear = CIF_ICR_FRAME;
 	self.iFrame->Add();
 }
 
 TInt TPmb8876Cif::Result(TPtrC8& aFrame) {
-	if (iRegs->iErrorStatus & KCifErrors)
+	if (iRegs->iErrorStatus & (CIF_ERRIRQSS_OVERRUN | CIF_ERRIRQSS_UNK2))
 		return KErrCorrupt;
 	aFrame.Set(reinterpret_cast<const TUint8*>(iBuffer->LinearAddress()), iBytes);
 	return KErrNone;
@@ -146,7 +139,7 @@ void TPmb8876Cif::Stop() {
 	iRegs->iControl = 0;
 	iRegs->iInput = 0;
 	if (iFrame) {
-		Interrupt::Unbind(KCifFrameIrq);
+		Interrupt::Unbind(VIC_CIF_FRAME_IRQ);
 		iFrame->Cancel();
 		iFrame = NULL;
 	}

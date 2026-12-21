@@ -20,7 +20,7 @@ struct TSiemensModel {
 	TInt iHwid;
 	const char* iName;
 	TVboostTopology iVboostTopology;
-	TBool iPasicVsimregBOff;
+	TBool iPasicVregmem2Off;
 	TBool iLightBoostBeforeLevel;
 };
 

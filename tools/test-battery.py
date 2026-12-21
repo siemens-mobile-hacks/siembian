@@ -75,7 +75,7 @@ def main():
 	board = os.environ.get("BOARD", "siemens-el71")
 	if board not in ("siemens-el71", "siemens-e71"):
 		parser.error("Expected an EL71 or E71 board")
-	base = Path.home() / "dev/sie/pmb887x-emu/bsp/lib/data/board" / (board + ".toml")
+	base = Path.home() / "dev/sie/pmb887x-emu/hwdb/board" / (board + ".toml")
 	with ExitStack() as cleanup:
 		for path in (flash, flash.with_suffix(".bin.esn"), serial, trace, config):
 			if path.exists() or path.is_symlink():
@@ -87,7 +87,7 @@ def main():
 
 def run_cases(args, board, base):
 	config.write_text(f'[board]\nextends = "{os.path.relpath(base, config.parent)}"\n'
-		'[peripheral.BATTERY]\nvoltage = 3700\nbsi = 16500\n')
+		'[peripheral.BATTERY]\nprops = { voltage = 3700, bsi = 16500 }\n')
 	subprocess.run(["python3", "tools/mkflash.py", args.image, args.rom, flash,
 		"--flash-size", "0x4000000", "--rom-size", "0x3680000"], check=True)
 	image = bytearray(flash.read_bytes())

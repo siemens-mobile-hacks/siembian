@@ -6,23 +6,23 @@
 // Supply numbers and voltage codes are those of the phone firmware
 enum TPasicSupply {
 	EPasicVreg1 = 0x00,
-	EPasicVreg2a = 0x01,
+	EPasicVreg2bLevel = 0x01,
 	EPasicVreg2b = 0x02,
-	EPasicVreg3 = 0x03,
-	EPasicStepdown = 0x04,
-	EPasicVregmem1 = 0x05,
-	EPasicVregmem2 = 0x06,
-	EPasicVsimregA = 0x07,
-	EPasicVsimregB = 0x08,
-	EPasicVaudregA = 0x09,
-	EPasicVaudregB = 0x0A,
+	EPasicVreg2a = 0x03,
+	EPasicVreg3 = 0x04,
+	EPasicVaudregA = 0x05,
+	EPasicVaudregB = 0x06,
+	EPasicVregmem1 = 0x07,
+	EPasicVregmem2 = 0x08,
+	EPasicVsimregA = 0x09,
+	EPasicVsimregB = 0x0A,
 	EPasicVrf1 = 0x0B,
 	EPasicVrf2 = 0x0C,
 	EPasicVrf3 = 0x0D,
 	EPasicVboost = 0x0E,
-	EPasicVibra = 0x10,
-	EPasicVregusb = 0x11,
-	EPasicVlpreg = 0x12
+	EPasicVregusb = 0x10,
+	EPasicUsbHs1 = 0x11,
+	EPasicMicBias = 0x12
 };
 
 enum TPasicTurnoffReason {

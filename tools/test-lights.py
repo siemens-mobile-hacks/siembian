@@ -1,4 +1,4 @@
-"""Check PN_LIGHTS replies and the corresponding board outputs in guest time."""
+"""Check SG2 light timing, SIM supply isolation and vibrator writes in guest time."""
 from pathlib import Path
 import os
 import re
@@ -16,11 +16,13 @@ trace = Path("build/simcheck-emu.log")
 def build():
 	subprocess.run(["python3", "tools/mmpbuild.py", "export", "baseport/drivers/drivers.inf"], check=True)
 	subprocess.run(["python3", "tools/mmpbuild.py", "build", "-I", "baseport/siemens",
-		"baseport/siemens/pasic/pasic.mmp", "baseport/siemens/isi.mmp", "baseport/drivers/isi/test/lights.mmp"], check=True)
+		"baseport/siemens/pasic/pasic.mmp", "baseport/siemens/test/pasictest.mmp",
+		"baseport/siemens/isi.mmp", "baseport/drivers/isi/test/lights.mmp"], check=True)
 	oby = (rom / "textshell.oby").read_text().splitlines()
 	oby[0] = f"romname={out}.img"
 	isi = next(line for line in (rom / "hybrid.oby").read_text().splitlines() if "_sg2_isi.dll" in line)
-	oby.extend([(rom / "system.oby").read_text(), isi])
+	pasic = r"extension[0x09880001]= build/epoc32/release/armv5/urel/_sg2_pasictest.dll \sys\bin\pasictest.dll"
+	oby.extend([(rom / "system.oby").read_text(), pasic, isi])
 	source = out.with_suffix(".oby")
 	source.write_text(("\n".join(oby) + "\n").replace("/eshell.exe", "/isilightstest.exe"))
 	subprocess.run(["build/hosttools/rombuild", f"-logfile={out}-rom.log", source], check=True)
@@ -34,7 +36,7 @@ def boot():
 	with trace.open("wb") as log:
 		process = subprocess.Popen(command, start_new_session=True, stdout=log, stderr=log)
 		try:
-			deadline = time.monotonic() + 40
+			deadline = time.monotonic() + 150
 			while time.monotonic() < deadline:
 				output = serial.read_text(errors="replace")
 				if "regression result" in output or "FAULT:" in output or process.poll() is not None:
@@ -51,6 +53,12 @@ def boot():
 def check(board):
 	writes = re.findall(r"\[\s*([\d.]+)\] \[(GPIO|PMIC)\] WRITE\[\d+\] ([0-9A-F]+): ([0-9A-F]+)",
 		trace.read_text(errors="replace"))
+	mux = [int(value, 16) for _, chip, address, value in writes if chip == "PMIC" and address == "4D"]
+	assert mux[:5] == [0x01, 0x41, 0x42, 0x02, 0x00], mux
+	off_mask = 0x0d if board == "siemens-el71" else 0x05
+	supplies = [(address, int(value, 16)) for _, chip, address, value in writes
+		if chip == "PMIC" and address in ("06", "0A")]
+	assert supplies == [("06", off_mask), ("0A", 0x06), ("06", off_mask | 0x10), ("06", off_mask)], supplies
 	gpio = []
 	control = []
 	keypad = []
@@ -74,7 +82,10 @@ def check(board):
 	assert [value for stamp, value in display if stamp >= led[1][0]] == [64], display
 	for start, end, ms in [(led[3], led[4], 100), (led[4], led[5], 200), (keypad[0], keypad[1], 200)]:
 		assert abs(end[0] - start[0] - ms) < 10, (start, end, ms)
-	print(board, "ISI lights PASS")
+	vibra = [(address, int(value, 16)) for _, chip, address, value in writes
+		if chip == "PMIC" and address in ("47", "07")]
+	assert vibra[-2:] == [("47", 42), ("47", 0)], vibra
+	print(board, "MICBIAS, SIM supply, ISI lights and vibra PASS")
 
 
 if __name__ == "__main__":

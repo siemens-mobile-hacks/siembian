@@ -15,9 +15,9 @@ _LIT(KPasicMutexName, "Pasic");
 const TUint KPasicShadowCount = D1094XX_AUDIO_CONTROL_2 + 1;
 const TInt KPasicLedPatternCount = D1094XX_LED_PATTERN_5 - D1094XX_LED_PATTERN_1 + 1;
 
-// SUPPLY_MODE and CHARGE_CONTROL are changed only bit by bit on the chip, and the firmware never touches these
+// SUPPLY_VOLTAGE_2 and CHARGE_CONTROL are changed only bit by bit on the chip, and the firmware never touches these
 // bits of them
-const TUint8 KSupplyModeFixedBits = 0x08;
+const TUint8 KSupplyVoltageFixedBits = D1094XX_SUPPLY_VOLTAGE_2_VBUCK;
 const TUint8 KChargeControlFixedBits = 0x24;
 
 const TInt KLightRawMax = 80;
@@ -27,7 +27,6 @@ const TUint8 KVibraFullDriveRaw = 0x80;
 const TUint8 KLightMasterLegacyMask = D1094XX_LIGHT_CONTROL_MASTER_EN;
 const TUint8 KLightMasterMask = D1094XX_LIGHT_CONTROL_MASTER_EN | D1094XX_LIGHT_CONTROL_PWM2_EN |
 	D1094XX_LIGHT_CONTROL_PWM1_EN;
-const TUint8 KLightControlOutput0 = BIT(0);
 const TInt KSliModeKeep = 4;
 const TInt KSliModeSettleMs = 18;
 const TInt KLightBoostSettleMs = 9;
@@ -75,34 +74,34 @@ static const TUint8 KPasicAudioWrites[] = {
 static const TPasicRegisterValue KPasicModel4Shadows[] = {
 	{D1094XX_SUPPLY_ENABLE_1, 0x0D},
 	{D1094XX_SUPPLY_ENABLE_2, 0x01},
-	{D1094XX_RF_ENABLE, 0x00},
-	{D1094XX_SUPPLY_CONTROL_1, 0xB7},
-	{D1094XX_SUPPLY_MODE, 0x0E},
-	{D1094XX_RF_VOLTAGE, 0x01},
+	{D1094XX_SUPPLY_ENABLE_3, 0x00},
+	{D1094XX_SUPPLY_VOLTAGE_1, 0xB7},
+	{D1094XX_SUPPLY_VOLTAGE_2, 0x0E},
+	{D1094XX_SUPPLY_VOLTAGE_3, 0x01},
 	{D1094XX_LIGHT_ENABLE, 0x06},
 	{D1094XX_CHARGE_CONTROL, 0x00},
 	{D1094XX_LIGHT_CONTROL, 0x01},
 };
 
 static const TUint8 KPasicModel4Writes[] = {
-	D1094XX_SUPPLY_ENABLE_2, D1094XX_SUPPLY_ENABLE_1, D1094XX_RF_ENABLE, D1094XX_SUPPLY_CONTROL_1,
+	D1094XX_SUPPLY_ENABLE_2, D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_3, D1094XX_SUPPLY_VOLTAGE_1,
 	D1094XX_LIGHT_CONTROL
 };
 
 static const TPasicRegisterValue KPasicModel5Shadows[] = {
 	{D1094XX_SUPPLY_ENABLE_1, 0x0D},
 	{D1094XX_SUPPLY_ENABLE_2, 0x09},
-	{D1094XX_RF_ENABLE, 0x00},
-	{D1094XX_SUPPLY_CONTROL_1, 0xFF},
-	{D1094XX_SUPPLY_MODE, 0x06},
-	{D1094XX_RF_VOLTAGE, 0x12},
+	{D1094XX_SUPPLY_ENABLE_3, 0x00},
+	{D1094XX_SUPPLY_VOLTAGE_1, 0xFF},
+	{D1094XX_SUPPLY_VOLTAGE_2, 0x06},
+	{D1094XX_SUPPLY_VOLTAGE_3, 0x12},
 	{D1094XX_LIGHT_ENABLE, 0x07},
 	{D1094XX_CHARGE_CONTROL, 0x00},
 	{D1094XX_LIGHT_CONTROL, 0x3A},
 };
 
 static const TUint8 KPasicModel5Writes[] = {
-	D1094XX_SUPPLY_ENABLE_1, D1094XX_RF_VOLTAGE, D1094XX_LIGHT_ENABLE, D1094XX_LIGHT_CONTROL
+	D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_VOLTAGE_3, D1094XX_LIGHT_ENABLE, D1094XX_LIGHT_CONTROL
 };
 
 const TUint8 KPasicModel6LightControl = 0xBA;
@@ -177,8 +176,8 @@ static TInt WriteChip(TUint aRegister, const TUint8* aValues, TInt aCount) {
 
 static TUint8 FixedBits(TUint aRegister) {
 	switch (aRegister) {
-		case D1094XX_SUPPLY_MODE:
-			return KSupplyModeFixedBits;
+		case D1094XX_SUPPLY_VOLTAGE_2:
+			return KSupplyVoltageFixedBits;
 		case D1094XX_CHARGE_CONTROL:
 			return KChargeControlFixedBits;
 		default:
@@ -187,7 +186,7 @@ static TUint8 FixedBits(TUint aRegister) {
 }
 
 static TBool IsChangedBitwise(TUint aRegister) {
-	return aRegister == D1094XX_SUPPLY_MODE || aRegister == D1094XX_CHARGE_CONTROL;
+	return aRegister == D1094XX_SUPPLY_VOLTAGE_2 || aRegister == D1094XX_CHARGE_CONTROL;
 }
 
 static TInt WriteShadow(TUint aRegister) {
@@ -263,8 +262,8 @@ static TBool IsModel4LegacyRevision(TInt aTwigoLastRevision) {
 
 static TInt SetUpModel4() {
 	SeedShadows(KPasicModel4Shadows, sizeof(KPasicModel4Shadows) / sizeof(KPasicModel4Shadows[0]));
-	if (PasicModel->iPasicVsimregBOff)
-		SetShadowBits(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VSIMREGB_EN, EFalse);
+	if (PasicModel->iPasicVregmem2Off)
+		SetShadowBits(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VREGMEM2_EN, EFalse);
 	return WriteShadows(KPasicModel4Writes, sizeof(KPasicModel4Writes));
 }
 
@@ -277,8 +276,8 @@ static TInt SetUpModel6() {
 	SeedShadows(KPasicModel5Shadows, sizeof(KPasicModel5Shadows) / sizeof(KPasicModel5Shadows[0]));
 	PasicShadow[D1094XX_LIGHT_CONTROL] = KPasicModel6LightControl;
 	memclr(&PasicShadow[D1094XX_LED_PATTERN_1], KPasicLedPatternCount);
-	if (PasicModel->iPasicVsimregBOff)
-		SetShadowBits(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VSIMREGB_EN, EFalse);
+	if (PasicModel->iPasicVregmem2Off)
+		SetShadowBits(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VREGMEM2_EN, EFalse);
 	TInt r = WriteShadows(KPasicModel5Writes, sizeof(KPasicModel5Writes));
 	if (r != KErrNone || PasicFamily != EPasicFamilyMozart6)
 		return r;
@@ -360,7 +359,7 @@ static TInt SetModeAndEnable(TUint8 aModeMask, TInt aClearCode, TInt aSetCode, T
 	SetShadowBits(D1094XX_SUPPLY_ENABLE_1, aEnableMask, aCode != 0);
 	if (aCode != 0) {
 		TBool set = aCode == aSetCode;
-		TInt r = ChangeBits(D1094XX_SUPPLY_MODE, set ? 0 : aModeMask, set ? aModeMask : 0);
+		TInt r = ChangeBits(D1094XX_SUPPLY_VOLTAGE_2, set ? 0 : aModeMask, set ? aModeMask : 0);
 		if (r != KErrNone)
 			return r;
 	}
@@ -377,7 +376,7 @@ static TInt SetRfSupply(TUint8 aLevelMask, TInt aShift, TInt aCode0, TUint8 aEna
 		level = 0;
 	else
 		return KErrArgument;
-	return SetLevelAndEnable(D1094XX_RF_VOLTAGE, aLevelMask, level << aShift, D1094XX_RF_ENABLE, aEnableMask,
+	return SetLevelAndEnable(D1094XX_SUPPLY_VOLTAGE_3, aLevelMask, level << aShift, D1094XX_SUPPLY_ENABLE_3, aEnableMask,
 		aCode != 0);
 }
 
@@ -386,69 +385,69 @@ static TInt SetVoltage(TPasicSupply aSupply, TInt aCode) {
 		case EPasicVreg1:
 			if (aCode != 0 && aCode != 7 && aCode != 10)
 				return KErrArgument;
-			return SetLevelAndEnable(D1094XX_SUPPLY_CONTROL_1, D1094XX_SUPPLY_CONTROL_1_VREG1_MODE,
-				aCode == 10 ? D1094XX_SUPPLY_CONTROL_1_VREG1_MODE : 0, D1094XX_SUPPLY_ENABLE_1,
+			return SetLevelAndEnable(D1094XX_SUPPLY_VOLTAGE_1, D1094XX_SUPPLY_VOLTAGE_1_VREG1,
+				aCode == 10 ? D1094XX_SUPPLY_VOLTAGE_1_VREG1 : 0, D1094XX_SUPPLY_ENABLE_1,
 				D1094XX_SUPPLY_ENABLE_1_VREG1_EN, aCode != 0);
-		case EPasicVreg2a:
+		case EPasicVreg2bLevel:
 			if (aCode < 0 || aCode > 3)
 				return KErrArgument;
 			if (aCode != 0) {
-				SetShadowField(D1094XX_SUPPLY_CONTROL_1, D1094XX_SUPPLY_CONTROL_1_VREG2_LEVEL,
-					aCode << D1094XX_SUPPLY_CONTROL_1_VREG2_LEVEL_SHIFT);
+				SetShadowField(D1094XX_SUPPLY_VOLTAGE_1, D1094XX_SUPPLY_VOLTAGE_1_VREG2B,
+					aCode << D1094XX_SUPPLY_VOLTAGE_1_VREG2B_SHIFT);
 			}
-			return WriteShadow(D1094XX_SUPPLY_CONTROL_1);
+			return WriteShadow(D1094XX_SUPPLY_VOLTAGE_1);
 		case EPasicVreg2b:
 			if (aCode < 0 || aCode > 3)
 				return KErrArgument;
-			return SetLevelAndEnable(D1094XX_SUPPLY_CONTROL_1, D1094XX_SUPPLY_CONTROL_1_VREG2_LEVEL,
-				aCode << D1094XX_SUPPLY_CONTROL_1_VREG2_LEVEL_SHIFT, D1094XX_SUPPLY_ENABLE_1,
+			return SetLevelAndEnable(D1094XX_SUPPLY_VOLTAGE_1, D1094XX_SUPPLY_VOLTAGE_1_VREG2B,
+				aCode << D1094XX_SUPPLY_VOLTAGE_1_VREG2B_SHIFT, D1094XX_SUPPLY_ENABLE_1,
 				D1094XX_SUPPLY_ENABLE_1_VREG2B_EN, aCode != 0);
-		case EPasicVreg3:
+		case EPasicVreg2a:
 			if (aCode < 1 || aCode > 3)
 				return KErrArgument;
-			SetShadowField(D1094XX_SUPPLY_CONTROL_1, D1094XX_SUPPLY_CONTROL_1_VREG3_LEVEL,
-				aCode << D1094XX_SUPPLY_CONTROL_1_VREG3_LEVEL_SHIFT);
-			return WriteShadow(D1094XX_SUPPLY_CONTROL_1);
-		case EPasicStepdown:
+			SetShadowField(D1094XX_SUPPLY_VOLTAGE_1, D1094XX_SUPPLY_VOLTAGE_1_VREG2A,
+				aCode << D1094XX_SUPPLY_VOLTAGE_1_VREG2A_SHIFT);
+			return WriteShadow(D1094XX_SUPPLY_VOLTAGE_1);
+		case EPasicVreg3:
 			if (aCode != 6 && aCode != 7)
 				return KErrArgument;
-			return SetEnableBits(D1094XX_SUPPLY_CONTROL_1, D1094XX_SUPPLY_CONTROL_1_STEPDOWN_MODE, aCode == 7);
+			return SetEnableBits(D1094XX_SUPPLY_VOLTAGE_1, D1094XX_SUPPLY_VOLTAGE_1_VREG3, aCode == 7);
+		case EPasicVaudregA:
+			return SetEnableBits(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VAUDREGA_EN, aCode != 0);
+		case EPasicVaudregB:
+			return SetEnableBits(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VAUDREGB_EN, aCode != 0);
 		case EPasicVregmem1:
-			return SetEnableBits(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VREGMEM1_EN, aCode != 0);
+			return SetModeAndEnable(D1094XX_SUPPLY_VOLTAGE_2_VREGMEM1, 4, 6, D1094XX_SUPPLY_ENABLE_1_VREGMEM1_EN,
+				aCode);
 		case EPasicVregmem2:
 			return SetEnableBits(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VREGMEM2_EN, aCode != 0);
 		case EPasicVsimregA:
-			return SetModeAndEnable(D1094XX_SUPPLY_MODE_VSIMREGA_MODE, 4, 6, D1094XX_SUPPLY_ENABLE_1_VSIMREGA_EN,
+			return SetModeAndEnable(D1094XX_SUPPLY_VOLTAGE_2_VSIMREGA, 4, 10, D1094XX_SUPPLY_ENABLE_1_VSIMREGA_EN,
 				aCode);
 		case EPasicVsimregB:
-			return SetEnableBits(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VSIMREGB_EN, aCode != 0);
-		case EPasicVaudregA:
-			return SetModeAndEnable(D1094XX_SUPPLY_MODE_VAUDREGA_MODE, 4, 10, D1094XX_SUPPLY_ENABLE_1_VAUDREGA_EN,
-				aCode);
-		case EPasicVaudregB:
-			return SetModeAndEnable(D1094XX_SUPPLY_MODE_VAUDREGB_MODE, 4, 10, D1094XX_SUPPLY_ENABLE_1_VAUDREGB_EN,
+			return SetModeAndEnable(D1094XX_SUPPLY_VOLTAGE_2_VSIMREGB, 4, 10, D1094XX_SUPPLY_ENABLE_1_VSIMREGB_EN,
 				aCode);
 		case EPasicVrf1:
-			return SetRfSupply(D1094XX_RF_VOLTAGE_VRF1_LEVEL, D1094XX_RF_VOLTAGE_VRF1_LEVEL_SHIFT, 6,
-				D1094XX_RF_ENABLE_VRF1_EN, aCode);
+			return SetRfSupply(D1094XX_SUPPLY_VOLTAGE_3_VRF1, D1094XX_SUPPLY_VOLTAGE_3_VRF1_SHIFT, 6,
+				D1094XX_SUPPLY_ENABLE_3_VRF1_EN, aCode);
 		case EPasicVrf2:
-			return SetRfSupply(D1094XX_RF_VOLTAGE_VRF2_LEVEL, D1094XX_RF_VOLTAGE_VRF2_LEVEL_SHIFT, 3,
-				D1094XX_RF_ENABLE_VRF2_EN, aCode);
+			return SetRfSupply(D1094XX_SUPPLY_VOLTAGE_3_VRF2, D1094XX_SUPPLY_VOLTAGE_3_VRF2_SHIFT, 3,
+				D1094XX_SUPPLY_ENABLE_3_VRF2_EN, aCode);
 		case EPasicVrf3:
-			return SetRfSupply(D1094XX_RF_VOLTAGE_VRF3_LEVEL, D1094XX_RF_VOLTAGE_VRF3_LEVEL_SHIFT, 4,
-				D1094XX_RF_ENABLE_VRF3_EN, aCode);
+			return SetRfSupply(D1094XX_SUPPLY_VOLTAGE_3_VRF3, D1094XX_SUPPLY_VOLTAGE_3_VRF3_SHIFT, 4,
+				D1094XX_SUPPLY_ENABLE_3_VRF3_EN, aCode);
 		case EPasicVboost:
 			if (PasicModel->iVboostTopology == EVboostLightControl)
 				return SetEnableBits(D1094XX_LIGHT_CONTROL, D1094XX_LIGHT_CONTROL_LED2_EN, aCode != 0);
 			return SetEnableBits(D1094XX_SUPPLY_ENABLE_2, D1094XX_SUPPLY_ENABLE_2_VBOOST_EN, aCode != 0);
-		case EPasicVibra:
-			return SetEnableBits(D1094XX_SUPPLY_ENABLE_2, D1094XX_SUPPLY_ENABLE_2_VIBRA_EN, aCode != 0);
 		case EPasicVregusb:
 			return SetEnableBits(D1094XX_SUPPLY_ENABLE_2, D1094XX_SUPPLY_ENABLE_2_VREGUSB_EN, aCode != 0);
-		case EPasicVlpreg:
+		case EPasicUsbHs1:
+			return SetEnableBits(D1094XX_SUPPLY_ENABLE_2, D1094XX_SUPPLY_ENABLE_2_USBHS1_EN, aCode != 0);
+		case EPasicMicBias:
 			if (IsModel4LegacyRevision(2))
-				return SetEnableBits(D1094XX_SUPPLY_ENABLE_2, D1094XX_SUPPLY_ENABLE_2_VLPREG_EN, aCode != 0);
-			return SetEnableBits(D1094XX_SWITCH_MUX_2, D1094XX_SWITCH_MUX_2_VLPREG_EN, aCode != 0);
+				return SetEnableBits(D1094XX_SUPPLY_ENABLE_2, D1094XX_SUPPLY_ENABLE_2_MICBIAS_EN, aCode != 0);
+			return SetEnableBits(D1094XX_SWITCH_MUX_2, D1094XX_SWITCH_MUX_2_MICBIAS_EN, aCode != 0);
 		default:
 			return KErrArgument;
 	}
@@ -544,11 +543,7 @@ EXPORT_C TInt Pmic::SetVibra(TInt aPercent) {
 	if (aPercent < 0 || aPercent > 100)
 		return KErrArgument;
 	TPasicLock lock;
-	TInt level = ::SetVibra(aPercent);
-	if (level != KErrNone && aPercent)
-		return level;
-	TInt supply = ::SetVoltage(EPasicVibra, aPercent != 0);
-	return level != KErrNone ? level : supply;
+	return ::SetVibra(aPercent);
 }
 
 EXPORT_C void Pmic::PowerOff() {
@@ -611,7 +606,7 @@ EXPORT_C TInt Pasic::SetSliMode(TInt aMode) {
 	if (aMode == PasicSliMode || aMode == KSliModeKeep)
 		return KErrNone;
 
-	SetShadowField(D1094XX_LIGHT_CONTROL, KLightControlOutput0 | D1094XX_LIGHT_CONTROL_LED1_EN,
+	SetShadowField(D1094XX_LIGHT_CONTROL, D1094XX_LIGHT_CONTROL_LED1_EN | D1094XX_LIGHT_CONTROL_LED_PATTERN_EN,
 		KSliModeLightControl[aMode]);
 	memcpy(&PasicShadow[D1094XX_LED_PATTERN_1], KSliModePatterns[aMode], KPasicLedPatternCount);
 	TInt r = WriteShadow(D1094XX_LIGHT_CONTROL);
@@ -637,7 +632,7 @@ EXPORT_C TInt Pasic::SetControlOutput(TPasicControlOutput aOutput, TBool aHigh) 
 			return SetEnableBits(D1094XX_OUTPORT_CONTROL, D1094XX_OUTPORT_CONTROL_LEVEL, aHigh);
 		case EPasicLightControl0:
 			PasicSliMode = KErrNotReady;
-			return SetEnableBits(D1094XX_LIGHT_CONTROL, KLightControlOutput0, aHigh);
+			return SetEnableBits(D1094XX_LIGHT_CONTROL, D1094XX_LIGHT_CONTROL_LED1_EN, aHigh);
 		case EPasicLightControl2:
 			if (PasicModel->iVboostTopology == EVboostLightControl)
 				return KErrInUse;
@@ -672,22 +667,22 @@ static TPasicTurnoffReason DecodeTurnoffReason(TUint8 aRaw) {
 	switch (aRaw) {
 		case 0x00:
 			return EPasicNoReasonStored;
-		case 0x01:
+		case D1094XX_TURNOFF_REASON_VBATT_OV:
 			return EPasicOvervoltageVbatt;
-		case 0x02:
+		case D1094XX_TURNOFF_REASON_WATCHDOG_LATE:
 			return EPasicWatchdogMaxTime;
-		case 0x04:
+		case D1094XX_TURNOFF_REASON_WATCHDOG_EARLY:
 			return EPasicWatchdogMinTime;
-		case 0x08:
+		case D1094XX_TURNOFF_REASON_POWEROFF:
 			return EPasicShutdownByRegister;
-		case 0x10:
+		case D1094XX_TURNOFF_REASON_UV_VREG1:
 			return EPasicUndervoltageReg1;
-		case 0x20:
+		case D1094XX_TURNOFF_REASON_UV_VREG2A:
 			return EPasicUndervoltageReg2a;
-		case 0x40:
+		case D1094XX_TURNOFF_REASON_UV_VREG3:
 			return EPasicUndervoltageReg3;
 		default:
-			return (aRaw & 0x08) ? EPasicShutdownByRegister : EPasicUndervoltageVbatt;
+			return (aRaw & D1094XX_TURNOFF_REASON_POWEROFF) ? EPasicShutdownByRegister : EPasicUndervoltageVbatt;
 	}
 }
 
@@ -706,11 +701,10 @@ EXPORT_C TInt Pasic::ReadTurnoffReason(TPasicTurnoffReason& aReason) {
 }
 
 EXPORT_C TInt Pasic::ReadUsbPresent(TBool& aPresent) {
-	const TUint8 KUsbPresent = 0x10;
 	TPasicLock lock;
 	TInt r = ReadChip(D1094XX_IRQ_STATUS_2, PasicShadow[D1094XX_IRQ_STATUS_2]);
 	if (r == KErrNone)
-		aPresent = (PasicShadow[D1094XX_IRQ_STATUS_2] & KUsbPresent) != 0;
+		aPresent = (PasicShadow[D1094XX_IRQ_STATUS_2] & D1094XX_IRQ_STATUS_2_USB_PRESENT) != 0;
 	return r;
 }
 
@@ -738,7 +732,7 @@ EXPORT_C TInt Pasic::SetAudioMux(TInt aPath, TUint8 aValue) {
 	TPasicLock lock;
 	TUint8 reg = KSwitchMux[aPath - 1];
 	if (aPath == 2)
-		aValue |= PasicShadow[reg] & D1094XX_SWITCH_MUX_2_VLPREG_EN;
+		aValue = (aValue & D1094XX_SWITCH_MUX_2_VALUE) | (PasicShadow[reg] & D1094XX_SWITCH_MUX_2_MICBIAS_EN);
 	if (aPath == 5 && PasicFamily < EPasicFamilyMozart5)
 		aValue &= 0x3f;
 	PasicShadow[reg] = aValue;

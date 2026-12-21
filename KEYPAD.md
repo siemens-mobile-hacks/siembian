@@ -74,7 +74,7 @@ Globally changing F2 would also remove the original Back and Cancel actions.
 
 The BenQ-Siemens E71 has no dedicated PTT or camera key. Its front shows
 two soft keys and Call/End around the navigation pad. The side has a volume
-rocker. The sibling emulator's bsp/lib/data/board/siemens-e71.toml lists
+rocker. The sibling emulator's hwdb/board/siemens-e71.toml lists
 MUSIC [1,6] and PLAY_PAUSE [2,6]. The firmware table for HWID 0x2D also
 contains the common media positions. Neither proves there are physical
 switches at those positions. Keep the hardware question open pending a

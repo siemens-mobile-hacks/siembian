@@ -34,6 +34,12 @@ static TInt Check(RIscTest& aIsc) {
 	if (aIsc.Exchange(KOff, KOk) != KErrNone)
 		return 6;
 	User::After(400000);
+
+	_LIT8(KStart, "\x00\x00\x6c\x1c\x0a\x00\x00\x24\x03\x67\x40\x32\x03\xff\xff\xff");
+	_LIT8(KStop, "\x00\x00\x6c\x1c\x0a\x00\x00\x24\x03\x67\x40\x00\x04\xff\xff\xff");
+	_LIT8(KVibraOk, "\x00\x6c\x00\x1c\x06\x00\x24\x00\x03\x68\x00\x00");
+	if (aIsc.Exchange(KStart, KVibraOk) != KErrNone || aIsc.Exchange(KStop, KVibraOk) != KErrNone)
+		return 7;
 	return KErrNone;
 }
 

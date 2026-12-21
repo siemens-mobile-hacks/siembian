@@ -286,7 +286,7 @@ python3 tools/test-sim-shutdown.py build/simcheck-emu.log
 
 Both traces showed PMIC register 06 changing from 0D to 1D and back twice.
 The [board driver](baseport/siemens/specific/board_sim.cpp) uses supply 9,
-labelled VAUDREGA_EN (bit 4). The other supply bits stayed unchanged.
+labelled VSIMREGA_EN (bit 4). The other supply bits stayed unchanged.
 Before each falling edge SIM_CON, SIM_IMSC, SIM_IRQEN and SIM_DMAE were zero.
 Only the first activation enabled DMA. In the delayed case the second reset was
 released at 7.379 s and the supply bit cleared at 8.381 s of guest time.

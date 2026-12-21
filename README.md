@@ -189,19 +189,8 @@ Build the kernel and user side first. For an E71 in QEMU use an E71 v45
 base image, set SIMBA_DONOR as above, and provide a scene with the launcher
 option `--camera image:FILE.png`. Without a scene the sensor sees black.
 
-On pin-based emulator boards the E71 camera uses I2C_2_CLK and I2C_2_DAT.
-If the board file connects it to the PMIC pins instead, set this override
-before running either test or the stock image from a sibling checkout.
-
-```sh
-cat > build/camera-board.toml <<'EOF'
-[board]
-extends = "../../pmb887x-emu/bsp/lib/data/board/siemens-e71.toml"
-[peripheral.CAMERA]
-in = { SCL = "I2C_2_CLK", SDA = "I2C_2_DAT", DVDD = "CIF_PD" }
-EOF
-export SIMBA_BOARD_CONFIG="$PWD/build/camera-board.toml"
-```
+The emulator's `hwdb/board/siemens-e71.toml` routes the camera to
+`I2C_2_CLK` and `I2C_2_DAT`. The PMIC uses the primary I2C pins.
 
 Run the two camera checks from the Simba checkout.
 
@@ -447,7 +436,8 @@ disables CLK32K only if this channel enabled it. The UART can stay open.
 For PMB8876 USART1, CTS uses VIC IRQ 32 and USART_MIS bit 6. The BSP
 bt-power test reads VIC_IRQ_CURRENT and USART_MIS on reset release. Its
 hardware run on E71 (PMB8876 rev 10) passed both checks. The register
-headers come from third_party/pmb887x-dev/lib/data/modules/USART.cfg.
+headers are pinned in `third_party/pmb887x-dev/lib/gen`. The USART
+description lives in the emulator's `hwdb/ip/ifx/USART.cfg`.
 
 The 16 MiB SG2 image includes the same drivers for E71 and EL71. Only EL71
 enables Bluetooth at runtime. The build extracts the TI BRF6150 v007 service

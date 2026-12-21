@@ -1,0 +1,13 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+target VariantTarget(pasictest,dll)
+targettype kext
+linkas pasictest.dll
+noexportlibrary
+SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
+sourcepath .
+source pasictest.cpp
+library VariantTarget(pmic,lib)
+uid 0x1000008d 0x100039e8
+capability all
+vendorid 0x70000001
