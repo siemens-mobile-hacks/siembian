@@ -2,6 +2,9 @@
 
 Symbian OS for PMB8876 phones.
 
+[PMB8876 clocks](CLOCKS.md) covers the kernel request API, CPU floors,
+standby constraints, hardware evidence and diagnostic tests.
+
 ## Build on Linux
 
 Requires g++ with 32-bit support, Arm GNU Toolchain 14.2 (`arm-none-eabi`), Python 3, Perl, GNU Make, curl and xxd.
@@ -210,9 +213,11 @@ tools/build-hybrid.sh --rm170-ecam
 python3 tools/test-ecam.py
 ```
 
-The first test checks pin restoration and PASIC access after a camera
-NACK. It then boots TextShell and checks sensor color bars in all three
-planes at 320x240, 640x480 and 1280x1024. The second boots a diagnostic
+The first test checks the CAMIF CPU floor, the P4 and sensor clocks,
+last release, pin restoration and PASIC access after a camera NACK.
+Lines starting with `CLK ` in `build/camera.serial` show the clock tree.
+The test continues in TextShell and checks sensor color bars in all
+three planes at 320x240, 640x480 and 1280x1024. The second boots a diagnostic
 RM-170 image, supplies an RGB test chart and checks bitmap and planar
 viewfinders, cancellation across size changes, JPEG decoding with Pillow,
 video buffer ownership, monotonic timestamps and power cycling.

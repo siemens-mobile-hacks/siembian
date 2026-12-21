@@ -2,6 +2,7 @@
 #define __PMB8876_SIM_H__
 
 #include <kernel/kern_priv.h>
+#include <pmb8876_clock_client.h>
 #include <drivers/dma.h>
 
 TInt SimBoardSetPower(TBool aOn);
@@ -12,6 +13,7 @@ public:
 	TInt Open();
 	TInt Command(TUint8 aIns, TUint8 aP1, TUint8 aP2, const TDesC8& aSend, TDes8& aReceive);
 private:
+	RPmb8876Clock iClock;
 	static void ReceiveAtr(TAny* aSelf);
 	TInt WaitForAtr();
 	static void DmaDone(DDmaRequest::TResult aResult, TAny* aSelf);

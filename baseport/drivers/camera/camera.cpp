@@ -246,9 +246,11 @@ void DCameraChannel::Timer(TAny* aSelf) {
 	if (self.iState == ECapturing) {
 		r = KErrTimedOut;
 	} else if (self.iState == EPowering) {
-		self.iBoard.StartClock();
-		self.iState = EClocking;
-		delay = 30;
+		r = self.iBoard.StartClock();
+		if (r == KErrNone) {
+			self.iState = EClocking;
+			delay = 30;
+		}
 	} else {
 		if (self.iState == EClocking) {
 			r = self.iSensor.Probe();

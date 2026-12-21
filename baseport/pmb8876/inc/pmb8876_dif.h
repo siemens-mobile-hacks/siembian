@@ -2,6 +2,7 @@
 #define __PMB8876_DIF_H__
 
 #include <display_panel.h>
+#include <pmb8876_clock_client.h>
 
 class TDifBus : public MDisplayBus {
 public:
@@ -17,6 +18,7 @@ public:
 private:
 	void WriteByte(TBool aCommand, TUint8 aValue);
 private:
+	RPmb8876Clock iClock;
 	TBool iWriteFailed;
 };
 

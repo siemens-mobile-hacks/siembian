@@ -96,17 +96,18 @@ EXPORT_C void Pmb8876Assp::Idle() {
 	TInt irq = NKern::DisableAllInterrupts();
 	TUint32 start = STM_TIM0;
 	TUint32 clocks = ActiveClocks;
+	TClockSleepDepth depth = Pmb8876ClockSleepDepth();
 	if (SleepState == ESleepReady)
 		ActiveClocks |= EClockL1;
 
 	TInt frames = 0;
-	if (DMAC_EN_CHAN || (clocks & EClockCamif)) {
+	if (depth == EClockWfi || DMAC_EN_CHAN || (clocks & EClockCamif)) {
 		Pmb8876WaitForInterrupt();
 	} else if (SleepState != ESleepReady) {
 		if (SleepState == ESleepCalibrating)
 			CheckCalibration();
 		Pmb8876LightSleep();
-	} else if ((clocks & KDeepSleepMask) || Pmb8876Usart0Active() || (VIC_IRQ_CON & VIC_IRQ_CON_PRIORITY)) {
+	} else if (depth == EClockLight || (clocks & KDeepSleepMask) || Pmb8876Usart0Active() || (VIC_IRQ_CON & VIC_IRQ_CON_PRIORITY)) {
 		Pmb8876LightSleep();
 	} else {
 		TUint32 elapsed = 0;

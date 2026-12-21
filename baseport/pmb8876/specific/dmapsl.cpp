@@ -3,6 +3,7 @@
 #include <drivers/dma.h>
 #include <drivers/dma_hai.h>
 #include <pmb8876.h>
+#include <pmb8876_clock_client.h>
 #include <pmb8876_dma.h>
 
 const TUint KWordSize = 4;
@@ -46,6 +47,7 @@ public:
 // until the terminal count interrupt of the running request starts it.
 class TPmb8876SgChannel : public TDmaSgChannel {
 public:
+	RPmb8876Clock iClock;
 	const TDmaClient* iClient;
 	const SDmaDesHdr* iPending;
 };
@@ -372,10 +374,16 @@ TDmaChannel* DmaChannelMgr::Open(TUint32 aOpenId, TBool aDynChannel, TUint aPrio
 	if (aDynChannel || aOpenId >= static_cast<TUint32>(EDmaChannelCount))
 		return NULL;
 
-	TDmaChannel* pC = Controller.iChannels + aOpenId;
+	TPmb8876SgChannel* pC = Controller.iChannels + aOpenId;
 	if (pC->IsOpened())
 		return NULL;
 
+	if (pC->iClock.Open(EClkDma) != KErrNone)
+		return NULL;
+	if (pC->iClock.Enable() != KErrNone) {
+		pC->iClock.Close();
+		return NULL;
+	}
 	pC->iController = &Controller;
 	pC->iDmacCaps = &TPmb8876Dmac::KCaps;
 	pC->iPslId = aOpenId;
@@ -384,7 +392,8 @@ TDmaChannel* DmaChannelMgr::Open(TUint32 aOpenId, TBool aDynChannel, TUint aPrio
 	return pC;
 }
 
-void DmaChannelMgr::Close(TDmaChannel* /*aChannel*/) {
+void DmaChannelMgr::Close(TDmaChannel* aChannel) {
+	static_cast<TPmb8876SgChannel*>(aChannel)->iClock.Close();
 }
 
 TInt DmaChannelMgr::StaticExtension(TInt /*aCmd*/, TAny* /*aArg*/) {

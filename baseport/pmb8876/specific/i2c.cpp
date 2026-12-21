@@ -49,6 +49,7 @@ private:
 	TIicBusTransaction* iTransaction;
 	TIicBusTransfer* iTransfer;
 	TUint32 iAddress;
+	RPmb8876Clock iClock;
 	TPmb8876I2cPin iAlternateClock;
 	TPmb8876I2cPin iAlternateData;
 	TBool iAlternate;
@@ -94,7 +95,10 @@ void DPmb8876I2c::ResetPacket() {
 }
 
 TInt DPmb8876I2c::DoCreate() {
-	TInt r = Kern::DfcQCreate(iDfcQ, KI2cThreadPriority, &KI2cThreadName);
+	TInt r = iClock.Open(EClkI2c);
+	if (r != KErrNone)
+		return r;
+	r = Kern::DfcQCreate(iDfcQ, KI2cThreadPriority, &KI2cThreadName);
 	if (r != KErrNone)
 		return r;
 	r = Init();
@@ -165,13 +169,17 @@ TInt DPmb8876I2c::DoRequest(TIicBusTransaction* aTransaction) {
 
 	const TDes8* header = GetTransactionHeader(aTransaction);
 	const TConfigI2cV01* config = reinterpret_cast<const TConfigI2cV01*>(header->Ptr());
-	TInt r = StartSlaveTimeOutTimer(config->iTimeoutPeriod);
+	TInt r = iClock.Enable();
 	if (r != KErrNone)
 		return r;
+	r = StartSlaveTimeOutTimer(config->iTimeoutPeriod);
+	if (r != KErrNone) {
+		iClock.Disable();
+		return r;
+	}
 	iTransaction = aTransaction;
 	iTransfer = transfer;
 	iAddress = GET_SLAVE_ADDR(aTransaction->GetBusId());
-	Pmb8876Assp::SetClockActive(EClockI2c, ETrue);
 	if (header->Length() == sizeof(TPmb8876I2cConfig))
 		SelectAlternatePins(*static_cast<const TPmb8876I2cConfig*>(config));
 	StartTransfer();
@@ -288,7 +296,7 @@ void DPmb8876I2c::TransferEndDfc(TAny* aPtr) {
 	me.iTransaction = NULL;
 	me.CancelTimeOut();
 	me.RestorePins();
-	Pmb8876Assp::SetClockActive(EClockI2c, EFalse);
+	me.iClock.Disable();
 	me.CompleteRequest(me.iResult);
 }
 
@@ -301,7 +309,7 @@ TInt DPmb8876I2c::HandleSlaveTimeout() {
 	ResetPacket();
 	iTransaction = NULL;
 	RestorePins();
-	Pmb8876Assp::SetClockActive(EClockI2c, EFalse);
+	iClock.Disable();
 	return KErrTimedOut;
 }
 

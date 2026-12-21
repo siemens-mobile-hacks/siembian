@@ -1,0 +1,14 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+target VariantTarget(clocktest,dll)
+targettype kext
+linkas clocktest.dll
+noexportlibrary
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+sourcepath .
+source clocktest.cpp
+library VariantTarget(kapmb8876,lib)
+uid 0x1000008d 0x100039e8
+capability all
+vendorid 0x70000001

@@ -5,8 +5,6 @@
 #include <siemens_board.h>
 #include "sensor.h"
 
-const TUint32 KCameraClocks = CGU_CON3_CLKOUT2_CLKDIV | CGU_CON3_CLKOUT2_EN;
-
 __ASSERT_COMPILE(GPIO_CIF_VSYNC - GPIO_CIF_D0 + 1 == 11);
 
 TInt TCameraBoard::PowerOn() {
@@ -14,34 +12,38 @@ TInt TCameraBoard::PowerOn() {
 	if (hwid != KHwidE71 && hwid != KHwidEl71)
 		return KErrNotSupported;
 
-	Pmb8876Assp::SetClockActive(EClockCamif, ETrue);
+	TInt r = iXclk.Open(EClkOut2);
+	if (r != KErrNone)
+		return r;
+	iIdle.SetMaxDepth(EClockWfi);
 	iPower = GPIO_PIN(GPIO_CIF_PD);
 	iClock = GPIO_PIN(GPIO_CLKOUT2);
-	iCgu = CGU_CON3 & KCameraClocks;
 	for (TInt pin = GPIO_CIF_D0; pin <= GPIO_CIF_VSYNC; ++pin)
 		iPins[pin - GPIO_CIF_D0] = GPIO_PIN(pin);
 	GPIO_PIN(GPIO_CIF_PD) = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH | GPIO_PPEN_PUSHPULL;
 	return KErrNone;
 }
 
-void TCameraBoard::StartClock() {
+TInt TCameraBoard::StartClock() {
+	TInt r = iXclk.Enable(TClockRate::Exact(12000000));
+	if (r != KErrNone)
+		return r;
 	for (TInt pin = GPIO_CIF_D0; pin <= GPIO_CIF_D7; ++pin)
 		GPIO_PIN(pin) = GPIO_IS_ALT0 | GPIO_OS_ALT0;
 	GPIO_PIN(GPIO_CIF_PCLK) = GPIO_IS_ALT0;
 	GPIO_PIN(GPIO_CIF_HSYNC) = GPIO_IS_ALT0;
 	GPIO_PIN(GPIO_CIF_VSYNC) = GPIO_IS_ALT0;
 	GPIO_PIN(GPIO_CLKOUT2) = GPIO_OS_ALT0 | GPIO_PS_ALT;
-	AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&CGU_CON3), KCameraClocks,
-		CGU_CON3_CLKOUT2_CLKDIV_DIV8 | CGU_CON3_CLKOUT2_EN);
+	return KErrNone;
 }
 
 void TCameraBoard::PowerOff() {
-	AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&CGU_CON3), KCameraClocks, iCgu);
 	GPIO_PIN(GPIO_CLKOUT2) = iClock;
+	iXclk.Close();
 	GPIO_PIN(GPIO_CIF_PD) = iPower;
 	for (TInt pin = GPIO_CIF_D0; pin <= GPIO_CIF_VSYNC; ++pin)
 		GPIO_PIN(pin) = iPins[pin - GPIO_CIF_D0];
-	Pmb8876Assp::SetClockActive(EClockCamif, EFalse);
+	iIdle.Clear();
 }
 
 TInt TCameraBoard::Transfer(TUint8 aAddress, TDes8& aWrite, TDes8* aRead) {

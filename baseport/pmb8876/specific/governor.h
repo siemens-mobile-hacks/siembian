@@ -28,7 +28,7 @@ struct cpu_load {
 
 class TCpuGovernor {
 public:
-	TPmb8876CpuLevel Sample(TPmb8876CpuLevel aLevel, TUint32 aElapsedUs, TUint32 aBusyUs) {
+	TPmb8876CpuLevel Sample(TPmb8876CpuLevel aLevel, TUint32 aElapsedUs, TUint32 aBusyUs, TPmb8876CpuLevel aPending) {
 		// At 52 MHz respond to one busy tick. At 104 MHz allow periodic decoder bursts.
 		if (aLevel != ECpu208MHz && aBusyUs >= KCpuBusyTickUs && aBusyUs * 2 >= aElapsedUs)
 			iBurstUs += aBusyUs;
@@ -45,7 +45,7 @@ public:
 		iElapsedUs += aElapsedUs;
 		iBusyUs += aBusyUs;
 		if (iElapsedUs < KCpuWindowUs)
-			return aLevel;
+			return aPending;
 
 		TUint32 work = iBusyUs << aLevel;
 		TUint32 elapsed = iElapsedUs;

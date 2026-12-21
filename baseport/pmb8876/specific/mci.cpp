@@ -9,7 +9,8 @@
 #include <pmb8876_clock.h>
 #include <pmb8876_mci.h>
 
-const TUint KMciClockInKhz = 26000;
+// PMB8876 MMCI_CLC.RMC=1 divides the selected source by eight (BSP unit/mmci/clock.c).
+const TUint KMciMclkDivider = 8;
 const TUint KMciIdentificationKhz = 400;
 const TUint32 KMciDataTimeoutCycles = 0x00FFFFFF;
 const TInt KMciPowerRampUs = 10000;
@@ -64,7 +65,7 @@ private:
 	TBool QueueDma(TMMCCommandDesc& aCmd);
 	static void DmaDone(DDmaRequest::TResult aResult, TAny* aPtr);
 	void Complete(TUint32 aBlockedOn, TMMCErr aErr);
-	void SetCardClock(TUint aKhz);
+	TInt SetCardClock(TUint aKhz);
 	void StopHardware();
 private:
 	DPlatChunkHw* iBufferChunk;
@@ -78,6 +79,7 @@ private:
 	TBool iRead;
 	TBool iWrite;
 	TBool iNoCrc;
+	RPmb8876Clock iClock;
 	TDfc iCompletionDfc;
 	TUint32 iBlockedOn;
 	TMMCErr iCompletionErr;
@@ -118,7 +120,10 @@ TInt DPmb8876MciStack::Init() {
 	iCardArray = new TSDCardArray(this);
 	if (iCardArray == NULL)
 		return KErrNoMemory;
-	TInt r = Epoc::AllocPhysicalRam(KMciBufferSize, iBufferPhys);
+	TInt r = iClock.Open(EClkMmc);
+	if (r != KErrNone)
+		return r;
+	r = Epoc::AllocPhysicalRam(KMciBufferSize, iBufferPhys);
 	if (r != KErrNone)
 		return r;
 	r = DPlatChunkHw::New(iBufferChunk, iBufferPhys, KMciBufferSize, EMapAttrSupRw | EMapAttrFullyBlocking);
@@ -201,12 +206,23 @@ void DPmb8876MciStack::SetBusConfigDefaults(TMMCBusConfig& aConfig, TUint aClock
 }
 
 // The card clock is MCLK / (2 * (CLKDIV + 1)), never above what was asked for
-void DPmb8876MciStack::SetCardClock(TUint aKhz) {
-	TUint clkdiv = aKhz == 0 ? 0xFF : (KMciClockInKhz + 2 * aKhz - 1) / (2 * aKhz) - 1;
+TInt DPmb8876MciStack::SetCardClock(TUint aKhz) {
+	TInt r = iClock.Enable();
+	if (r != KErrNone)
+		return r;
+	TUint inputHz;
+	r = iClock.Rate(inputHz);
+	if (r != KErrNone) {
+		iClock.Disable();
+		return r;
+	}
+	TUint mclkKhz = inputHz / (KMciMclkDivider * 1000);
+	TUint clkdiv = aKhz == 0 ? 0xFF : (mclkKhz + 2 * aKhz - 1) / (2 * aKhz) - 1;
 	if (clkdiv > 0xFF)
 		clkdiv = 0xFF;
 	MCI_CLOCK = MCI_CLOCK_ENABLE | (clkdiv << MCI_CLOCK_CLKDIV_SHIFT);
 	WaitWriteGap();
+	return KErrNone;
 }
 
 void DPmb8876MciStack::InitClockOff() {
@@ -220,7 +236,7 @@ void DPmb8876MciStack::StopHardware() {
 	iInData = EFalse;
 	iRxDma->CancelAll();
 	iTxDma->CancelAll();
-	Pmb8876Assp::SetClockActive(EClockMmc, EFalse);
+	iClock.Disable();
 }
 
 // The stack also disengages after it has dropped the session, and then clears its state itself
@@ -271,9 +287,11 @@ TMMCErr DPmb8876MciStack::InitClockOnSM() {
 		EStEnd
 	};
 	SMF_BEGIN
+		if (SetCardClock(KMciIdentificationKhz) != KErrNone)
+			SMF_RETURN(KMMCErrGeneral)
 		ReportASSPEngaged();
-		SetCardClock(KMciIdentificationKhz);
 		Kern::NanoWait(KMciInitialisationClocksUs * 1000);
+		iClock.Disable();
 	SMF_END
 }
 
@@ -297,7 +315,8 @@ TMMCErr DPmb8876MciStack::IssueMMCCommandSM() {
 	};
 	TMMCCommandDesc& cmd = Command();
 	SMF_BEGIN
-		SetCardClock(BusConfig().iBusClock);
+		if (SetCardClock(BusConfig().iBusClock) != KErrNone)
+			SMF_RETURN(KMMCErrGeneral)
 		TBool hasData = cmd.iSpec.iCommandType == ECmdTypeADTCS && cmd.iTotalLength > 0;
 		TUint32 command = cmd.iCommand | MCI_COMMAND_ENABLE;
 		switch (cmd.iSpec.iResponseType) {
@@ -317,8 +336,10 @@ TMMCErr DPmb8876MciStack::IssueMMCCommandSM() {
 
 		MCI_CLEAR = KMciAllClear;
 		if (hasData) {
-			if (!QueueDma(cmd))
+			if (!QueueDma(cmd)) {
+				iClock.Disable();
 				SMF_RETURN(KMMCErrNotSupported)
+			}
 			TUint blockSizeLog2 = __e32_find_ms1_32(cmd.iBlockLength);
 			MCI_DATATIMER = KMciDataTimeoutCycles;
 			MCI_DATALENGTH = cmd.iTotalLength;
@@ -331,7 +352,6 @@ TMMCErr DPmb8876MciStack::IssueMMCCommandSM() {
 		MCI_MASK0 = cmd.iSpec.iResponseType == ERespTypeNone ? MCI_MASK0_CMDSENT :
 			(MCI_MASK0_CMDCRCFAIL | MCI_MASK0_CMDTIMEOUT | MCI_MASK0_CMDRESPEND);
 		MCI_ARGUMENT = cmd.iArgument;
-		Pmb8876Assp::SetClockActive(EClockMmc, ETrue);
 		BlockCurrentSession(KMMCBlockOnASSPFunction);
 		MCI_COMMAND = command;
 		SMF_WAITS(EStResponse)
@@ -340,8 +360,10 @@ TMMCErr DPmb8876MciStack::IssueMMCCommandSM() {
 		MCI_COMMAND = 0;
 		if (err != KMMCErrNone || iRead)
 			MCI_DATACTRL = 0;
-		if (err != KMMCErrNone)
+		if (err != KMMCErrNone) {
+			iClock.Disable();
 			SMF_RETURN(err)
+		}
 		if (cmd.iSpec.iResponseType == ERespTypeR2) {
 			TUint8* response = Session().ResponseP();
 			TMMC::BigEndian4Bytes(response, MCI_RESPONSE0);
@@ -355,39 +377,44 @@ TMMCErr DPmb8876MciStack::IssueMMCCommandSM() {
 			cmd.iBytesDone += cmd.iTotalLength;
 			SMF_GOTOS(EStDataDone)
 		}
-		if (!iWrite)
+		if (!iWrite) {
+			iClock.Disable();
 			SMF_RETURN(KMMCErrNone)
+		}
 
 		TUint blockSizeLog2 = __e32_find_ms1_32(cmd.iBlockLength);
 		MCI_DATACTRL = MCI_DATACTRL_ENABLE | MCI_DATACTRL_DIRECTION_WRITE | MCI_DATACTRL_MODE_BLOCK |
 			MCI_DATACTRL_DMAENABLE | (blockSizeLog2 << MCI_DATACTRL_BLOCKSIZE_SHIFT);
 		WaitWriteGap();
-		Pmb8876Assp::SetClockActive(EClockMmc, ETrue);
 		BlockCurrentSession(KMMCBlockOnDataTransfer);
 		StartDataInterrupts();
 		SMF_WAITS(EStDataDone)
 
 	SMF_STATE(EStDataDone)
 		MCI_DATACTRL = 0;
-		if (err != KMMCErrNone)
+		if (err != KMMCErrNone) {
+			iClock.Disable();
 			SMF_RETURN(err)
+		}
 		if (iWrite)
 			cmd.iBytesDone += cmd.iTotalLength;
-		if (!cmd.iSpec.iUseStopTransmission)
+		if (!cmd.iSpec.iUseStopTransmission) {
+			iClock.Disable();
 			SMF_RETURN(KMMCErrNone)
+		}
 		iRead = EFalse;
 		iWrite = EFalse;
 		iNoCrc = EFalse;
 		MCI_CLEAR = KMciAllClear;
 		MCI_MASK0 = MCI_MASK0_CMDCRCFAIL | MCI_MASK0_CMDTIMEOUT | MCI_MASK0_CMDRESPEND;
 		MCI_ARGUMENT = 0;
-		Pmb8876Assp::SetClockActive(EClockMmc, ETrue);
 		BlockCurrentSession(KMMCBlockOnASSPFunction);
 		MCI_COMMAND = ECmdStopTransmission | MCI_COMMAND_RESPONSE | MCI_COMMAND_ENABLE;
 		SMF_WAITS(EStStopped)
 
 	SMF_STATE(EStStopped)
 		MCI_COMMAND = 0;
+		iClock.Disable();
 		SMF_RETURN(err)
 	SMF_END
 }
@@ -439,7 +466,6 @@ void DPmb8876MciStack::Complete(TUint32 aBlockedOn, TMMCErr aErr) {
 
 void DPmb8876MciStack::CompletionDfc(TAny* aPtr) {
 	DPmb8876MciStack& me = *static_cast<DPmb8876MciStack*>(aPtr);
-	Pmb8876Assp::SetClockActive(EClockMmc, EFalse);
 	me.UnBlockCurrentSession(me.iBlockedOn, me.iCompletionErr);
 }
 

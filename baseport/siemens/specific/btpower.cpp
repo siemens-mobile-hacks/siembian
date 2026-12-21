@@ -31,7 +31,7 @@ private:
 	TInt PowerOnInReset();
 	TInt PowerOff();
 	TBool iSupplyEnabled;
-	TBool iClockEnabledByUs;
+	RPmb8876Clock iClock;
 	TUint32 iSavedClockPin;
 };
 
@@ -75,9 +75,13 @@ TInt DBtPowerChannel::PowerOnInReset() {
 		PowerOff();
 		return r;
 	}
-	iClockEnabledByUs = !(CGU_CON2 & CGU_CON2_CLK32K_EN);
-	if (iClockEnabledByUs)
-		AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&CGU_CON2), 0, CGU_CON2_CLK32K_EN);
+	r = iClock.Open(EClk32K);
+	if (r == KErrNone)
+		r = iClock.Enable();
+	if (r != KErrNone) {
+		PowerOff();
+		return r;
+	}
 	GPIO_PIN(GPIO_DSPIN0) = GPIO_OS_ALT1;
 	return KErrNone;
 }
@@ -86,10 +90,7 @@ TInt DBtPowerChannel::PowerOff() {
 	TInt reset = Pasic::SetControlOutput(EPasicOutport, EFalse);
 	TInt supply = Pasic::SetVoltage(EPasicVrf3, 0);
 	GPIO_PIN(GPIO_DSPIN0) = iSavedClockPin;
-	if (iClockEnabledByUs) {
-		AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&CGU_CON2), CGU_CON2_CLK32K_EN, 0);
-		iClockEnabledByUs = EFalse;
-	}
+	iClock.Close();
 	iSupplyEnabled = supply != KErrNone;
 	return reset != KErrNone ? reset : supply;
 }

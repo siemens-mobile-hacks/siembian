@@ -9,7 +9,7 @@ SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 
 sourcepath			specific
-source				adc.cpp assp.cpp clock.cpp idle.cpp interrupts.cpp register.cpp rtc.cpp usart.cpp
+source				adc.cpp assp.cpp clock.cpp clock_client.cpp idle.cpp interrupts.cpp register.cpp rtc.cpp usart.cpp
 source				interrupts.cia register.cia sleep.cia norflash.cia norflash.cpp
 
 deffile				./~/kapmb8876.def

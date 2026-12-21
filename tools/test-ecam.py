@@ -34,6 +34,8 @@ def run(flash, serial, result, *extra):
 def main():
 	if sys.argv[1:] == ["--driver"]:
 		lines = run(Path("build/camera.bin"), Path("build/camera.serial"), "Camera result")
+		if "Clock test result 0" not in lines:
+			raise RuntimeError("Camera clock tree check failed")
 		if "Camera bus NACK -1 restored 1 PMIC 0" not in lines:
 			raise RuntimeError("I2C isolation check failed")
 		print("\n".join(line for line in lines if line.startswith("Camera ")))

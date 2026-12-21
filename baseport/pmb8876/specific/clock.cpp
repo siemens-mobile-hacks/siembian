@@ -107,16 +107,13 @@ void Pmb8876ClockIdle(TUint32 aMeasuredUs, TInt aFrames) {
 	CpuLoad.record_idle(aMeasuredUs, aFrames * KMsTickPeriod);
 }
 
-void Pmb8876ClockTick() {
-	TUint32 now = STM_TIM0;
-	TUint32 elapsed = now - CpuLoad.last_tick_us;
-	CpuLoad.last_tick_us = now;
-	TPmb8876CpuLevel level = Governor.Sample(CpuLevel, elapsed, elapsed - CpuLoad.idle_us);
-	CpuLoad.idle_us = 0;
+static TPmb8876CpuLevel CpuFloor;
+static TPmb8876CpuLevel LoadTarget = ECpu104MHz;
+
+static void ApplyCpuLevel() {
+	TPmb8876CpuLevel level = CpuFloor > LoadTarget ? CpuFloor : LoadTarget;
 	if (level == CpuLevel)
 		return;
-
-	TInt irq = NKern::DisableAllInterrupts();
 	switch (level) {
 		case ECpu52MHz:
 			SelectCpu52MHz();
@@ -129,6 +126,26 @@ void Pmb8876ClockTick() {
 			break;
 	}
 	CpuLevel = level;
+	Governor = TCpuGovernor();
+	CpuLoad.last_tick_us = STM_TIM0;
+	CpuLoad.idle_us = 0;
+}
+
+void Pmb8876CpuFloor(TInt aLevel) {
+	CpuFloor = static_cast<TPmb8876CpuLevel>(aLevel);
+	ApplyCpuLevel();
+}
+
+void Pmb8876ClockTick() {
+	TInt irq = NKern::DisableAllInterrupts();
+	TUint32 now = STM_TIM0;
+	TUint32 elapsed = now - CpuLoad.last_tick_us;
+	CpuLoad.last_tick_us = now;
+	TPmb8876CpuLevel target = Governor.Sample(CpuLevel, elapsed, elapsed - CpuLoad.idle_us, LoadTarget);
+	if (target != ECpu208MHz || CpuLevel == ECpu208MHz || !((CGU_CON0 ^ KCguPhaseConfig) & CGU_CON0_PHASE2_CONFIG))
+		LoadTarget = target;
+	CpuLoad.idle_us = 0;
+	ApplyCpuLevel();
 	NKern::RestoreInterrupts(irq);
 }
 

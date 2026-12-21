@@ -47,7 +47,13 @@ struct TCifRegisters {
 __ASSERT_COMPILE(_FOFF(TCifRegisters, iClear) == 0xac);
 
 TInt TPmb8876Cif::Open(TDfc& aFrame) {
-	TInt r = DPlatChunkHw::New(iMapping, CIF_BASE, 4096, EMapAttrSupRw | EMapAttrFullyBlocking);
+	TInt r = iClock.Open(EClkCamif);
+	if (r != KErrNone)
+		return r;
+	r = iClock.Enable();
+	if (r != KErrNone)
+		return r;
+	r = DPlatChunkHw::New(iMapping, CIF_BASE, 4096, EMapAttrSupRw | EMapAttrFullyBlocking);
 	if (r != KErrNone)
 		return r;
 	iRegs = reinterpret_cast<volatile TCifRegisters*>(iMapping->LinearAddress());
@@ -156,4 +162,5 @@ void TPmb8876Cif::Close() {
 		iRegs = NULL;
 	}
 	NKern::ThreadLeaveCS();
+	iClock.Close();
 }

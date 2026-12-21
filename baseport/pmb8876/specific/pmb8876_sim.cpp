@@ -21,7 +21,6 @@ DPmb8876Sim::~DPmb8876Sim() {
 		SIM_ICR = KSimClear;
 		Interrupt::Unbind(VIC_SIM_OK_IRQ);
 		SimBoardSetPower(EFalse);
-		Pmb8876Assp::SetClockActive(EClockSim, EFalse);
 	}
 	if (iChannel) {
 		iChannel->CancelAll();
@@ -29,17 +28,22 @@ DPmb8876Sim::~DPmb8876Sim() {
 		delete iTx;
 		iChannel->Close();
 	}
+	iClock.Close();
 	NKern::ThreadEnterCS();
 	delete iBuffer;
 	NKern::ThreadLeaveCS();
 }
 
 TInt DPmb8876Sim::Open() {
-	TInt r = Interrupt::Bind(VIC_SIM_OK_IRQ, ReceiveAtr, this);
+	TInt r = iClock.Open(EClkSim);
+	if (r == KErrNone)
+		r = iClock.Enable();
+	if (r != KErrNone)
+		return r;
+	r = Interrupt::Bind(VIC_SIM_OK_IRQ, ReceiveAtr, this);
 	if (r != KErrNone)
 		return r;
 	iBound = ETrue;
-	Pmb8876Assp::SetClockActive(EClockSim, ETrue);
 	r = Activate();
 	if (r != KErrNone)
 		return r;

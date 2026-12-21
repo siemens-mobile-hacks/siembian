@@ -1,6 +1,7 @@
 #include <kernel/kern_priv.h>
 #include <assp.h>
 #include <pmb8876.h>
+#include <pmb8876_clock_client.h>
 #include <pmb8876_dsp.h>
 
 enum TDspBootCommand { EPload, EDload, EBranch };
@@ -13,6 +14,7 @@ const TUint16 KPipeResultAddress = KDspSharedBase + KPipe + 2;
 const TUint KWaitUs = 2000;
 static volatile TUint16* const TheDspShared = reinterpret_cast<volatile TUint16*>(DSP_RAM_BASE);
 static DMutex* TheDspLock;
+static RPmb8876Clock TheDspClock;
 static TBool TheDspReady;
 static TPmb8876DspVersion TheDspVersion;
 
@@ -169,11 +171,6 @@ EXPORT_C TInt Pmb8876Dsp::CheckRuntime() {
 }
 
 static TInt BootDsp() {
-	TInt irq = NKern::DisableAllInterrupts();
-	CGU_OSC |= CGU_OSC_PHASE1_POWER_UP | CGU_OSC_PHASE1_BYPASS_N;
-	Kern::NanoWait(1000);
-	CGU_CON2 = (CGU_CON2 & ~(CGU_CON2_DSP_CLKSEL | CGU_CON2_MS_CLKSEL)) | CGU_CON2_DSP_CLKSEL_PHASE1 | CGU_CON2_MS_CLKSEL_PLL;
-	NKern::RestoreInterrupts(irq);
 	DSP_CLC = 1 << MOD_CLC_RMC_SHIFT;
 	DSP_COM_CLEAR = 0xffff;
 	SCU_DSP_INT = 0;
@@ -241,11 +238,16 @@ TInt DspInit() {
 	TInt r = Kern::MutexCreate(TheDspLock, KLockName, KMutexOrdGeneral0);
 	if (r != KErrNone)
 		return r;
-	r = DspRestart();
+	r = TheDspClock.Open(EClkDsp);
+	if (r == KErrNone)
+		r = TheDspClock.Enable();
+	if (r == KErrNone)
+		r = DspRestart();
 	if (r == KErrNone)
 		r = BindPlaybackInterrupt();
 	if (r != KErrNone) {
 		TheDspReady = EFalse;
+		TheDspClock.Close();
 		TheDspLock->Close(NULL);
 		TheDspLock = NULL;
 	}

@@ -26,14 +26,14 @@ struct TUsartPort {
 	TInt iRxIrq;
 	TInt iTxIrq;
 	TInt iCtsIrq;
-	TPmb8876Clock iClock;
+	TPmb8876ClockId iClock;
 	TBool iDebug;
 	TUint32 iControl;
 };
 
 static const TUsartPort KUsartPorts[] = {
-	{KHwBaseUsart0, VIC_USART0_RX_IRQ, VIC_USART0_TX_IRQ, VIC_USART0_CTS_IRQ, EClockUsart0, ETrue, USART_CON_FEN},
-	{KHwBaseUsart1, VIC_USART1_RX_IRQ, VIC_USART1_TX_IRQ, VIC_USART1_CTS_IRQ, EClockUsart1, EFalse, 0},
+	{KHwBaseUsart0, VIC_USART0_RX_IRQ, VIC_USART0_TX_IRQ, VIC_USART0_CTS_IRQ, EClkUsart0, ETrue, USART_CON_FEN},
+	{KHwBaseUsart1, VIC_USART1_RX_IRQ, VIC_USART1_TX_IRQ, VIC_USART1_CTS_IRQ, EClkUsart1, EFalse, 0},
 };
 
 const TInt KUsartPortCount = sizeof(KUsartPorts) / sizeof(KUsartPorts[0]);
@@ -93,6 +93,7 @@ private:
 	static void Isr(TAny* aPtr);
 private:
 	const TUsartPort* iPort;
+	RPmb8876Clock iClock;
 	TInt iUnit;
 	TBool iBound;
 	TUsartWiring iWiring;
@@ -166,8 +167,8 @@ DCommPmb8876::~DCommPmb8876() {
 		}
 		Interrupt::Unbind(iPort->iRxIrq);
 		Interrupt::Unbind(iPort->iTxIrq);
-		Pmb8876Assp::SetClockActive(iPort->iClock, EFalse);
 	}
+	iClock.Close();
 	if (iDebugUartClaimed)
 		Pmb8876Assp::ReleaseDebugUart();
 	if (iDfcQ != NULL)
@@ -177,7 +178,10 @@ DCommPmb8876::~DCommPmb8876() {
 TInt DCommPmb8876::DoCreate(TInt aUnit) {
 	iUnit = aUnit;
 	iPort = &KUsartPorts[aUnit];
-	TInt r = Kern::DynamicDfcQCreate(iDfcQ, KUartDfcThreadPriority, KUartDfcThreadName);
+	TInt r = iClock.Open(iPort->iClock);
+	if (r != KErrNone)
+		return r;
+	r = Kern::DynamicDfcQCreate(iDfcQ, KUartDfcThreadPriority, KUartDfcThreadName);
 	if (r != KErrNone)
 		return r;
 	if (iPort->iDebug) {
@@ -215,7 +219,9 @@ TDfcQue* DCommPmb8876::DfcQ(TInt aUnit) {
 }
 
 TInt DCommPmb8876::Start() {
-	Pmb8876Assp::SetClockActive(iPort->iClock, ETrue);
+	TInt r = iClock.Enable();
+	if (r != KErrNone)
+		return r;
 	iTransmitting = EFalse;
 	USART_ICR(iPort->iBase) = USART_ICR_RX | USART_ICR_TX | USART_ICR_CTS;
 	TUint32 mask = USART_IMSC_RX | USART_IMSC_TX;
@@ -244,7 +250,7 @@ void DCommPmb8876::Stop(TStopMode aMode) {
 	iTransmitting = EFalse;
 	if (aMode != EStopEmergency)
 		Kern::PollingWait(IsTxIdle, this, 3, 100);
-	Pmb8876Assp::SetClockActive(iPort->iClock, EFalse);
+	iClock.Disable();
 }
 
 // The module has no break command: TXINV inverts the idle (mark) level of TXD into a break

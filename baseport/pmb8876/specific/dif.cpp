@@ -116,7 +116,12 @@ TBool TDifBus::StartFrameTransfer() {
 		iWriteFailed = EFalse;
 		return EFalse;
 	}
-	Pmb8876Assp::SetClockActive(EClockDif, ETrue);
+	if (iClock.Open(EClkDif) != KErrNone)
+		return EFalse;
+	if (iClock.Enable() != KErrNone) {
+		iClock.Close();
+		return EFalse;
+	}
 	SetDifTransfer(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_4x8BIT, KDifTxFifoCfgDma, KDifBmRegPixelByteSwap);
 	return ETrue;
 }
@@ -132,6 +137,6 @@ TBool TDifBus::EndFrameTransfer() {
 	DIF_IMSC = 0;
 	TBool idle = WaitDifIdle();
 	SetDifTransfer(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, KDifTxFifoCfgPio, KDifBmRegIdentity);
-	Pmb8876Assp::SetClockActive(EClockDif, EFalse);
+	iClock.Close();
 	return idle;
 }

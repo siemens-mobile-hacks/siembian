@@ -2,6 +2,7 @@
 #define PMB8876_CIF_H
 
 #include <kernel/kern_priv.h>
+#include <pmb8876_clock_client.h>
 
 struct TCifRegisters;
 
@@ -13,6 +14,7 @@ public:
 	void Stop();
 	void Close();
 private:
+	RPmb8876Clock iClock;
 	static void FrameIsr(TAny* aSelf);
 	TInt Allocate(TInt aSize);
 	void Release();
