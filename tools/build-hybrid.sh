@@ -65,7 +65,7 @@ if [ "$#" -eq 1 ] && {
 		python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" "$VARIANT_DIR/aamdaifdriver.mmp"
 	fi
 	if [ "$1" = --rm170-48k ]; then
-		native=
+		native=--rm170-amr
 		set -- --rm170
 	fi
 	NAME="hybrid-${1#--}"

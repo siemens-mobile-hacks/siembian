@@ -158,7 +158,9 @@ def main() -> None:
 	parser.add_argument("donor", help="donor XIP core ROM linked at 0xF8000000")
 	parser.add_argument("ours", help="our rombuild ROM")
 	parser.add_argument("output")
-	parser.add_argument("--rm170-native", action="store_true", help="native-rate stereo MP3 on E50 v07.36")
+	audio = parser.add_mutually_exclusive_group()
+	audio.add_argument("--rm170-native", action="store_true", help="native playback and AMR capture on E50 v07.36")
+	audio.add_argument("--rm170-amr", action="store_true", help="AMR capture with the original E50 v07.36 mixer")
 	parser.add_argument("--rofs", help="ROFS volume to compress and append to the ROM")
 	parser.add_argument("--keep-both", action="append", default=[],
 		help="a file name present in both ROMs that each side keeps for itself; ours gets the --rename prefix")
@@ -291,16 +293,18 @@ def main() -> None:
 			elif not shared:
 				unresolved.setdefault("/".join(path), set()).add(target_exports[target])
 
-	if args.rm170_native:
+	if args.rm170_native or args.rm170_amr:
 		from pathlib import Path
 		import rm170_native
-		euser = ours_by_name.get("euser.dll")
-		if not euser or ours.u32(euser[3] + IMG_EXPORT_DIR_COUNT) < 1213:
-			raise SystemExit("native playback requires euser.dll export 1213 (UserSvr::HalFunction)")
-		hal_function = exports(ours, euser[3])[1213 - 1]
-		code = ours.u32(euser[3] + IMG_CODE_ADDRESS)
-		if not code <= (hal_function & ~1) < code + ours.u32(euser[3] + IMG_CODE_SIZE):
-			raise SystemExit("invalid UserSvr::HalFunction address in euser.dll")
+		hal_function = None
+		if args.rm170_native:
+			euser = ours_by_name.get("euser.dll")
+			if not euser or ours.u32(euser[3] + IMG_EXPORT_DIR_COUNT) < 1213:
+				raise SystemExit("native playback requires euser.dll export 1213 (UserSvr::HalFunction)")
+			hal_function = exports(ours, euser[3])[1213 - 1]
+			code = ours.u32(euser[3] + IMG_CODE_ADDRESS)
+			if not code <= (hal_function & ~1) < code + ours.u32(euser[3] + IMG_CODE_SIZE):
+				raise SystemExit("invalid UserSvr::HalFunction address in euser.dll")
 		rm170_native.install(donor.data, out, dropped, Path(args.output).parent, hal_function)
 
 	# Merged root directory: the donor tree without dropped files, then ours, our --keep-both names renamed.

@@ -68,6 +68,8 @@ def run_guest(directory, mode, image="test.bin"):
 	if results != [result + "0"] or "FAULT:" in output:
 		raise RuntimeError(output[-1024:])
 	print(results[0])
+	if mode == "mic":
+		check_amr(directory, output)
 	if mode in ("startup", "mixer") and os.environ.get("BOARD") == "siemens-e71":
 		# EOpen and the queued ESetVolume each wait 200 ms before applying gain.
 		first = re.search(r"First PCM after volume change in (\d+) us", output)
@@ -110,6 +112,28 @@ def run_guest(directory, mode, image="test.bin"):
 		raise RuntimeError("Unexpected EQ profile selection")
 	if capture:
 		return wav.read_bytes()
+
+
+def check_amr(directory, output):
+	recording = bytearray(b"#!AMR\n")
+	for mode in range(8):
+		frames = re.findall(rf"^AMR {mode} ([0-9a-fA-F]+)$", output, re.MULTILINE)
+		if len(frames) != 32:
+			raise ValueError(f"AMR mode {mode}: expected 32 frames, received {len(frames)}")
+		for frame in frames:
+			recording.extend(bytes.fromhex(frame))
+	path = directory / "mic.amr"
+	path.write_bytes(recording)
+	pcm = subprocess.check_output(["ffmpeg", "-v", "error", "-xerror", "-i", path, "-f", "s16le", "-"])
+	samples = struct.unpack("<40960h", pcm)
+	for mode in range(8):
+		end = (mode + 1) * 32 * 160
+		block = samples[end - 2400:end]
+		rms = math.sqrt(sum(x * x for x in block) / len(block))
+		tone = amplitude(block, 500, 8000)
+		if tone < 20 or tone < rms * 0.7:
+			raise ValueError(f"AMR mode {mode}: missing 500 Hz tone, amplitude {tone:.1f}, RMS {rms:.1f}")
+		print(f"AMR mode {mode}: 32 frames, 500 Hz amplitude {tone:.1f}, RMS {rms:.1f}")
 
 
 def check_midi_envelope(wav, plain_starts):
@@ -1669,8 +1693,8 @@ def check_rates(wav):
 				raise ValueError(f"PCM gain changed at {start} ms on channel {channel}")
 
 
-def amplitude(samples, frequency):
-	c = 2 * math.cos(2 * math.pi * frequency / 48000)
+def amplitude(samples, frequency, rate=48000):
+	c = 2 * math.cos(2 * math.pi * frequency / rate)
 	x = y = 0
 	for sample in samples:
 		x, y = sample + c * x - y, x

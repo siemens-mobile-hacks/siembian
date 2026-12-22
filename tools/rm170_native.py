@@ -1,4 +1,4 @@
-"""E50 v07.36 stereo MP3 mixer selection for the Simba hybrid."""
+"""E50 v07.36 audio adaptation for the Simba hybrid."""
 import hashlib
 from pathlib import Path
 import struct
@@ -11,15 +11,16 @@ CODE = 0x3B2B00
 
 def install(core, out, dropped, directory, hal_function):
 	if hashlib.sha256(core).hexdigest() != CORE_SHA256:
-		raise SystemExit("native playback requires the RM-170 v07.36 donor with the SIP startup and ADN write fixes")
+		raise SystemExit("RM-170 audio requires the RM-170 v07.36 donor with the SIP startup and ADN write fixes")
 	if DRIVER not in dropped or dropped[DRIVER][0][-1].lower() != "aamdaifdriver.ldd":
-		raise SystemExit("native playback requires the Simba replacement for AAMdaifDriver.ldd")
+		raise SystemExit("RM-170 audio requires the Simba replacement for AAMdaifDriver.ldd")
 
 	source = Path(__file__).with_suffix(".s")
 	obj = directory / "native.o"
 	elf = directory / "native.elf"
 	binary = directory / "native.bin"
-	subprocess.run(["arm-none-eabi-as", "--defsym", f"HAL_FUNCTION={hal_function}", source, "-o", obj], check=True)
+	defines = ["--defsym", f"HAL_FUNCTION={hal_function}"] if hal_function is not None else []
+	subprocess.run(["arm-none-eabi-as", *defines, source, "-o", obj], check=True)
 	subprocess.run(["arm-none-eabi-ld", "-Ttext", hex(0xF8000000 + CODE), "-e", "0", "-o", elf, obj], check=True)
 	subprocess.run(["arm-none-eabi-objcopy", "-O", "binary", "-j", ".text", elf, binary], check=True)
 	symbols = {}
@@ -49,6 +50,10 @@ def install(core, out, dropped, directory, hal_function):
 		# ldr r3, [pc, #0] / bx r3 / Thumb address, followed by padding
 		code = struct.pack("<HHI", 0x4b00, 0x4718, 0xF8000001 + symbols[name])
 		patch(offset, original, code + bytes(len(bytes.fromhex(original)) - len(code)))
+
+	jump(0xEF85BC, "8847 3f1a be42 25dd", "amr_record_buffer")
+	if hal_function is None:
+		return
 
 	jump(0xB4FD88, "0028 02da 3800 00f0 3ee9", "pcm_rate")
 	jump(0xB4FE9C, "0700 686a 0168 8a69", "pcm_request")

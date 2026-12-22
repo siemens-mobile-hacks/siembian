@@ -4,6 +4,75 @@
 #include "../../isi/test/isc.h"
 #include "mdaif_test.h"
 
+static TInt RecordAmr(RIscTest& aIsc, RIscTest& aOther, TInt aPeriod) {
+	_LIT8(KConfig, "\x00\x00\x6c\xe8\x0e\x00\x00\x24\x00\x19\x00\x02\x00\x0a\x00\x00\x00\x00\x00\x00");
+	_LIT8(KConfigured, "\x00\x6c\x00\xe8\x06\x00\x24\x00\x00\x1a\x00\x00");
+	_LIT8(KStart, "\x00\x00\x6c\xe8\x0a\x00\x00\x28\x00\x1c\x00\x03\x00\x00\x00\x00");
+	_LIT8(KStop, "\x00\x00\x6c\xe8\x0a\x00\x00\x28\x00\x1e\x00\x00\x00\x00\x00\x00");
+	_LIT8(KStopped, "\x00\x6c\x00\xe8\x06\x00\x28\x00\x00\x1f\x00\x00");
+	_LIT8(KRejected, "\x00\x6c\x00\xe8\x0a\x00\x24\x00\x00\xf0\x01\x1e\x00\x00\x00\x00");
+	_LIT8(KData, "\x00\x6c\x00\xe8\x2e\x00\x28\x00\x00\x1d\x00\x00\x00\x00\x00\x01\x00");
+	static const TInt KBytes[] = { 13, 14, 16, 18, 20, 21, 27, 32 };
+	if (aOther.Exchange(KConfig, KConfigured) != KErrNone)
+		return 17;
+	TBuf8<16> abandoned(KStart);
+	abandoned[11] = 10;
+	if (aIsc.Send(abandoned) != KErrNone)
+		return 23;
+	aIsc.Close();
+	if (aIsc.Open(40) != KErrNone)
+		return 24;
+	if (aIsc.Send(KStart) != KErrNone)
+		return 18;
+	TBuf8<64> queued;
+	if (aIsc.ReceiveFrame(queued) != KErrNone || queued.Left(KData().Length()) != KData || queued[17] != 4)
+		return 19;
+	User::After(300000);
+	if (aIsc.Send(KStop) != KErrNone)
+		return 20;
+	for (TInt i = 0; i < 8; ++i) {
+		if (aIsc.ReceiveFrame(queued) != KErrNone || queued.Left(KData().Length()) != KData)
+			return 21;
+	}
+	if (aIsc.Receive(KStopped) != KErrNone)
+		return 22;
+	for (TInt mode = 0; mode < 8; ++mode) {
+		TBuf8<16> start(KStart);
+		start[11] += mode;
+		if (aIsc.Send(start) != KErrNone)
+			return 11;
+		TBuf8<64> reply;
+		TUint32 sent = 0;
+		TBuf8<1024> frames;
+		for (TInt i = 0; i < 32; ++i) {
+			if (aIsc.ReceiveFrame(reply) != KErrNone || reply.Left(KData().Length()) != KData)
+				return 12;
+			if (!i) {
+				sent = User::NTickCount();
+				RDebug::Print(_L("Mic started AMR %d header %x"), mode, reply[17]);
+				if (aOther.Exchange(KStop, KRejected) != KErrNone)
+					return 13;
+			}
+			if (reply[17] != ((mode << 3) | 4))
+				return 14;
+			frames.Append(reply.Mid(17, KBytes[mode]));
+		}
+		TUint32 elapsed = (User::NTickCount() - sent) * aPeriod;
+		if (aIsc.Exchange(KStop, KStopped) != KErrNone)
+			return 15;
+		RDebug::Print(_L("AMR mode %d in %d us"), mode, elapsed);
+		if (elapsed < 590000 || elapsed > 650000)
+			return 16;
+		for (TInt offset = 0; offset < frames.Length(); offset += KBytes[mode]) {
+			TBuf<64> hex;
+			for (TInt j = 0; j < KBytes[mode]; ++j)
+				hex.AppendNumFixedWidth(frames[offset + j], EHex, 2);
+			RDebug::Print(_L("AMR %d %S"), mode, &hex);
+		}
+	}
+	return KErrNone;
+}
+
 static TInt Record(RMdaifTest& aDriver, RIscTest& aIsc, RIscTest& aOther) {
 	_LIT(KFile, "AAMdaifDriver.ldd");
 	TInt r = User::LoadLogicalDevice(KFile);
@@ -84,7 +153,11 @@ static TInt Record(RMdaifTest& aDriver, RIscTest& aIsc, RIscTest& aOther) {
 		if (aIsc.Exchange(stop, KDone) != KErrNone)
 			return 5;
 	}
-	return KErrNone;
+	aIsc.Close();
+	r = aIsc.Open(40);
+	if (r != KErrNone)
+		return r;
+	return RecordAmr(aIsc, aOther, period);
 }
 
 GLDEF_C TInt E32Main() {

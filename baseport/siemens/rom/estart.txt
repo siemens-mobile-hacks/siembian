@@ -1,4 +1,5 @@
 C: 0  SIEFFS SieFfs 0 FS_FORMAT_CORRUPT          # Siemens FFS volume FFS_C on the NOR flash
+D: 3  ELOCAL FAT 0 FS_FORMAT_COLD,FS_SYNC_DRIVE   # Internal RAM drive
 E: 1  ELOCAL FAT 0 FS_SCANDRIVE                   # SD card
 
 [DriveE]

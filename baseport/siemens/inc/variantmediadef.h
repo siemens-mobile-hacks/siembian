@@ -10,4 +10,9 @@
 #define MEDIA_DEVICE_ROFS EFixedMedia4
 #define ROFS_DRIVELIST 2
 
+#define IRAM_DRIVECOUNT 1
+#define IRAM_DRIVELIST 3
+#define IRAM_NUMMEDIA 1
+#define IRAM_DRIVENAME "IRam"
+
 #endif

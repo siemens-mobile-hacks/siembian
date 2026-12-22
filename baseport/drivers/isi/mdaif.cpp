@@ -6,6 +6,22 @@
 #include "../s60mdaif/mdaif.h"
 
 const TUint8 KResourceMdaif = 0xF3;
+const TUint8 KResourceAmr = 0xE8;
+
+enum TAmrMessage {
+	EAmrConfigReq = 0x19,
+	EAmrConfigResp = 0x1A,
+	EAmrConfigFail = 0x1B,
+	EAmrStartReq = 0x1C,
+	EAmrData = 0x1D,
+	EAmrStopReq = 0x1E,
+	EAmrStopResp = 0x1F
+};
+
+const TUint KAmrFirstMode = 3;
+const TInt KAmrHeaderBytes = 6;
+const TInt KAmrRecordBytes = 36;
+const TInt KAmrQueueLimit = 8;
 
 enum TMdaifMessage {
 	EMdaifBuffersReq = 0x30,
@@ -133,6 +149,7 @@ private:
 	static void CheckOwner(TAny* aSelf);
 	TInt Arm();
 	TBool Publish();
+	TBool SendAmrFrame();
 	TDfc iReady;
 	NTimer iTimer;
 	TLinAddr iBase;
@@ -180,6 +197,8 @@ static DMdaifServer* TheMdaifServer;
 TBool MdaifAccessAllowed(TUint8 aResource, TUint8 aMessage) {
 	if (aResource == KResourceTone)
 		return Kern::CurrentThreadHasCapability(ECapabilityMultimediaDD, __PLATSEC_DIAGNOSTIC_STRING("Play tone"));
+	if (aResource == KResourceAmr)
+		return Mdaif::CheckAccess(&Kern::CurrentProcess());
 	if (aResource == KResourceMdaif && (aMessage == EMdaifStreamReq || aMessage == EMdaifWriteReq || aMessage == EMdaifReadReq ||
 			aMessage == EMdaifRoutesReq || aMessage == EMdaifGainReq || aMessage == EMdaifEffectsReq))
 		return Mdaif::CheckAccess(&Kern::CurrentProcess());
@@ -246,25 +265,40 @@ static void PutUint32(TUint8* aData, TUint32 aValue) {
 }
 
 TInt TMdaifCapture::Start(const TIsiFrame& aRequest) {
-	const TUint8* data = aRequest.iData + EIsiData;
-	if (GetUint16(data + 8) != KMdaifRate8000 || GetUint16(data + 4))
-		return KErrArgument;
-	if (iOpen)
-		return KErrInUse;
-	NKern::FMWait(&TheMapLock);
-	iBase = TheBuffers[KMdaifCaptureSlot];
-	TBool mapped = iBase != 0;
-	NKern::FMSignal(&TheMapLock);
-	if (!mapped)
-		return KErrNotReady;
+	if (!IsiRouter::IsAttached(aRequest))
+		return KErrCancel;
+	if (iOpen) {
+		if (IsiRouter::IsAttached(iRequest))
+			return KErrInUse;
+		TInt close = Stop();
+		if (close != KErrNone)
+			return close;
+	}
 
-	TInt r = Pmb8876Dsp::OpenCapture();
+	const TUint8* data = aRequest.iData + EIsiData;
+	TInt r;
+	if (aRequest.iData[EIsiResource] == KResourceAmr) {
+		TUint mode = GetUint16(data);
+		if (mode < KAmrFirstMode || mode > KAmrFirstMode + EDspAmr1220)
+			return KErrArgument;
+		r = Pmb8876Dsp::OpenAmrCapture(TDspAmrMode(mode - KAmrFirstMode));
+	} else {
+		if (GetUint16(data + 8) != KMdaifRate8000 || GetUint16(data + 4))
+			return KErrArgument;
+		NKern::FMWait(&TheMapLock);
+		iBase = TheBuffers[KMdaifCaptureSlot];
+		TBool mapped = iBase != 0;
+		NKern::FMSignal(&TheMapLock);
+		if (!mapped)
+			return KErrNotReady;
+		r = Pmb8876Dsp::OpenCapture();
+	}
 	if (r != KErrNone)
 		return r;
 	iOpen = ETrue;
 	iPosition = 0;
 	iRequest.iSenderSession = aRequest.iSenderSession;
-	iRequest.iData[EIsiSenderObject] = aRequest.iData[EIsiSenderObject];
+	memcpy(iRequest.iData, aRequest.iData, KIsiHeaderSize);
 	r = Arm();
 	if (r != KErrNone)
 		Stop();
@@ -281,8 +315,10 @@ TInt TMdaifCapture::Arm() {
 TInt TMdaifCapture::Stop(const TIsiFrame* aRequest) {
 	if (!iOpen)
 		return KErrNone;
-	if (aRequest && aRequest->iSenderSession != iRequest.iSenderSession)
+	if (aRequest && (aRequest->iSenderSession != iRequest.iSenderSession ||
+		aRequest->iData[EIsiResource] != iRequest.iData[EIsiResource])) {
 		return KErrAccessDenied;
+	}
 	iOpen = EFalse;
 	Pmb8876Dsp::NotifyCapture(NULL);
 	iTimer.Cancel();
@@ -307,7 +343,7 @@ void TMdaifCapture::Unmap(TLinAddr aBase) {
 void TMdaifCapture::CheckOwner(TAny* aSelf) {
 	TMdaifCapture& stream = *static_cast<TMdaifCapture*>(aSelf);
 	NKern::FMWait(&TheMapLock);
-	TBool mapped = stream.iBase != 0;
+	TBool mapped = stream.iRequest.iData[EIsiResource] == KResourceAmr || stream.iBase != 0;
 	NKern::FMSignal(&TheMapLock);
 	if (stream.iOpen && (!mapped || !IsiRouter::IsAttached(stream.iRequest)))
 		stream.Stop();
@@ -315,7 +351,9 @@ void TMdaifCapture::CheckOwner(TAny* aSelf) {
 
 TBool TMdaifCapture::Read(const TIsiFrame& aRequest) {
 	const TUint8* data = aRequest.iData + EIsiData;
-	if (!iOpen || iPending || aRequest.iSenderSession != iRequest.iSenderSession)
+	if (!iOpen || iPending || iRequest.iData[EIsiResource] != KResourceMdaif)
+		return EFalse;
+	if (aRequest.iSenderSession != iRequest.iSenderSession)
 		return EFalse;
 	if (GetUint16(data) != KMdaifCaptureSlot)
 		return EFalse;
@@ -348,18 +386,31 @@ TBool TMdaifCapture::Publish() {
 	return IsiRouter::Reply(iRequest, EMdaifReadResp, reply);
 }
 
+TBool TMdaifCapture::SendAmrFrame() {
+	TBuf8<KAmrHeaderBytes + KAmrRecordBytes> data;
+	data.FillZ(data.MaxLength());
+	data[5] = 1;
+	TPtr8 frame(&data[KAmrHeaderBytes + 1], KDspAmrMaxBytes);
+	TInt r = Pmb8876Dsp::ReadAmrFrame(frame);
+	if (r != KErrNone)
+		return EFalse;
+	return IsiRouter::NotifySender(iRequest, KResourceAmr, iRequest.iData[EIsiTransaction], EAmrData, data, KAmrQueueLimit);
+}
+
 void TMdaifCapture::Ready(TAny* aSelf) {
 	TMdaifCapture& stream = *static_cast<TMdaifCapture*>(aSelf);
 	stream.iTimer.Cancel();
 	Pmb8876Dsp::NotifyCapture(NULL);
 	stream.iReady.Cancel();
-	TInt r = Pmb8876Dsp::ReadCapture(stream.iSamples, KDspCaptureSamples);
-	if (r == KErrNone) {
-		stream.iAvailable = ETrue;
-		if ((!stream.iPending || stream.Publish()) && stream.Arm() == KErrNone)
-			return;
+	TBool delivered;
+	if (stream.iRequest.iData[EIsiResource] == KResourceAmr) {
+		delivered = stream.SendAmrFrame();
+	} else {
+		stream.iAvailable = Pmb8876Dsp::ReadCapture(stream.iSamples, KDspCaptureSamples) == KErrNone;
+		delivered = stream.iAvailable && (!stream.iPending || stream.Publish());
 	}
-	stream.Stop();
+	if (!delivered || stream.Arm() != KErrNone)
+		stream.Stop();
 }
 
 TMdaifPlayback::TMdaifPlayback(DMdaifServer& aServer, TUint aChannel)
@@ -1071,6 +1122,31 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 	const TUint8* data = aRequest.iData + EIsiData;
 	TInt length = aRequest.iLength - KIsiHeaderSize;
 	TBuf8<6> reply;
+	if (aRequest.iData[EIsiResource] == KResourceAmr) {
+		TUint8 message = aRequest.iData[EIsiMessage];
+		if (message == EAmrConfigReq && length == 10) {
+			TUint rate = GetUint16(data + 2);
+			reply.FillZ(2);
+			if (GetUint16(data) == 2 && !GetUint16(data + 4) &&
+				rate >= KAmrFirstMode && rate <= KAmrFirstMode + EDspAmr1220) {
+				IsiRouter::Reply(aRequest, EAmrConfigResp, reply);
+			} else {
+				reply[1] = 1;
+				IsiRouter::Reply(aRequest, EAmrConfigFail, reply);
+			}
+			return;
+		}
+		if (length == 6 && message == EAmrStartReq && iPrimary.iRoute == TMdaifPlayback::EMicrophone) {
+			if (iCapture.Start(aRequest) == KErrNone)
+				return;
+		} else if (length == 6 && message == EAmrStopReq && iCapture.Stop(&aRequest) == KErrNone) {
+			reply.FillZ(2);
+			IsiRouter::Reply(aRequest, EAmrStopResp, reply);
+			return;
+		}
+		IsiRouter::NotIdentified(aRequest);
+		return;
+	}
 	switch (aRequest.iData[EIsiMessage]) {
 		case EMdaifBuffersReq:
 			if (length != 6)
@@ -1178,6 +1254,7 @@ TInt MdaifStart() {
 		return r;
 	}
 	IsiRouter::Register(KResourceMdaif, TheMdaifServer);
+	IsiRouter::Register(KResourceAmr, TheMdaifServer);
 	IsiRouter::Register(KResourceTone, TheMdaifServer);
 	return KErrNone;
 }

@@ -34,6 +34,7 @@ struct TIsiFrame {
 class MIsiEndpoint {
 public:
 	virtual void Deliver(TIsiFrame* aFrame) = 0;
+	virtual TBool CanQueue(TInt aLimit) = 0;
 };
 
 // The modem side for one resource, run in the router's thread; IsiRouter::DfcQ runs its timers in the same thread
@@ -62,7 +63,7 @@ public:
 	static void Register(TUint8 aResource, MIsiServer* aServer);
 	// Commit runs under the router mutex after session validation, before waking the receiver.
 	static TBool Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData, TIsiCommit aCommit = NULL);
-	static TBool NotifySender(const TIsiFrame& aRequest, TUint8 aResource, TUint8 aTransaction, TUint8 aMessage, const TDesC8& aData);
+	static TBool NotifySender(const TIsiFrame& aRequest, TUint8 aResource, TUint8 aTransaction, TUint8 aMessage, const TDesC8& aData, TInt aQueueLimit = 0);
 	static void NotIdentified(const TIsiFrame& aRequest);
 	static void Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData, TIsiDelivery aDelivery = EIsiEveryEvent);
 	static TBool IsAttached(const TIsiFrame& aRequest);

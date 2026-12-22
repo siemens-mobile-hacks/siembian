@@ -57,6 +57,7 @@ public:
 	virtual TInt DoCreate(TInt aUnit, const TDesC8* aInfo, const TVersion& aVer);
 	virtual TInt Request(TInt aReqNo, TAny* a1, TAny* a2);
 	virtual void Deliver(TIsiFrame* aFrame);
+	virtual TBool CanQueue(TInt aLimit);
 private:
 	TInt Open(TAny* aArgs);
 	TInt Receive(TAny* aArgs);
@@ -201,6 +202,14 @@ TInt DIscChannel::Receive(TAny* aArgs) {
 	if (frame != NULL && !Write(frame, receive))
 		Requeue(frame);
 	return KErrNone;
+}
+
+TBool DIscChannel::CanQueue(TInt aLimit) {
+	NKern::FMWait(&iLock);
+	for (TIsiFrame* frame = iQueueHead; frame && aLimit; frame = frame->iNext)
+		--aLimit;
+	NKern::FMSignal(&iLock);
+	return aLimit > 0;
 }
 
 // A message reaches the pending receive, or waits in order; one that does not fit the client's buffer stays at the

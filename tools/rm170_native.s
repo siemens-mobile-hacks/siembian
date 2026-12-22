@@ -2,6 +2,7 @@
 .cpu arm926ej-s
 .thumb
 .text
+.ifdef HAL_FUNCTION
 .global init_mixer, add_mixer, close_peer, select_rate, common_rate, open_result, check_slot, check_rate
 
 .global start_error, wait_open, pcm_capabilities
@@ -642,4 +643,35 @@ drain_check:
 	bne drain_check
 drain_done:
 	pop {r4, r5, r6, pc}
+.ltorg
+
+.endif
+
+.global amr_record_buffer
+.equ AMR_INPUT, 44
+.equ LAST_BUFFER, 36
+.equ AMR_SUBMIT, 0xf8ef85c5
+.equ AMR_APPEND, 0xf8ef8611
+
+@ RM-170 stops without another input callback. Submit each complete AMR
+@ packet to the sink before returning its buffer to DevSound.
+.thumb_func
+amr_record_buffer:
+	blx r1
+	subs r7, r7, r0
+	cmp r6, r7
+	bhi amr_submit
+	cmp r6, #0
+	beq amr_append
+	ldr r0, [r4, #AMR_INPUT]
+	ldr r0, [r0, #LAST_BUFFER]
+	cmp r0, #0
+	bne amr_append
+	movs r7, r6
+amr_submit:
+	ldr r3, =AMR_SUBMIT
+	bx r3
+amr_append:
+	ldr r3, =AMR_APPEND
+	bx r3
 .ltorg

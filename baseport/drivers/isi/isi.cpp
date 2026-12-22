@@ -40,7 +40,7 @@ public:
 	TInt Subscribe(MIsiEndpoint* aEndpoint, const TDesC8& aIndications);
 	TInt Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame);
 	TBool Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData, TIsiCommit aCommit = NULL);
-	TBool SendToSender(const TIsiFrame& aRequest, TUint8 aResource, TUint8 aTransaction, TUint8 aMessage, const TDesC8& aData, TIsiCommit aCommit);
+	TBool SendToSender(const TIsiFrame& aRequest, TUint8 aResource, TUint8 aTransaction, TUint8 aMessage, const TDesC8& aData, TIsiCommit aCommit, TInt aQueueLimit = 0);
 	void NotIdentified(const TIsiFrame& aRequest);
 	void Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData, TIsiDelivery aDelivery);
 private:
@@ -322,7 +322,7 @@ TBool DIsiRouter::Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8
 	return SendToSender(aRequest, aRequest.iData[EIsiResource], aRequest.iData[EIsiTransaction], aMessage, aData, aCommit);
 }
 
-TBool DIsiRouter::SendToSender(const TIsiFrame& aRequest, TUint8 aResource, TUint8 aTransaction, TUint8 aMessage, const TDesC8& aData, TIsiCommit aCommit) {
+TBool DIsiRouter::SendToSender(const TIsiFrame& aRequest, TUint8 aResource, TUint8 aTransaction, TUint8 aMessage, const TDesC8& aData, TIsiCommit aCommit, TInt aQueueLimit) {
 	TIsiFrame* frame = NewFrame();
 	if (frame == NULL)
 		return EFalse;
@@ -340,7 +340,7 @@ TBool DIsiRouter::SendToSender(const TIsiFrame& aRequest, TUint8 aResource, TUin
 	SetLength(*frame);
 	Lock();
 	TIsiEndpointEntry& entry = iEndpoints[aRequest.iData[EIsiSenderObject]];
-	if (entry.iSession != aRequest.iSenderSession) {
+	if (entry.iSession != aRequest.iSenderSession || (aQueueLimit && !entry.iEndpoint->CanQueue(aQueueLimit))) {
 		Unlock();
 		FreeFrame(frame);
 		return EFalse;
@@ -405,8 +405,8 @@ TBool IsiRouter::Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8&
 	return TheIsiRouter->Reply(aRequest, aMessage, aData, aCommit);
 }
 
-TBool IsiRouter::NotifySender(const TIsiFrame& aRequest, TUint8 aResource, TUint8 aTransaction, TUint8 aMessage, const TDesC8& aData) {
-	return TheIsiRouter->SendToSender(aRequest, aResource, aTransaction, aMessage, aData, NULL);
+TBool IsiRouter::NotifySender(const TIsiFrame& aRequest, TUint8 aResource, TUint8 aTransaction, TUint8 aMessage, const TDesC8& aData, TInt aQueueLimit) {
+	return TheIsiRouter->SendToSender(aRequest, aResource, aTransaction, aMessage, aData, NULL, aQueueLimit);
 }
 
 TBool IsiRouter::IsAttached(const TIsiFrame& aRequest) {

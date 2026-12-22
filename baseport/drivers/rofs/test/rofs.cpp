@@ -45,10 +45,31 @@ static void CheckFileL(RFs& aFs, TDes8& aData, const TDesC& aName, TUint32 aExpe
 	CleanupStack::PopAndDestroy(&file);
 }
 
+static void CheckRamDriveL(RFs& aFs) {
+	TDriveInfo drive;
+	User::LeaveIfError(aFs.Drive(drive, EDriveD));
+	if (drive.iType != EMediaRam)
+		User::Leave(KErrCorrupt);
+
+	TFileName name;
+	RFile file;
+	User::LeaveIfError(file.Temp(aFs, _L("D:\\"), name, EFileWrite));
+	CleanupClosePushL(file);
+	_LIT8(KData, "#!AMR\n");
+	User::LeaveIfError(file.Write(KData));
+	TBuf8<6> data;
+	User::LeaveIfError(file.Read(0, data));
+	CleanupStack::PopAndDestroy(&file);
+	User::LeaveIfError(aFs.Delete(name));
+	if (data != KData)
+		User::Leave(KErrCorrupt);
+}
+
 static void TestL() {
 	RFs fs;
 	User::LeaveIfError(fs.Connect());
 	CleanupClosePushL(fs);
+	CheckRamDriveL(fs);
 	TFullName name;
 	User::LeaveIfError(fs.FileSystemName(name, EDriveZ));
 	RDebug::Print(_L("ROFS Z: %S"), &name);

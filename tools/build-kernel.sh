@@ -20,7 +20,7 @@ for mmp in "$EKA/compsupp/gcce/ksrt_gcce.mmp" "$EKA/kernel/kc_exe.mmp" "$EKA/ker
 		baseport/pmb8876/kapmb8876.mmp "$EKA/drivers/dma/dma2_lib.mmp" baseport/pmb8876/dma.mmp baseport/pmb8876/gpio.mmp \
 		"$EKA/drivers/iic/iic.mmp" baseport/pmb8876/i2c.mmp "$VARIANT_DIR/camera.mmp" "$VARIANT_DIR/ecust.mmp" "$VARIANT_DIR/pasic/pasic.mmp" "$VARIANT_DIR/power.mmp" "$VARIANT_DIR/phywas.mmp" \
 		"$EKA/drivers/ecomm/ecomm.mmp" "$VARIANT_DIR/uart.mmp" "$VARIANT_DIR/dsp.mmp" "$VARIANT_DIR/lcd.mmp" "$VARIANT_DIR/ekeyb.mmp" "$EKA/drivers/locmedia/elocd.mmp" \
-		"$EKA/drivers/pbus/mmc/sdcard/sdcard3c/epbussd.mmp" \
+		"$EKA/drivers/medint/medint.mmp" "$EKA/drivers/pbus/mmc/sdcard/sdcard3c/epbussd.mmp" \
 		"$EKA/drivers/pbus/mmc/epbusmmc.mmp" "$EKA/drivers/medmmc/emmcptn_lib.mmp" "$EKA/drivers/medmmc/emmcptn.mmp" \
 		"$EKA/drivers/medmmc/medmmc.mmp" "$VARIANT_DIR/mci.mmp" "$VARIANT_DIR/mednor.mmp" "$VARIANT_DIR/medrofs.mmp" \
 		"$VARIANT_DIR/ehwaomap.mmp" "$VARIANT_DIR/ehwa.mmp" "$VARIANT_DIR/s60display.mmp" "$VARIANT_DIR/isi.mmp" "$VARIANT_DIR/aamdaifdriver.mmp" \

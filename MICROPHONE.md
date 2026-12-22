@@ -3,7 +3,6 @@
 Implementation plan for E71 and EL71 v45, DSP 0801, starting at Simba
 `87a1f64` and BSP `8c28842`. The first client target is RM-170 on E71.
 Check RM-133 separately before claiming compatibility. The checklist below tracks the wider application work.
-Keep the [camera workaround](README.md#camera) until an unmuted clip passes.
 
 Build the internal microphone first, then [wired routing and headsets](ACCESSORIES.md).
 Voice Recorder, video with sound and future headset input need a common capture
@@ -18,7 +17,9 @@ service owns the pending request, mapping, timeout and ring cursor.
 Capture reserves the DSP playback memory until close. Only the ISC
 session that started slot 3 can consume its blocks or stop the stream.
 Closing that session or unmapping the ring schedules shutdown on the
-router queue. A failed start reply also releases the recorder.
+router queue. A failed start reply also releases the recorder. PCM and
+AMR starts check the ISC session before opening the DSP. A new session
+can reclaim a detached owner's stream even if its cleanup is still queued.
 
 QEMU results from `tools/test-audio.sh mic` with the v45 base images
 include cancellation during the first block, a complete ring wrap,
@@ -30,8 +31,63 @@ rejection of stale positions and foreign reads and stops, stop and reopen. Each 
 | EL71 | 807625 us | 812240 us |
 
 These are driver tests with synthetic input. Physical input, full duplex,
-48 kHz capture, the separate AMR factory and both stock recording apps
-remain unverified. Keep the application acceptance criteria below.
+and 48 kHz capture remain unverified.
+
+## Native AMR-NB
+
+The same Record / AMR script supplies all six DSetVmPar words for AMR.
+PCM follows the firmware's gain override. In AMR mode the DSP driver
+prepends 0x0100 | (mode << 12) and passes the six words unchanged to
+DConfAux on pipe 2. E71 v45 amr_recorder_start at 0xa01b82f2 and the
+mode table at 0xa01b86d8 establish the command. The handlers at 0xa01b855c
+(E71) and 0xa06e0da0 (EL71) use COM bit 14. Copy a 20 ms frame from
+D:0xd0f0 (ARM 0xf60011e0) before acknowledging it. The low byte contains
+the frame header. E71's size table at 0xa01ea600 includes the header.
+
+RM-170 uses a separate ISI resource 0xe8 for AMR. AAMdaif at 0xf83b1a24
+maps 4750 through 12200 bit/s to codes 3 through 10. Aamm sends a
+big-endian 16-bit code in 0x1c and stops with 0x1e. Its 0x1d handler
+at 0xf817e6f8 reads the frame count at byte 14 and 36-byte records from
+byte 16 of the ISI message. AAMdaif at 0xf83b192a takes the frame header
+from byte 1 of each record and the payload from byte 2. The service
+delivers one record per message. The client owns the file container.
+The recorder stops if eight messages are already queued on its ISC
+channel. Other ISI replies retain their original delivery behaviour.
+
+On E71, RM-170 Camera sent 0xe8/0x19 on ISC 36 with words 2, 10, 0,
+then 0x1c on ISC 40 with mode 10 (12.2 kbit/s) and 0x1e on stop.
+The stock app saved a 3GP on C:. FFmpeg decoded 56 H.263 frames
+(9.025 s) and 73600 AMR-NB samples (9.200 s). The decoded signal
+alternated between 500 Hz and 1 kHz at one-second intervals. A
+second run on a clean image with the bounded queue saved 105 H.263
+frames (16.9054 s) and 137760 AMR-NB samples (17.220 s). FFmpeg decoded
+both tracks without errors. The tone began after the initial silence and
+alternated every second. Audio exceeded video by 175 ms and 314.6 ms
+respectively. Check longer clips with shared markers for A/V drift.
+
+## RM-170 Voice Recorder
+
+VoiceRecorderRecView calls RFile::Temp on D:\ before activating the
+recording view. Without the RAM drive it leaves with KErrNotReady and
+only the title and softkeys appear. ESTART now mounts the standard
+Symbian medint drive as D: on local drive 3. The app copies the result
+to C:\Data\Sounds\Digital when saving.
+
+The donor AMR controller at 0xf8ef856e splits packets into 1024-byte
+blocks and flushes a partial block on LastBuffer. Stop and pause ended
+capture without that callback. In a trace with 343 frames the file sink
+received only four blocks, cutting a 14-byte frame after eight bytes.
+Both RM-170 mixer builds adapt the controller at 0xf8ef85bc to submit
+each complete nonempty input packet through its existing buffer rotation.
+This costs one asynchronous RAM file write per 20 ms frame. Empty and
+final buffers retain the original handling.
+
+On E71 v45 in QEMU, 311 frames produced 311 writes and a 4360-byte AMR
+file including its six-byte header. Pause followed by stop saved 128
+frames. Without debugger breakpoints the stock app saved and played
+380 frames at 5.15 kbit/s (7.60 s). FFmpeg decoded all three files
+with -xerror. Both the 60800 decoded samples of the last clip and
+the speaker output showed the expected alternating 500 Hz and 1 kHz.
 
 ## What we know
 
@@ -42,12 +98,10 @@ remain unverified. Keep the application acceptance criteria below.
   a failing audio path. The rejected request was an ISI Audio write to device 5, parameter 0.
   With this parameter implemented the stock client reaches route 18 to 5
   and requests unity gain on sink 5. No slot 3 start was observed in that
-  session. The stock application path still needs verification.
+  session. Camera uses the AMR factory described above.
 * [ECam](baseport/drivers/camera/ecam.cpp) delivers video buffers. The stock
   recorder owns audio, encoding and muxing. Preserve preview, stills, muted
   video and buffer release. Never open a microphone from the camera driver.
-* Reproduce Voice Recorder independently. Its selected codec, slot and failure
-  have not been established. A shared PCM input may leave codec or policy work.
 * The SG2 board definition in the sibling emulator,
   `hwdb/board/include/siemens-sg2-elka.toml`, connects the built-in
   microphone to `DSP:AFE_MIC1`. Its evidence refers to EL71 L3 section 12.1
@@ -103,7 +157,11 @@ Run `tools/test-audio.sh mic` with the selected board and its base image.
 The test writes a 1 kHz tone to the QEMU WAV input after capture starts,
 then 500 Hz after reopening. The input backend seeks to EOF on enable.
 The guest checks the signal relative to its mean to tolerate AFE DC bias.
-This exercises the driver and ISI protocol independently of an AMR codec.
+For AMR the guest sends the compressed frames over the test serial port.
+The host writes build/audio/mic.amr and uses FFmpeg to decode it. Check
+32 frames per mode, 20 ms pacing and the 500 Hz tone in each decoded segment.
+The test also closes ISC 40 after requesting 12.2 kbit/s and immediately
+reopens it at 4.75 kbit/s. The first frame must belong to the new session.
 
 Keep the [AAMdaif LDD](baseport/drivers/s60mdaif/aamdaifdriver.cpp) responsible
 for mapping. Keep Nokia IDs, ring protocol and policy out of DSP and PASIC.
@@ -120,9 +178,8 @@ for mapping. Keep Nokia IDs, ring protocol and policy out of DSP and PASIC.
   Check route, gain, permission and factory requests before assuming a missing
   F3/36 handler is the first failure. Establish the stock error and cancel
   sequence, including requests pending when the client goes away.
-- [ ] Freeze minimal request and response fixtures per observed path. If an
-  app selects the AMR factory, trace that factory and encoder dependencies now.
-  Prioritize the first interface the two clients actually need.
+- [x] Trace the Camera AMR factory and cover its ISI requests and replies
+  in [mic.cpp](baseport/drivers/s60mdaif/test/mic.cpp).
 
 ### 2. Establish signal and resource ownership
 
@@ -199,7 +256,6 @@ capture. Run matching audio tests such as `tools/test-audio.sh script`,
 `startup` and `shared` separately as each path changes. Reuse the main build
 and `build/audio/` sequentially. Record QEMU and handset evidence separately.
 
-Remove the mute warning only after the stock unmuted application passes.
 Track any codec, muxer, timestamp or policy failures independently. Verify
 physical input, gain, noise, charging coexistence and power release on both
 handsets before claiming hardware support.

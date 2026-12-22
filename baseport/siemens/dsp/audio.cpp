@@ -100,9 +100,11 @@ static TAudioJobs TheJobs;
 static TPcmConfig ThePcm[2];
 static TUint8 TheOutputRate;
 static TBool ThePlaybackOpen;
-static TBool TheCaptureOpen;
+static TUint16 TheCaptureFlag;
 static TDfc* TheCaptureDfc;
-const TUint16 KCaptureFlag = 1 << 6;
+const TUint16 KPcmCaptureFlag = 1 << 6;
+const TUint16 KAmrCaptureFlag = 1 << 14;
+const TUint16 KAmrAddress = 0xd0f0;
 const TUint16 KConfAux = 25;
 enum TPlaybackRoute { ESpeakerPcm, EReceiverPcm, ELocalTone, EMidi };
 static TPlaybackRoute TheRoute;
@@ -258,7 +260,7 @@ static void NotifyReady(TDfc*& aWaiter, TBool aReady) {
 
 void DspDispatchAudio(TAny* /*aPtr*/) {
 	TUint status = DSP_COM_STATUS;
-	NotifyReady(TheCaptureDfc, status & KCaptureFlag);
+	NotifyReady(TheCaptureDfc, status & TheCaptureFlag);
 	if (TheMidiDfc)
 		NotifyReady(TheMidiDfc, TheUpload ? TheMailbox[0] != TheUpload->iLength : !(status & KDspMidiFlag));
 	for (TUint i = 0; i < 2; ++i)
@@ -570,13 +572,13 @@ static TInt SelectAudioModel() {
 	TInt hwid = static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid;
 	if (version.iMaskRom != 0x0801 || (hwid != KHwidEl71 && hwid != KHwidE71))
 		return KErrNotSupported;
-	if (ThePlaybackOpen || TheCaptureOpen || TheUpload)
+	if (ThePlaybackOpen || TheCaptureFlag || TheUpload)
 		return KErrInUse;
 	TheModel = hwid == KHwidE71 ? TAudioScript::EE71 : TAudioScript::EEl71;
 	return KErrNone;
 }
 
-static TInt CaptureScript(TAudioScript::TEntry aEntry, TUint16* aStart) {
+static TInt CaptureScript(TAudioScript::TEntry aEntry, TUint16* aVmParams) {
 	TAudioScript script = TAudioScript();
 	const TUint8 KRecord = 6;
 	const TUint8 KAmr = 2;
@@ -598,13 +600,13 @@ static TInt CaptureScript(TAudioScript::TEntry aEntry, TUint16* aStart) {
 		TAudioCommand command = {};
 		r = script.Next(command);
 		if (r == KErrEof)
-			return aStart && !configured ? KErrCorrupt : result;
+			return aVmParams && !configured ? KErrCorrupt : result;
 		if (r != KErrNone)
 			return r;
 		if (command.iOpcode == EDSetVmPar) {
-			if (!aStart || command.iCount != 6)
+			if (!aVmParams || command.iCount != 6)
 				return KErrCorrupt;
-			memcpy(aStart + 2, command.iArgs + 1, 5 * sizeof(TUint16));
+			memcpy(aVmParams, command.iArgs, 6 * sizeof(TUint16));
 			configured = ETrue;
 			continue;
 		}
@@ -618,51 +620,88 @@ static TInt CaptureScript(TAudioScript::TEntry aEntry, TUint16* aStart) {
 	}
 }
 
-EXPORT_C TInt Pmb8876Dsp::OpenCapture() {
+static TInt StartRecorder(TUint16 aMode, TUint16 aFlag) {
 	TInt r = SelectAudioModel();
 	if (r != KErrNone)
 		return r;
 	Pmb8876Assp::SetClockActive(EClockDsp, ETrue);
-	TheCaptureOpen = ETrue;
-	const TUint16 KPcmRecord = 0x10;
-	TUint16 start[7] = { KPcmRecord, 0x7fff };
+	TheCaptureFlag = aFlag;
+	TUint16 start[7] = { aMode };
 	r = CaptureScript(TAudioScript::EClose, NULL);
 	if (r == KErrNone)
-		r = CaptureScript(TAudioScript::EOpen, start);
+		r = CaptureScript(TAudioScript::EOpen, start + 1);
 	if (r == KErrNone) {
-		DSP_COM_CLEAR = KCaptureFlag;
+		if (aFlag == KPcmCaptureFlag)
+			start[1] = 0x7fff;
+		DSP_COM_CLEAR = aFlag;
 		r = DspCommand(2, KConfAux, start, 7);
 	}
 	if (r != KErrNone)
-		CloseCapture();
+		Pmb8876Dsp::CloseCapture();
 	return r;
 }
 
+EXPORT_C TInt Pmb8876Dsp::OpenCapture() {
+	const TUint16 KPcmRecord = 0x10;
+	return StartRecorder(KPcmRecord, KPcmCaptureFlag);
+}
+
+EXPORT_C TInt Pmb8876Dsp::OpenAmrCapture(TDspAmrMode aMode) {
+	if (TUint(aMode) > EDspAmr1220)
+		return KErrArgument;
+	const TUint16 KAmrRecord = 0x0100;
+	return StartRecorder(KAmrRecord | (aMode << 12), KAmrCaptureFlag);
+}
+
+EXPORT_C TInt Pmb8876Dsp::ReadAmrFrame(TDes8& aFrame) {
+	if (TheCaptureFlag != KAmrCaptureFlag || !(DSP_COM_STATUS & KAmrCaptureFlag))
+		return KErrNotReady;
+	static const TUint8 KBytes[] = { 13, 14, 16, 18, 20, 21, 27, 32, 6 };
+	volatile TUint16* words = reinterpret_cast<volatile TUint16*>(DSP_RAM_BASE) + (KAmrAddress - KSharedBase);
+	TUint type = (words[0] >> 3) & 15;
+	if (type >= sizeof(KBytes) && type != 15) {
+		DSP_COM_CLEAR = KAmrCaptureFlag;
+		return KErrCorrupt;
+	}
+	TInt bytes = type == 15 ? 1 : KBytes[type];
+	if (aFrame.MaxLength() < bytes)
+		return KErrOverflow;
+	aFrame.SetLength(bytes);
+	for (TInt i = 0; i < bytes; i += 2) {
+		TUint16 word = words[i / 2];
+		aFrame[i] = word;
+		if (i + 1 < bytes)
+			aFrame[i + 1] = word >> 8;
+	}
+	DSP_COM_CLEAR = KAmrCaptureFlag;
+	return KErrNone;
+}
+
 EXPORT_C void Pmb8876Dsp::NotifyCapture(TDfc* aReady) {
-	ArmNotification(TheCaptureDfc, TheCaptureOpen ? aReady : NULL);
+	ArmNotification(TheCaptureDfc, TheCaptureFlag ? aReady : NULL);
 }
 
 EXPORT_C TInt Pmb8876Dsp::ReadCapture(TInt16* aSamples, TInt aCapacity) {
 	if (!aSamples || aCapacity < KDspCaptureSamples)
 		return KErrArgument;
-	if (!TheCaptureOpen || !(DSP_COM_STATUS & KCaptureFlag))
+	if (TheCaptureFlag != KPcmCaptureFlag || !(DSP_COM_STATUS & KPcmCaptureFlag))
 		return KErrNotReady;
 	volatile TUint16* block = reinterpret_cast<volatile TUint16*>(DSP_RAM_BASE) + (KPcmAddress[0] - KSharedBase);
 	for (TInt i = 0; i < KDspCaptureSamples; ++i)
 		aSamples[i] = TInt16(block[i]);
-	DSP_COM_CLEAR = KCaptureFlag;
+	DSP_COM_CLEAR = TheCaptureFlag;
 	return KErrNone;
 }
 
 EXPORT_C TInt Pmb8876Dsp::CloseCapture() {
-	if (!TheCaptureOpen)
+	if (!TheCaptureFlag)
 		return KErrNotReady;
 	NotifyCapture(NULL);
 	const TUint16 off = 0;
 	TInt r = DspCommand(2, KConfAux, &off, 1);
 	TInt close = CaptureScript(TAudioScript::EClose, NULL);
-	DSP_COM_CLEAR = KCaptureFlag;
-	TheCaptureOpen = EFalse;
+	DSP_COM_CLEAR = TheCaptureFlag;
+	TheCaptureFlag = 0;
 	Pmb8876Assp::SetClockActive(EClockDsp, EFalse);
 	return r == KErrNone ? close : r;
 }
@@ -953,7 +992,7 @@ EXPORT_C TInt Pmb8876Dsp::PublishPlayback(TUint aChannel) {
 }
 
 TInt DspRestartAudio() {
-	if (ThePlaybackOpen || TheCaptureOpen || TheUpload)
+	if (ThePlaybackOpen || TheCaptureFlag || TheUpload)
 		return KErrInUse;
 	TInt r = DspRestart();
 	TheBankState = r == KErrNone ? EBankEmpty : EBankFailed;
@@ -1014,7 +1053,7 @@ void TMidiUpload::Advance(TAny* aSelf) {
 EXPORT_C TInt Pmb8876Dsp::LoadMidiBank(TDfcQue* aQueue, TAudioOpened aComplete) {
 	if (!aQueue || !aComplete)
 		return KErrArgument;
-	if (TheCaptureOpen || TheUpload || ThePcm[0].iMidi || ThePcm[1].iMidi || (ThePcm[0].iOpen && ThePcm[1].iOpen))
+	if (TheCaptureFlag || TheUpload || ThePcm[0].iMidi || ThePcm[1].iMidi || (ThePcm[0].iOpen && ThePcm[1].iOpen))
 		return KErrInUse;
 	if (ThePlaybackOpen && !CanAddSource())
 		return KErrInUse;

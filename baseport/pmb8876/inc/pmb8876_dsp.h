@@ -12,6 +12,13 @@ struct TPmb8876DspVersion {
 	TUint16 iSubsystem;
 };
 
+enum TDspAmrMode {
+	EDspAmr475, EDspAmr515, EDspAmr590, EDspAmr670,
+	EDspAmr740, EDspAmr795, EDspAmr1020, EDspAmr1220
+};
+
+const TInt KDspAmrMaxBytes = 32;
+
 class Pmb8876Dsp {
 public:
 	IMPORT_C static TInt GetVersion(TPmb8876DspVersion& aVersion);
@@ -24,6 +31,8 @@ public:
 	IMPORT_C static void NotifyPlayback(TUint aChannel, TDfc* aDfc);
 	IMPORT_C static TBool WaitForSpeakerGain(TDfc* aReady);
 	IMPORT_C static TInt OpenCapture();
+	IMPORT_C static TInt OpenAmrCapture(TDspAmrMode aMode);
+	IMPORT_C static TInt ReadAmrFrame(TDes8& aFrame);
 	IMPORT_C static void NotifyCapture(TDfc* aReady);
 	IMPORT_C static TInt ReadCapture(TInt16* aSamples, TInt aCapacity);
 	IMPORT_C static TInt CloseCapture();

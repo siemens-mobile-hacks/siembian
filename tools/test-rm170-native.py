@@ -26,6 +26,7 @@ ADD_CLIENT = 0xf83b7d96
 def main():
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("flash", type=Path)
+	parser.add_argument("--amr-only", action="store_true", help="check recording with the original 48 kHz mixer")
 	args = parser.parse_args()
 	cpu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
 	cpu.mem_map(0xf8000000, 0x4000000)
@@ -56,6 +57,27 @@ def main():
 		assert cpu.reg_read(UC_ARM_REG_PC) == end
 		assert cpu.reg_read(UC_ARM_REG_SP) == STACK
 		return cpu.reg_read(UC_ARM_REG_R0)
+
+	# AMR output must survive Stop immediately after a complete input packet.
+	position = RETURN + 4
+	cpu.mem_write(position, b"\x70\x47")  # bx lr
+	put(STREAM + 44, FORMAT)
+	for length, last, remaining, submit in (
+		(14, 0, 1024, 14), (32, 0, 1024, 32), (14, 0, 14, 14),
+		(14, 0, 8, 8), (14, 1, 1024, None), (0, 1, 1024, None),
+	):
+		put(FORMAT + 36, last)
+		cpu.reg_write(UC_ARM_REG_R4, STREAM)
+		cpu.reg_write(UC_ARM_REG_R6, length)
+		cpu.reg_write(UC_ARM_REG_R7, 1024)
+		end = 0xf8ef8610 if submit is None else 0xf8ef85c4
+		run(0xf8ef85bc, end, 1024 - remaining, position | 1, 0)
+		if submit is not None:
+			assert cpu.reg_read(UC_ARM_REG_R7) == submit
+
+	if args.amr_only:
+		print("PASS RM-170 AMR packet delivery")
+		return
 
 	euser = next(addr for path, _, _, addr, _ in rom.files() if path[-1].lower() == "euser.dll")
 	hal = exports(rom, euser)[1213 - 1] & ~1
@@ -494,7 +516,7 @@ def main():
 			assert get(MIX48 + 52) == get(MIX48 + 56) == 0
 			run(0xf83b79a6, release, 0, 0, 0)
 			assert not bindings and get(MIX48 + 48) == get(MIX44 + 48) == 0
-	print("PASS RM-170 MMF rates, MP3 seek, drain, frame continuity and buffers, slots, mixer switching, active clients, IPC failure and open fallback")
+	print("PASS RM-170 AMR packet delivery, MMF rates, MP3 seek, drain, frame continuity and buffers, slots, mixer switching, active clients, IPC failure and open fallback")
 
 
 if __name__ == "__main__":

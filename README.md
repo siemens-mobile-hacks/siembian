@@ -68,6 +68,10 @@ python3 tools/test-f32.py build/simba-sg2-16m.bin t_rename
 
 The runner accepts `t_rename`, `t_dirs`, `t_rdsect` and `t_file`.
 
+D: is the Symbian RAM drive for temporary files. ESTART formats it on
+cold boot. Local drive 3 uses medint.pdd and FAT. C: stays on SieFFS,
+E: uses the SD card and the RM-170 composite Z: uses local drive 2 for ROFS.
+
 By default C: uses the Symbian limit of 256 UTF-16 code units for the
 full path. The drive and root separator (`C:\`) leave 253 units for a
 file name including its extension. Subdirectories reduce that budget.
@@ -220,15 +224,25 @@ The recorder can request one or two buffers. The nominal video mode is
 15 fps. Single-shot capture delivered about 6.7 fps in the E71 emulator.
 
 For the stock application build with `tools/build-hybrid.sh --rm170`.
-**Select Options > Mute before recording video.** The built-in microphone
-has an 8 kHz mono PCM path through MDAIF slot 3. Recording with sound in
-the stock RM-170 Camera remains unverified. Muted H.263 recording to a 3GP
-file works. Direct screen access, manual image adjustments, zoom, flash
-and other sensor types are unsupported. Physical handset operation has not been verified.
+Stock Camera on E71 in QEMU records H.263 video with DSP-encoded AMR-NB
+audio to a 3GP file. Options > Mute records video only. MDAIF slot 3
+also supports mono PCM at 8 kHz. Run `tools/test-audio.sh mic` with FFmpeg
+installed to check PCM and all eight AMR-NB rates. Direct screen access,
+manual image adjustments, zoom, flash and other sensor types are unsupported.
+Physical handset operation has not been verified.
 
 See the [microphone implementation and test plan](MICROPHONE.md) for Voice Recorder and
 video with sound, and the [wired accessory plan](ACCESSORIES.md) for
 headset detection, routing and button handling.
+
+#### Voice Recorder
+
+The RM-170 recorder needs the D: RAM drive. Rebuild the kernel drivers
+with `tools/build-kernel.sh` to include `medint.pdd`. The stock app saves
+AMR-NB files under `C:\Data\Sounds\Digital`. Both mixer builds include
+the [AMR controller adaptation](MICROPHONE.md#rm-170-voice-recorder)
+for complete frames on stop. With the original 48 kHz mixer, run
+`python3 tools/test-rm170-native.py build/simba-hybrid-rm170-sg2-16m.bin --amr-only`.
 
 #### Native playback
 
