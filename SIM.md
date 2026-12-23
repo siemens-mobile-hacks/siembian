@@ -271,9 +271,27 @@ of the DMA channel. The driver allocates that channel only after a successful AT
 On failed activation the card layer deletes the driver, which unbinds the interrupt
 and requests supply shutdown. The tests do not measure the supply voltage.
 
-### EL71 shutdown after failed reactivation
+### T=0 DMA request order
+
+Enable SIM_DMAE before writing SIM_INS, then write SIM_P3 and queue
+the transfers. Clear DMAE before cancelling the channel on every exit.
+In the BSP sim-card-dma-start fixture on EL71, enabling it after INS
+can lose the first request. With the virtual SIM the old order stalled
+SELECT with STAT 1 and one DMA transfer pending. The shutdown checker
+requires DMA enabled at each instruction including SELECT and GET RESPONSE.
+
+### Shutdown after failed reactivation
 
 Use the [reactivation failure fixtures](#reactivation-failures) with synthetic data only.
+For the current gsm-sim device, use the refreshfailed guest with
+--sim-storage build/simcheck-sms.json, --qemu-monitor stdio and
+-global gsm-sim.refresh-menu=on. After the serial log shows SIM: open 0
+pin 0, send qom-set SIM_CARD atr 3B10 before the guest requests REFRESH.
+The current device accepts the ATR string at runtime and lacks atr-skip.
+With this procedure EL71 and E71 both returned ISI REFRESH regression
+result 0 and passed tools/test-sim-shutdown.py after the DMA change.
+
+The following older runs used an emulator with atr-skip support.
 Run refreshfailed with `gsm-sim.atr=3B10` and refreshabsent with
 `gsm-sim.atr-delay-us=1200000`. Add `--trace-io PMIC,SIM --trace-time` before
 the emulator argument separator and capture the emulator trace in `build/simcheck-emu.log`.

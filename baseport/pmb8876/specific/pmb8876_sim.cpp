@@ -187,15 +187,14 @@ TInt DPmb8876Sim::Command(TUint8 aIns, TUint8 aP1, TUint8 aP2, const TDesC8& aSe
 		memcpy(buffer + KSimHeaderSize, aSend.Ptr(), tx);
 	iPending = rx ? 2 : 1;
 	SIM_ICR = KSimClear;
+	SIM_DMAE = SIM_DMAE_OK;
 	SIM_INS = aIns | (rx ? SIM_INS_INSDIR : 0);
 	SIM_P3 = buffer[4];
 	r = iTx->Queue();
 	if (r == KErrNone && rx)
 		r = iRx->Queue();
-	if (r == KErrNone) {
-		SIM_DMAE = SIM_DMAE_OK;
+	if (r == KErrNone)
 		r = Kern::PollingWait(CommandComplete, this, 1, 1000);
-	}
 	SIM_DMAE = 0;
 	TUint simStatus = r == KErrTimedOut ? SIM_STAT : 0;
 	TInt pending = iPending;

@@ -5,6 +5,7 @@ from pathlib import Path
 
 SIM_SUPPLY = 0x10
 SIM_RST = 0x20
+SIM_DMAE_OK = 0x01
 DISABLED = {"SIM_CON": 0, "SIM_DMAE": 0, "SIM_IMSC": 0, "SIM_IRQEN": 0}
 WRITE = re.compile(r"WRITE\[\d+\] [0-9A-F]+: ([0-9A-F]+) \((PMIC_SUPPLY_ENABLE_1|SIM_\w+)\)")
 
@@ -15,12 +16,18 @@ def check_shutdown(trace):
 	dma_used = False
 	reset_released = False
 	sessions = []
+	instructions = set()
 	for line in trace:
 		match = WRITE.search(line)
 		if not match:
 			continue
 		value = int(match[1], 16)
 		reg = match[2]
+		if reg == "SIM_INS":
+			if not (state.get("SIM_DMAE", 0) & SIM_DMAE_OK):
+				raise ValueError(f"SIM DMA disabled at INS {value:#x}")
+			instructions.add(value)
+			continue
 		if reg in DISABLED:
 			if len(sessions) == 2 and value:
 				raise ValueError(f"{reg} re-enabled after failed activation")
@@ -58,6 +65,8 @@ def check_shutdown(trace):
 		reset_released = False
 		dma_used = False
 
+	if not {0xA4, 0x1C0} <= instructions:
+		raise ValueError("Missing SELECT or GET RESPONSE before reactivation")
 	if sessions != [True, False]:
 		raise ValueError(f"Expected DMA only during the first of two activations, got {sessions}")
 	if supply & SIM_SUPPLY:
