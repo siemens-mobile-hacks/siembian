@@ -140,7 +140,7 @@ if [ "$#" -eq 1 ] && {
 	cp "$ROM/estart.txt" "$OUT/estart.txt"
 	echo "Z: 2  EROFS Rofs 0 FS_COMPOSITE" >> "$OUT/estart.txt"
 	startup=e32strt
-	if [ "$1" = --rm170-bt ] || { [ "$1" = --rm170 ] && [ -z "$audio_test" ]; }; then
+	if [ "$1" = --rm170 ] && [ -z "$audio_test" ]; then
 		startup=s60start
 	fi
 	sed -e "s|/e32strt.exe|/$startup.exe|" -e "s|$ROM/estart.txt|$OUT/estart.txt|" "$ROM/system.oby" > "$OUT/files.oby"
@@ -149,15 +149,13 @@ if [ "$#" -eq 1 ] && {
 	if [ "$startup" = s60start ]; then
 		fs=symbian/oss.FCL.sf.os.kernelhwsrv/userlibandfileserver/fileserver
 		python3 tools/mmpbuild.py build -I "$VARIANT_DIR" -I "$fs/group" baseport/drivers/s60start/s60start.mmp
-	fi
-	if [ "$startup" = s60start ] && [ "$1" = --rm170 ]; then
 		python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/s60start/simstore.mmp baseport/drivers/s60start/slider.mmp
 		printf '%s\n' 'file= build/epoc32/release/armv5/urel/slider.exe \sys\bin\slider.exe' >> "$OUT/files.oby"
 		printf '%s\n' 'file= build/epoc32/release/armv5/urel/simstore.exe \sys\bin\simstore.exe' >> "$OUT/files.oby"
 	fi
 	if [ "$1" = --rm170-bt ]; then
 		python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/bt/test/bttest.mmp
-		printf '%s\n' 'file= build/epoc32/release/armv5/urel/bttest.exe \sys\bin\bttest.exe' >> "$OUT/files.oby"
+		printf '%s\n' 'file= build/epoc32/release/armv5/urel/bttest.exe \sys\bin\sysstart.exe' >> "$OUT/files.oby"
 	fi
 	python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" baseport/drivers/camera/ecam.mmp
 	printf '%s\n' 'file= build/epoc32/release/armv5/urel/ecam.dll \sys\bin\ecam.dll' >> "$OUT/files.oby"

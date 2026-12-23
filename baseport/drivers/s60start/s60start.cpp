@@ -33,33 +33,9 @@ TInt TS60Startup::StartSystem() {
 		result = ready.Int();
 		store.Close();
 	}
-	if (result != KErrNotFound) {
-		if (result != KErrNone)
-			RDebug::Printf("SIM history: startup error %d", result);
-		return TFSStartup::StartSystem();
-	}
-
-	TVolumeInfo volume;
-	if (iFs.Volume(volume, EDriveE) != KErrNone)
-		return TFSStartup::StartSystem();
-
-	if (volume.iName != _L("SIMBA-BT"))
-		return TFSStartup::StartSystem();
-
-	_LIT(KTest, "Z:\\sys\\bin\\bttest.exe");
-	TEntry entry;
-	if (iFs.Entry(KTest, entry) != KErrNone)
-		return TFSStartup::StartSystem();
-
-	RProcess test;
-	TInt r = test.Create(KTest, KNullDesC);
-	if (r != KErrNone) {
-		RDebug::Printf("Cannot start bttest: %d", r);
-		return r;
-	}
-	test.Resume();
-	test.Close();
-	return KErrNone;
+	if (result != KErrNone && result != KErrNotFound)
+		RDebug::Printf("SIM history: startup error %d", result);
+	return TFSStartup::StartSystem();
 }
 
 GLDEF_C TInt E32Main() {
