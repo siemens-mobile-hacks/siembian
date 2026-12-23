@@ -140,6 +140,7 @@ static TUint32 TheMediaPosition;
 
 class TMdaifCapture {
 public:
+	void SelectInput(TDspCaptureInput aInput);
 	TMdaifCapture() : iCheck(CheckOwner, this, IsiRouter::DfcQ(), 1), iReady(Ready, this, IsiRouter::DfcQ(), 1) {
 	}
 	TInt Start(const TIsiFrame& aRequest);
@@ -154,6 +155,9 @@ private:
 	TInt Arm();
 	TBool Publish();
 	TBool SendAmrFrame();
+	void Abort();
+	TDspCaptureInput iRequestedInput;
+	TDspCaptureInput iInput;
 	TDfc iReady;
 	NTimer iTimer;
 	TLinAddr iBase;
@@ -172,7 +176,9 @@ public:
 	virtual void SessionClosed(TUint aSession);
 	virtual void HandleRequest(const TIsiFrame& aRequest);
 	static void AudioOpened(TInt aResult);
+	TInt DisconnectOutput(TPlaybackInterruption aReason);
 	TDspMediaOutput iOutput;
+	TUint iReceiverSession;
 	TBool iSpeech;
 	TMdaifCapture iCapture;
 	TMdaifPlayback iPrimary;
@@ -205,6 +211,10 @@ private:
 };
 
 static DMdaifServer* TheMdaifServer;
+
+TBool MdaifUsesReceiver(TUint aSession) {
+	return TheMdaifServer && TheMdaifServer->iReceiverSession == aSession;
+}
 
 TBool MdaifAccessAllowed(TUint8 aResource, TUint8 aMessage) {
 	if (aResource == KResourceTone)
@@ -298,7 +308,7 @@ TInt TMdaifCapture::Start(const TIsiFrame& aRequest) {
 		TUint mode = GetUint16(data);
 		if (mode < KAmrFirstMode || mode > KAmrFirstMode + EDspAmr1220)
 			return KErrArgument;
-		r = Pmb8876Dsp::OpenAmrCapture(TDspAmrMode(mode - KAmrFirstMode));
+		r = Pmb8876Dsp::OpenAmrCapture(TDspAmrMode(mode - KAmrFirstMode), iRequestedInput);
 	} else {
 		if (GetUint16(data + 8) != KMdaifRate8000 || GetUint16(data + 4))
 			return KErrArgument;
@@ -308,11 +318,12 @@ TInt TMdaifCapture::Start(const TIsiFrame& aRequest) {
 		NKern::FMSignal(&TheMapLock);
 		if (!mapped)
 			return KErrNotReady;
-		r = Pmb8876Dsp::OpenCapture();
+		r = Pmb8876Dsp::OpenCapture(iRequestedInput);
 	}
 	if (r != KErrNone)
 		return r;
 	iOpen = ETrue;
+	iInput = iRequestedInput;
 	iPosition = 0;
 	iReader.iSenderSession = 0;
 	iRequest.iSenderProcess = aRequest.iSenderProcess;
@@ -438,14 +449,25 @@ void TMdaifCapture::Ready(TAny* aSelf) {
 		stream.iAvailable = Pmb8876Dsp::ReadCapture(stream.iSamples, KDspCaptureSamples) == KErrNone;
 		delivered = stream.iAvailable && (!stream.iPending || stream.Publish());
 	}
-	if (!delivered || stream.Arm() != KErrNone) {
-		stream.Stop();
-		if (stream.iRequest.iData[EIsiResource] == KResourceAmr) {
-			TBuf8<2> reply;
-			reply.FillZ(2);
-			IsiRouter::Reply(stream.iRequest, EAmrStopResp, reply);
-		}
+	if (!delivered || stream.Arm() != KErrNone)
+		stream.Abort();
+}
+
+void TMdaifCapture::Abort() {
+	if (iPending && iReader.iSenderSession != iRequest.iSenderSession)
+		IsiRouter::NotIdentified(iReader);
+	Stop();
+	if (iRequest.iData[EIsiResource] == KResourceAmr) {
+		TBuf8<2> reply;
+		reply.FillZ(2);
+		IsiRouter::Reply(iRequest, EAmrStopResp, reply);
 	}
+}
+
+void TMdaifCapture::SelectInput(TDspCaptureInput aInput) {
+	iRequestedInput = aInput;
+	if (iOpen && iInput != EDspInternalMic && iInput != aInput)
+		Abort();
 }
 
 TMdaifPlayback::TMdaifPlayback(DMdaifServer& aServer, TUint aChannel)
@@ -491,7 +513,7 @@ void TMdaifPlayback::CheckOwner(TAny* aSelf) {
 		stream.iServer.SilenceTone();
 		stream.iServer.EndTone(EFalse);
 	}
-	if (!stream.HasOwner() || ((stream.iOpening || stream.iSlot >= KMdaifBufferCount) && !IsiRouter::IsAttached(stream.iRequest)))
+	if (stream.iSlot >= 0 && (!stream.HasOwner() || !IsiRouter::IsAttached(stream.iRequest)))
 		stream.Stop(stream.iSlot);
 }
 
@@ -506,6 +528,11 @@ static TBool ReplyStream(const TIsiFrame& aRequest, TBool aSuccess) {
 }
 
 TInt TMdaifPlayback::DisconnectMedia(TPlaybackInterruption aReason) {
+	if (iSlot == KMdaifMediaSlot && aReason == KPlaybackDisconnected) {
+		if (iPending)
+			IsiRouter::NotIdentified(iRequest);
+		return Stop(iSlot);
+	}
 	if (iSlot != KMdaifPrimarySlot && iSlot != KMdaifSecondarySlot)
 		return KErrNone;
 	if (iPending || iOpening == EWaitingForOpen)
@@ -649,11 +676,9 @@ TInt TMdaifPlayback::Start(const TIsiFrame& aRequest) {
 		for (TInt i = 0; i < 5; ++i)
 			if (gains[i] != 4096)
 				return KErrInUse;
-		iRequest = aRequest;
 	} else if (slot == KMdaifPrimarySlot) {
 		if (receiver || iServer.iPrimary.iSlot >= 0 || iServer.iSecondary.iSlot >= 0)
 			return KErrInUse;
-		iRequest = aRequest;
 	} else if (slot != (receiver ? KMdaifVoiceSlot : KMdaifMediaSlot)) {
 		return KErrArgument;
 	}
@@ -671,6 +696,7 @@ TInt TMdaifPlayback::Start(const TIsiFrame& aRequest) {
 	NKern::FMSignal(&TheMapLock);
 	if (iSlot < 0)
 		return KErrArgument;
+	iRequest = aRequest;
 	TInt r = KErrNone;
 	if (HasTone() && (receiver || !MixesTone())) {
 		r = Pmb8876Dsp::ClosePlayback(iChannel);
@@ -687,7 +713,6 @@ TInt TMdaifPlayback::Start(const TIsiFrame& aRequest) {
 	iRate = rate;
 	if (r == KRequestPending) {
 		iOpening = EWaitingForOpen;
-		iRequest = aRequest;
 		if ((slot != KMdaifMediaSlot && slot != KMdaifPrimarySlot) || HasTone())
 			return KRequestPending;
 		// EAP waits for its leading silent buffers to play before starting the decoder.
@@ -745,7 +770,9 @@ static TInt16 PlanarToPcm16(TInt32 aSample) {
 
 TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 	const TUint8* data = aRequest.iData + EIsiData;
-	if (GetUint16(data) != iSlot || iOpening == EWaitingForOpen || iPending)
+	if (GetUint16(data) != iSlot || aRequest.iSenderSession != iRequest.iSenderSession)
+		return EFalse;
+	if (iOpening == EWaitingForOpen || iPending)
 		return EFalse;
 	if (GetUint16(data + 2))
 		return EFalse;
@@ -802,7 +829,6 @@ TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 		NKern::FMSignal(&TheMapLock);
 	}
 	++iWrites;
-	iRequest.iSenderSession = aRequest.iSenderSession;
 	memcpy(iRequest.iData, aRequest.iData, KIsiHeaderSize + 6);
 	iPending = ETrue;
 	CancelRefill();
@@ -1280,7 +1306,7 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 			IsiRouter::Reply(aRequest, KPlaybackDisconnected, KNullDesC8);
 			return;
 		}
-		if (message == EMdaifWriteReq && owner && playback.Write(aRequest))
+		if (message == EMdaifWriteReq && playback.Write(aRequest))
 			return;
 		IsiRouter::NotIdentified(aRequest);
 		return;
@@ -1342,6 +1368,10 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 				(iPrimary.iSlot >= 0 && iPrimary.iSlot != slot);
 			TMdaifPlayback& playback = useSecond ? iSecondary : iPrimary;
 			TUint16 operation = GetUint16(data + 2);
+			if (playback.iSlot == slot && playback.iRequest.iSenderSession != aRequest.iSenderSession) {
+				ReplyStream(aRequest, EFalse);
+				return;
+			}
 			TInt r;
 			if (operation == EMdaifStop) {
 				r = playback.Stop(slot);
@@ -1386,12 +1416,17 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 			IsiRouter::Reply(aRequest, EMdaifCloseResp, reply);
 			return;
 		case EMdaifRoutesReq:
+			if (iPrimary.iSlot == KMdaifVoiceSlot && iReceiverSession != aRequest.iSenderSession)
+				break;
 			if (!iPrimary.SetRoutes(data, length, iSecondary.iSlot >= 0 || iCapture.iOpen))
 				break;
 			reply.FillZ(2);
+			iReceiverSession = iPrimary.iRoute == TMdaifPlayback::EReceiver ? aRequest.iSenderSession : 0;
 			IsiRouter::Reply(aRequest, EMdaifRoutesResp, reply);
 			return;
 		case EMdaifGainReq:
+			if (iPrimary.iSlot == KMdaifVoiceSlot && iReceiverSession != aRequest.iSenderSession)
+				break;
 			if (iPrimary.iRoute == TMdaifPlayback::EMicrophone || iPrimary.iRoute == TMdaifPlayback::EPcmMicrophone) {
 				if (length != 26 || GetUint16(data + 8) != 5 || GetUint16(data + 10) != 0x4000 || GetUint16(data + 12) != 1)
 					break;
@@ -1419,34 +1454,39 @@ TInt MdaifSetHandsetSpeech(TBool aActive) {
 		server.iSpeech = EFalse;
 		return Pmb8876Dsp::CloseHandsetSpeech();
 	}
-	if (server.iOutput != EDspLoudspeaker)
-		return KErrNotSupported;
-	TInt secondary = server.iSecondary.DisconnectMedia(KPlaybackPreempted);
-	TInt primary = server.iPrimary.DisconnectMedia(KPlaybackPreempted);
-	if (secondary != KErrNone)
-		return secondary;
-	if (primary != KErrNone)
-		return primary;
-	TInt r = Pmb8876Dsp::OpenHandsetSpeech();
+	TInt r = server.DisconnectOutput(KPlaybackPreempted);
+	if (r != KErrNone)
+		return r;
+	r = Pmb8876Dsp::OpenHandsetSpeech();
 	server.iSpeech = r == KErrNone;
 	return r;
 }
 
-void MdaifAccessoryChanged(TWiredAccessory aAccessory) {
+void MdaifRoutesChanged(TDspMediaOutput aOutput, TDspCaptureInput aInput) {
 	DMdaifServer& server = *TheMdaifServer;
-	TDspMediaOutput output = EDspLoudspeaker;
-	if (aAccessory == EWiredStereo) {
-		output = EDspStereoHeadset;
-	} else if (aAccessory == EWiredMono) {
-		output = EDspMonoHeadset;
+	server.iOutput = aOutput;
+	server.iCapture.SelectInput(aInput);
+	server.DisconnectOutput(KPlaybackDisconnected);
+	if (server.iSpeech) {
+		TInt r = MdaifSetHandsetSpeech(EFalse);
+		if (r == KErrNone)
+			r = MdaifSetHandsetSpeech(ETrue);
+		if (r != KErrNone)
+			Kern::Printf("Speech route failed %d", r);
 	}
-	if (output == server.iOutput)
-		return;
+}
 
-	server.iOutput = output;
-	Pmb8876Dsp::SetMediaOutput(output);
-	server.iSecondary.DisconnectMedia(KPlaybackDisconnected);
-	server.iPrimary.DisconnectMedia(KPlaybackDisconnected);
+TInt DMdaifServer::DisconnectOutput(TPlaybackInterruption aReason) {
+	TInt tone = KErrNone;
+	if (iToneStream) {
+		tone = SilenceTone();
+		EndTone(ETrue);
+	}
+	TInt secondary = iSecondary.DisconnectMedia(aReason);
+	TInt primary = iPrimary.DisconnectMedia(aReason);
+	if (tone != KErrNone)
+		return tone;
+	return secondary != KErrNone ? secondary : primary;
 }
 
 TInt MdaifStart() {

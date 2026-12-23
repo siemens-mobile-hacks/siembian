@@ -25,6 +25,7 @@ private:
 	void UpdateRate(TInt aRate);
 	void Advance(TInt aTicks);
 	TInt Fill();
+	friend void InterruptMidi(TInt aReason);
 	void Finish(TInt aResult);
 	DThread* iClient;
 	TRequestStatus* iStatus;
@@ -513,6 +514,11 @@ void DMidiChannel::Refill(TAny* aSelf) {
 void DMidiChannel::Timeout(TAny* aSelf) {
 	if (!DspRecoverMidiIrq())
 		static_cast<DMidiChannel*>(aSelf)->Finish(KErrTimedOut);
+}
+
+void InterruptMidi(TInt aReason) {
+	if (ThePlayer)
+		ThePlayer->Finish(aReason);
 }
 
 void DMidiChannel::Finish(TInt aResult) {

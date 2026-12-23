@@ -4,8 +4,7 @@ Implementation plan for E71 and EL71 v45, DSP 0801, starting at Simba
 `87a1f64` and BSP `8c28842`. The first client target is RM-170 on E71.
 Check RM-133 separately before claiming compatibility. The checklist below tracks the wider application work.
 
-Build the internal microphone first, then [wired routing and headsets](ACCESSORIES.md).
-Voice Recorder, video with sound and future headset input need a common capture
+Voice Recorder, video with sound and [wired headsets](ACCESSORIES.md) share the capture
 service. Calls and Bluetooth SCO also need a voice transport and their own routes.
 
 ## Implemented and verified
@@ -33,9 +32,90 @@ rejection of stale positions and foreign reads and stops, stop and reopen. Each 
 These are driver tests with synthetic input. Physical input, full duplex,
 and 48 kHz capture remain unverified.
 
+## Headset capture
+
+On EL71 and E71 the audio service selects the input on each PCM or AMR
+start. The DSP retains that choice through close. RecordWrd uses Action 7,
+Format 2, MMiOpt 2 and WiredAcc 7 or 8. DConf2S word 6 is 0x1A30
+(TXINSEL MIC2). The wired script sets PASIC MUX3 to 0x18 and clears
+it on close. The board attaches HEADSET_MIC only for a headset.
+The [bias circuit and gain settings](E50_ACCESSORIES.md#headset-microphone-supply)
+come from the schematics, AFE specification and v45 scripts. The
+mic regression reads DSP.AFE writes at D:0xDE75 and checks the full
+sequence of AFE_VTXCTRL states, including power-down (0) between
+recordings and at the end. Physical levels and the effect of ExtLSMic
+remain unverified.
+
+| Input | AFE_VTXCTRL | TX gain | Nominal VMIC |
+|---|---|---|---|
+| EL71 MIC1 | 0x1C30 | +24 dB | 2.2 V |
+| E71 MIC1 | 0x142C | +18 dB | 2.0 V |
+| Both boards MIC2 | 0x1A30 | +24 dB | 2.2 V |
+
+Run tools/test-audio.sh mic on each board. During 1 kHz PCM capture,
+insertion leaves MIC1 active. The next open captures 500 Hz from the
+mono headset. Both boards delivered 6400 samples per pass in 812240 us.
+The second pass starts route 11 on ISC 37 and reads on ISC 36. It queues
+a sixth read at offset 5120 before removal. The reader receives a rejection
+before the disconnect indication. A retry at the same offset fails. The
+test restores route 18 before AMR restarts internally for modes 0 through
+3 and uses the stereo headset for modes 4 through 7. FFmpeg decoded
+32 frames per mode with the expected 500 Hz component. The host feeds
+MIC1 and MIC2 through independent WAV backends. During PCM the inputs
+are 1 kHz and 500 Hz respectively. For AMR the selected input receives
+500 Hz and the other 1 kHz. The 1 kHz amplitude must stay below 10%
+of the wanted tone. The host also checks start/stop pairs and MUX3.
+
+### Stock Camera with a stereo headset
+
+Boot --rm170-simba with headset-stereo. On E71 use F5, on EL71 F9.
+Open Media > Camera first. Wait for the viewfinder, switch right to
+Video, record with the centre key and stop with the right softkey.
+Return to Video and repeat with Options > Mute. The host appends
+alternating 1 kHz and 500 Hz PCM16 at 16 kHz after capture starts.
+The sensor has no scene. This checks audio selection and finalization,
+not visual timing.
+
+On E71, FFmpeg with -xerror decoded the 14817-byte 3GP. Its 43 H.263
+frames lasted 6.922767 s. AMR decoded to 54880 samples (343 frames,
+6.86 s) including the alternating tones. The muted file was 3004
+bytes with 38 H.263 frames (6.119733 s) and no audio stream. Only
+the first recording opened HEADSET_MIC, once at 8 kHz.
+
+On EL71 the 14833-byte video had 43 H.263 frames (6.9274 s) and
+55040 decoded AMR samples (344 frames, 6.88 s) with the same tone
+sequence. The 3012-byte muted clip contained only 38 H.263 frames
+(6.179733 s). Both decoded with -xerror. One HEADSET_MIC start and
+stop covered the two clips.
+
+Switching to Video after Music Player and Recorder in another E71
+boot showed System error even after headset removal. It left empty
+3GPLibTmpDir entries. Launching Camera first on a clean boot worked.
+
+### Stock Recorder with a stereo headset
+
+On E71 v45 boot --rm170-simba with headset-stereo and open Media >
+Recorder. Start, append alternating 1 kHz and 500 Hz PCM16 at 16 kHz,
+pause with the left softkey, resume and append a new sequence. Stop
+with the right softkey. HEADSET_MIC started twice at 8 kHz and stopped
+twice. The internal microphone never started. Play completed with 554
+Mdaif writes, zero silence blocks and close 0.
+
+The extracted C:\\Data\\Sounds\\Digital\\Sound clip.amr was 7664 bytes.
+After the six-byte header all 547 frames were 14 bytes with header
+0x0c. FFmpeg with -xerror decoded 87520 samples (10.94 s). The FFT
+in 250 ms windows showed 1000/500/1000/500 Hz before Pause and
+1000/500/1000 Hz after resume.
+
+On EL71, repeat after both Camera captures in the same boot.
+The 7566-byte file held 540 complete 0x0c frames. FFmpeg decoded
+86400 samples (10.8 s) with both tone sequences. The two capture
+intervals each opened and closed HEADSET_MIC once. Playback finished
+after 547 writes with zero silence blocks and close 0.
+
 ## Native AMR-NB
 
-The same Record / AMR script supplies all six DSetVmPar words for AMR.
+The selected Record or RecordWrd script supplies all six DSetVmPar words for AMR.
 PCM follows the firmware's gain override. In AMR mode the DSP driver
 prepends 0x0100 | (mode << 12) and passes the six words unchanged to
 DConfAux on pipe 2. E71 v45 amr_recorder_start at 0xa01b82f2 and the
@@ -368,7 +448,9 @@ Reserve the whole recorder region before changing the route. Initially reject
 conflicting starts without disturbing the current owner. Include pending opens,
 MIDI, tones, uploads and close in the ownership review. Determine whether the
 stock apps need a start or stop sound while recording. A serial handover may
-suffice. Establish a separate supported layout or mode before allowing duplex.
+suffice. Establish a separate supported layout or mode before allowing simultaneous PCM streams.
+The [Call script test](DEVSOUND.md#handset-speech-handoff) records MIC2
+while the DSP generates a headset tone without using either PCM buffer.
 Splitting a received block into smaller pieces cannot reduce first-block delay.
 
 ### Nokia user side

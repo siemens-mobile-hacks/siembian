@@ -43,3 +43,6 @@ EXPORTS
 	_ZN10Pmb8876Dsp14WriteEqHistoryERK13TDspEqHistory @ 42 NONAME
 	_ZN10Pmb8876Dsp17OpenHandsetSpeechEv @ 43 NONAME
 	_ZN10Pmb8876Dsp18CloseHandsetSpeechEv @ 44 NONAME
+	_ZN10Pmb8876Dsp11OpenCaptureE16TDspCaptureInput @ 45 NONAME
+	_ZN10Pmb8876Dsp14OpenAmrCaptureE11TDspAmrMode16TDspCaptureInput @ 46 NONAME
+	_ZN10Pmb8876Dsp17OpenSpeechCaptureEv @ 47 NONAME

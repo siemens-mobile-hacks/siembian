@@ -1201,8 +1201,12 @@ followed by cancellations 20 and 22 in the streams guest.
   HHS-150 played distinct stereo channels with a live gain change.
   Removal during 48 kHz playback returned KErrDisconnected after
   about 1 s. The next open played on the speaker. HHS-100/110 received
-  both source tones in mono. All four closes succeeded without silence
-  insertion. The live call check remains separate.
+  both source tones in mono. IHM-100 isolated the two channels.
+  Two simultaneous 48 kHz streams played 500/1500 and 900/1900 Hz
+  on the speaker. EL71 used PCM1 for the second stream and E71 mixed
+  in software. Stereo insertion disconnected both clients. MP3
+  removal delivered KErrDied to MediaClientAudio, followed by a full
+  replay on explicit Play. The live call check remains separate.
 - [x] Compare [all nine direct E50 custom interfaces](#e50-custom-interface-dispatch)
   at 48 kHz on EL71 with `--rm170-eq-test donor` and `--rm170-eq-test simba`.
   Verify the shared EQ notification and update rights with two clients.
@@ -1358,26 +1362,67 @@ separate physical event path through PhyWAS, ISI and Audio Script.
 ### Handset speech handoff
 
 The internal ISI service entry `MdaifSetHandsetSpeech` runs on the router
-DFC queue. It rejects a wired output before changing media ownership.
-Opening the handset route retires PCM1 before PCM0 and returns private
+DFC queue. The local speech route follows mono and stereo headsets.
+Music Cable has no speech input and uses the handset route.
+Opening the speech route ends the current tone and retires PCM1
+before PCM0. It interrupts an active MIDI player with KErrInUse before
+opening the Call script. A bank upload in progress still blocks the
+open. For DevSound the service returns private
 E9 interruption 37 to the playback worker. DevSound reports KErrInUse.
 New media starts are refused while the speech path owns the DSP.
 E9 interruption 36 still reports KErrDisconnected for accessory changes.
 
 `OpenHandsetSpeech` runs the v45 Audio Script with PlaySpk, Call,
 StddHand, Freq08 and Mono. It checks installation of the group 1 and 2
-jobs 1C and 04. E71 acquires its I2S pins. Close releases the pins and
+jobs 1C and 04 for the handset. With HHS-100/110 or HHS-150 it
+selects PlayWired and WiredAcc 7 or 8, checks jobs 1C and 07, and uses
+the script's MUX3 0x18 and DConf2S TXINSEL MIC2. E71 acquires its I2S pins. Close releases the pins and
 DSP clock hold. Receiver PCM, a Phone preference and a call audio
 route are three different operations.
 
-Run `tools/build-hybrid.sh --rm170-speech-test`. Only this test builds
+Refresh the exported header and DSP import library after adding OpenSpeechCapture.
+
+    python3 tools/mmpbuild.py export baseport/siemens/bld.inf
+    python3 tools/mmpbuild.py build -I baseport/siemens baseport/siemens/dsp.mmp
+    tools/build-hybrid.sh --rm170-speech-test
+
+Only this test builds
 `isi_speech.mmp`, with ISC resource E7 to request a handoff, check
 capture exclusion and release the route. The test uses the real DSP
 scripts and MMFDevSound client. It makes no RF call. It checks an
-interrupted 700 Hz stream, refusal of a second Play and capture during
+interrupted 700 Hz stream, refusal of a second Play and ordinary recording during
 speech, then a complete 1300 Hz stream on the same client. The WAV
 checker measures each tone relative to its own 100 ms window because
 the E71 amplifier ramps up. The DAC may omit inactive wall time.
+
+Before starting PCM the fixture requests speech over a standalone DTMF
+tone and then over a held MIDI note. It requires the tone-ended response,
+a successful speech start and KErrInUse from the running MIDI player.
+After each handoff it releases speech before starting the next source.
+
+The fixture inserts and removes mono, then stereo, while speech owns
+the DSP. Each change closes the previous script before opening the next.
+It checks ordinary capture exclusion after all four transitions.
+OpenSpeechCapture keeps the Call script active. This profile disables PCM0
+at 0xD6DB. Command 25 on pipe 2 with words {0x10, 0x7fff, 0, 0, 0, 0, 0}
+starts the 1280-word COM6 recorder without opening RecordWrd. The headset
+tone runs on group 2 job 0x4007. CloseHandsetSpeech stops capture before
+closing the script and releasing the clock, including on removal.
+
+After each Mic started speech marker the host supplies 500 Hz to MIC2.
+The guest reads five 160 ms blocks per headset. After two settling blocks
+each must have a peak above 20 and 80 ± 3 rising crossings of the mean.
+The final blocks had 80 crossings on both boards. The output checker
+requires 6–10 consecutive 100 ms windows per tone between the media
+streams, with tone amplitude above ten times the 500 Hz component.
+
+| Board | 700 Hz media | 1000 Hz mono | 1500 Hz stereo | 1300 Hz media |
+|---|---:|---:|---:|---:|
+| EL71 | 14 | 9 | 9 | 19 |
+| E71 | 12 | 10 | 10 | 19 |
+
+Both runs observed two MIC2 start/stop pairs, two MUX3 0x18 writes and
+a final zero. The tone generator leaves the recorder buffer available.
 
 There is no production call-state producer yet. The call service handles
 only emergency number checks. The network service returns no service

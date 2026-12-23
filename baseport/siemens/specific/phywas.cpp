@@ -9,17 +9,42 @@
 class DSubscription : public DBase {
 public:
 	TDfc* iDfc;
+	TUint iNextChange;
 	DSubscription* iNext;
 };
 
 static DSubscription* TheSubscribers;
-static TPhyWasState TheState;
+const TUint KHistorySize = 32;
+static TPhyWasEvent TheHistory[KHistorySize];
+static TUint TheChange;
 
 EXPORT_C TPhyWasState PhyWas::State() {
 	NKern::Lock();
-	TPhyWasState state = TheState;
+	TPhyWasState state = TheHistory[TheChange % KHistorySize];
 	NKern::Unlock();
 	return state;
+}
+
+EXPORT_C TInt PhyWas::NextChange(TDfc& aDfc, TPhyWasEvent& aState) {
+	NKern::Lock();
+	TInt result = KErrNotFound;
+	for (DSubscription* sub = TheSubscribers; sub; sub = sub->iNext) {
+		if (sub->iDfc != &aDfc)
+			continue;
+		TUint pending = TheChange + 1 - sub->iNextChange;
+		if (!pending)
+			break;
+		if (pending > KHistorySize) {
+			sub->iNextChange = TheChange;
+			result = KErrOverflow;
+		} else {
+			result = KErrNone;
+		}
+		aState = TheHistory[sub->iNextChange++ % KHistorySize];
+		break;
+	}
+	NKern::Unlock();
+	return result;
 }
 
 EXPORT_C TInt PhyWas::Subscribe(TDfc& aDfc) {
@@ -35,6 +60,7 @@ EXPORT_C TInt PhyWas::Subscribe(TDfc& aDfc) {
 			return KErrAlreadyExists;
 		}
 	}
+	entry->iNextChange = TheChange;
 	entry->iNext = TheSubscribers;
 	TheSubscribers = entry;
 	aDfc.DoEnque();
@@ -56,10 +82,12 @@ EXPORT_C void PhyWas::Unsubscribe(TDfc& aDfc) {
 	delete entry;
 }
 
-static void Publish(TWiredAccessory aAccessory, TBool aButtonDown) {
+static void Publish(TWiredAccessory aAccessory, TBool aButtonDown, TBool aChargerPresent) {
 	NKern::Lock();
-	TheState.iAccessory = aAccessory;
-	TheState.iButtonDown = aButtonDown;
+	TPhyWasEvent& state = TheHistory[++TheChange % KHistorySize];
+	state.iAccessory = aAccessory;
+	state.iButtonDown = aButtonDown;
+	state.iChargerPresent = aChargerPresent;
 	for (DSubscription* sub = TheSubscribers; sub; sub = sub->iNext)
 		sub->iDfc->DoEnque();
 	NKern::Unlock();
@@ -189,6 +217,7 @@ private:
 	volatile TPhase iPhase;
 	volatile TBool iRxHigh;
 	TBool iUsbPresent;
+	TBool iChargerPresent;
 	TUint iCode;
 	TUint iMask;
 	TUint iExpected;
@@ -243,6 +272,7 @@ TInt DPhyWas::Start() {
 	}
 	AsspRegister::Modify32(reinterpret_cast<TLinAddr>(&SCU_EXTI_EDGE), SCU_EXTI_EDGE_PM_INT, SCU_EXTI_EDGE_PM_INT_RISING);
 	SCU_PM_INT_SRC = MOD_SRC_CLRR | MOD_SRC_SRE;
+	iPower.Enque();
 	iEdge.Enque();
 	return KErrNone;
 }
@@ -260,10 +290,21 @@ void DPhyWas::PowerIsr(TAny* aSelf) {
 void DPhyWas::PowerChanged(TAny* aSelf) {
 	DPhyWas& self = *static_cast<DPhyWas*>(aSelf);
 	TBool present;
+	TBool charger;
 	self.iPowerRetry.Cancel();
-	if (Pasic::ReadUsbPresent(present) != KErrNone) {
+	if (Pasic::ReadUsbPresent(present) != KErrNone || Pasic::ReadChargerPresent(charger) != KErrNone) {
 		self.iPowerRetry.OneShot(NKern::TimerTicks(10), self.iPower);
 		return;
+	}
+	if (self.iChargerPresent != charger) {
+		self.iChargerPresent = charger;
+		TPhyWasState current = PhyWas::State();
+		Publish(current.iAccessory, current.iButtonDown, charger);
+		// A pending charger IRQ holds PM_INT high across a concurrent VBUS edge.
+		if (Pasic::ReadUsbPresent(present) != KErrNone) {
+			self.iPowerRetry.OneShot(NKern::TimerTicks(10), self.iPower);
+			return;
+		}
 	}
 	if (self.iUsbPresent == present)
 		return;
@@ -293,7 +334,7 @@ void DPhyWas::CheckButton(TAny* aSelf) {
 	TBool down = !High(KDcd);
 	if (down == self.iButtonSample && down != self.iButtonDown) {
 		self.iButtonDown = down;
-		Publish(TheState.iAccessory, down);
+		Publish(PhyWas::State().iAccessory, down, self.iChargerPresent);
 		Kern::Printf("PhyWAS button %d", down);
 	}
 }
@@ -335,7 +376,7 @@ void DPhyWas::Edge(TAny* aSelf) {
 
 void DPhyWas::Disconnect() {
 	Kern::Printf("PhyWAS disconnected");
-	Publish(EWiredNone, EFalse);
+	Publish(EWiredNone, EFalse, iChargerPresent);
 	Scan();
 }
 
@@ -524,7 +565,7 @@ void DPhyWas::Connect(TInt aType) {
 		return;
 	}
 	Kern::Printf("PhyWAS %s (code %02x, type %d)", AccessoryName(aType), iCode, aType);
-	Publish(accessory, iHeadset && iButtonDown);
+	Publish(accessory, iHeadset && iButtonDown, iChargerPresent);
 }
 
 DECLARE_STANDARD_EXTENSION() {

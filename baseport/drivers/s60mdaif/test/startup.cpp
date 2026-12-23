@@ -32,14 +32,18 @@ static TInt OpenAudio(RIscTest& aIsc) {
 	return aIsc.Exchange(KOpen, KOpened);
 }
 
+_LIT8(KWritten, "\x00\x6c\x00\x0b\x0a\x00\x25\x00\x00\x15\x00\x00\x00\x00\x00\x00");
+
 static TInt SetVolume(RIscTest& aIsc, TInt aLevel) {
 	_LIT8(KVolume, "\x00\x00\x6c\x0b\x16\x00\x00\x25\x00\x14\x01\x04\x00\x00\x00\x01"
 		"\x03\x08\x02\x00\x00\x05\x00\x00\x00\x00\x00\x00");
-	_LIT8(KWritten, "\x00\x6c\x00\x0b\x0a\x00\x25\x00\x00\x15\x00\x00\x00\x00\x00\x00");
 	TBuf8<28> volume(KVolume);
 	volume[21] = aLevel;
 	return aIsc.Exchange(volume, KWritten);
 }
+
+_LIT8(KEnable, "\x00\x00\x6c\x0b\x16\x00\x00\x25\x00\x14\x01\x05\x00\x00\x00\x01"
+	"\x03\x08\x08\x00\x00\x01\x00\x00\x00\x00\x00\x00");
 
 static TInt CheckReceiver(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
 	_LIT8(KRoute, "\x00\x00\x6c\xf3\x0e\x00\x00\x25\x01\x3f\x00\x04\x00\x01\x00\x0a\x00\xff\x00\x00");
@@ -55,7 +59,6 @@ static TInt CheckReceiver(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
 	_LIT8(KPlayed, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x04\x35\x00\x02\x00\x00\x00\x00");
 	_LIT8(KVolume, "\x00\x00\x6c\x0b\x16\x00\x00\x25\x00\x14\x01\x01\x00\x00\x00\x01\x03\x08\x00\x00\x00\x09\x00\x00"
 		"\x00\x00\x00\x00");
-	_LIT8(KWritten, "\x00\x6c\x00\x0b\x0a\x00\x25\x00\x00\x15\x00\x00\x00\x00\x00\x00");
 
 	TUint8* address = NULL;
 	TMap map = { 0x10003c00, 640, &address, 1 };
@@ -70,10 +73,9 @@ static TInt CheckReceiver(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
 		return 30;
 	if (aIsc.Exchange(KGain, KApplied) != KErrNone || aIsc.Exchange(KVolume, KWritten) != KErrNone)
 		return 31;
-	_LIT8(KEnable, "\x00\x00\x6c\x0b\x16\x00\x00\x25\x00\x14\x01\x05\x00\x00\x00\x01"
-		"\x03\x08\x08\x00\x00\x01\x00\x00\x00\x00\x00\x00");
 	if (aIsc.Exchange(KEnable, KWritten) != KErrNone)
 		return 36;
+	RDebug::Print(_L("Receiver insert"));
 	TUint32 sent = 0;
 	for (TInt i = 0; i < 24; ++i) {
 		if (i == 12) {
@@ -87,6 +89,7 @@ static TInt CheckReceiver(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
 			return 33;
 	}
 	TUint32 elapsed = (User::NTickCount() - sent) * aPeriod;
+	RDebug::Print(_L("Receiver remove"));
 	RDebug::Print(_L("Mdaif 480 ms mono in %d us"), elapsed);
 	if (elapsed < 460000 || elapsed > 500000)
 		return 34;
@@ -115,6 +118,7 @@ static TInt CheckReceiver(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
 		return 60;
 	for (TInt i = 0; i < 320; ++i)
 		ring[i] = KTone[i % 8] * ((i / 8) & 1 ? -1 : 1);
+	RDebug::Print(_L("Receiver reinsert"));
 	_LIT8(KMute, "\x00\x00\x6c\xf3\x1e\x00\x00\x25\x03\x41\x00\x00\x00\x00\x00\x00\x00\x15\x00\x0a\x70\x00\xff\xf4"
 		"\x00\x70\x00\x00\xff\xf4\x00\x00\x00\x00\x00\x00");
 	TBuf8<28> lowest(KVolume);
@@ -133,7 +137,14 @@ static TInt CheckReceiver(RMdaifTest& aDriver, RIscTest& aIsc, TInt aPeriod) {
 	}
 	if (aIsc.Send(KWrite) != KErrNone || aIsc.Exchange(KStop, KDone) != KErrNone)
 		return 61;
-	if (aIsc.Exchange(KStart, KDone) != KErrNone || aIsc.Exchange(KWrite, KPlayed) != KErrNone)
+	sent = User::NTickCount();
+	if (aIsc.Send(KStart) != KErrNone)
+		return 62;
+	RDebug::Print(_L("Receiver reopening"));
+	if (aIsc.Receive(KDone) != KErrNone)
+		return 62;
+	RDebug::Print(_L("Receiver reopened in %u us"), (User::NTickCount() - sent) * aPeriod);
+	if (aIsc.Exchange(KWrite, KPlayed) != KErrNone)
 		return 62;
 	if (aIsc.Exchange(KStop, KDone) != KErrNone || aIsc.Exchange(KClear, KRouted) != KErrNone)
 		return 35;
@@ -333,7 +344,7 @@ static TInt CheckPlayback(RMdaifTest& aDriver, RIscTest& aIsc, TInt32* aRing, TI
 	_LIT8(KDone, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\x35\x00\x00\x00\x00\x0f\x00");
 	_LIT8(KRejected, "\x00\x6c\x00\xf3\x0a\x00\x25\x00\x03\xf0\x01\x34\x00\x00\x00\x00");
 
-	if (SetVolume(aIsc, 4) != KErrNone)
+	if (SetVolume(aIsc, 4) != KErrNone || aIsc.Exchange(KEnable, KWritten) != KErrNone)
 		return 27;
 	// Prime the speaker with silence and cancel before the E71 amplifier delay expires.
 	Mem::FillZ(aRing, 7680);

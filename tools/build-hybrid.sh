@@ -206,7 +206,13 @@ if [ -n "$audio_test" ]; then
 	case "$audio_test" in
 		midi) test_mmp=mmf; test_exe=mmfmidi ;;
 		smf) test_mmp=smf; test_exe=smfaudio ;;
-		devrecord|devtone|wired|speech|effects) test_mmp=$audio_test; test_exe=$audio_test ;;
+		devrecord|devtone|speech|effects) test_mmp=$audio_test; test_exe=$audio_test ;;
+		wired)
+			test_mmp=wired
+			test_exe=wired
+			ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=700:sample_rate=44100:duration=3" -ac 2 -b:a 128k "$OUT/tone.mp3"
+			printf '%s\n' "data= $OUT/tone.mp3 \resource\tone.mp3" >> "$OUT/files.oby"
+			;;
 		eqscope) test_mmp=eqscope; test_exe=eqscope ;;
 		streams) test_mmp=streams; test_exe=streams ;;
 		decoder)

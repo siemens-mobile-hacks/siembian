@@ -10,6 +10,8 @@ import sys
 import time
 import wave
 
+from accessory_board import accessory_board
+
 
 def guest_fault(output):
 	return "FAULT:" in output or re.search(r"^Exc \d+ Cpsr=", output, re.M) is not None
@@ -17,7 +19,7 @@ def guest_fault(output):
 
 def run_guest(directory, mode, image="test.bin"):
 	result = {
-		"speech": "Speech", "wired": "Wired", "decoder": "MP3 decoder", "devsession": "DevSession", "effects": "Effects", "eqscope": "EqScope", "streams": "Streams", "position": "Position", "native": "Native audio", "mmf": "MMF MIDI", "smf": "Audio MIDI",
+		"hotplug": "Hotplug", "speech": "Speech", "wired": "Wired", "decoder": "MP3 decoder", "devsession": "DevSession", "effects": "Effects", "eqscope": "EqScope", "streams": "Streams", "position": "Position", "native": "Native audio", "mmf": "MMF MIDI", "smf": "Audio MIDI",
 		"history": "History", "spatial": "Spatial", "jtab": "EQ", "equalizer": "EQ", "drain": "PCM drain", "drain-short": "PCM drain",
 		"bank": "MIDI playback", "player": "MIDI client", "irq": "Audio IRQ", "recovery": "MIDI recovery", "shared": "MIDI shared",
 		"devtone": "DevTone", "devrecord": "DevRecord", "mic": "Microphone", "click": "Key click", "script": "Audio script", "startup": "Mdaif startup", "mixer": "Mdaif startup", "rates": "PCM rate",
@@ -31,9 +33,48 @@ def run_guest(directory, mode, image="test.bin"):
 	wav = flash.with_suffix(".wav")
 	wav.unlink(missing_ok=True)
 	capture = mode in ("speech", "spatial", "wired", "eqscope", "effects", "devrecord", "devtone", "devsession", "streams", "position", "native", "jtab", "equalizer", "drain", "drain-short", "mmf", "smf", "bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators", "pulses")
+	env = os.environ.copy()
+	changes = []
+	if mode in ("wired", "mic", "speech"):
+		board = Path("../pmb887x-emu/hwdb/board") / (env.get("BOARD", "siemens-el71") + ".toml")
+		device = "HEADSET_MIC"
+		if mode == "wired":
+			board = accessory_board(directory, board)
+			device = "MUSIC_CABLE"
+		config = directory / "accessory-audio.toml"
+		config.write_text(f'[board]\nextends = "{os.path.relpath(board, directory)}"\n'
+			f'[peripheral.{device}.props]\naudiodev = "external"\n')
+		env["SIMBA_BOARD_CONFIG"] = str(config)
 	if mode == "wired":
 		cmd.extend(["--accessory", "headset-stereo"])
-		changes = [("Wired playing 1", "none"), ("Wired done 2", "headset-mono")]
+		changes = [
+			("Wired press stereo", "test-57"), ("PhyWAS button 1", "headset-stereo"),
+			("Wired playing 1", "none"), ("Wired done 2", "headset-mono"),
+			("Wired press mono", "test-5f"), ("Wired release mono", "headset-mono"),
+			("Wired press again", "test-5f"), ("Wired unplug held", "none"),
+			("Wired insert held", "test-57"), ("Wired charger on", "charger-on"),
+			("Wired release held", "headset-stereo"), ("Wired charger off", "charger-off"),
+			("Wired remove stereo", "none"), ("Wired cable", "music-cable"), ("Wired playing 4", "none"),
+			("Wired reconnect", "headset-stereo"), ("Wired MP3 unplug", "none"),
+		]
+	if mode == "mixer":
+		cmd.extend(["--accessory", "none"])
+		changes = [("Receiver insert", "headset-mono"), ("Receiver remove", "none")]
+		if env.get("BOARD") == "siemens-e71":
+			changes.extend([("Receiver reinsert", "headset-stereo"), ("Receiver reopening", "none")])
+	if mode == "hotplug":
+		cmd.extend(["--accessory", "none", "--trace-io", "PMIC", "--"])
+		changes = [("Hotplug insert", "headset-stereo"), ("Hotplug swap", "headset-mono"), ("Hotplug remove", "none")]
+	if mode == "speech":
+		cmd.extend(["--accessory", "none", "--trace-io", "PMIC", "--trace-log", "HEADSET_MIC"])
+		changes = [("Speech insert 0", "headset-mono"), ("Speech remove 0", "none"),
+			("Speech insert 1", "headset-stereo"), ("Speech remove 1", "none")]
+	if mode == "player":
+		cmd.extend(["--accessory", "none"])
+		changes = [("MIDI insert", "headset-stereo"), ("Tone unplug", "none")]
+	if mode == "mic":
+		cmd.extend(["--accessory", "none", "--trace-log", "MICROPHONE,HEADSET_MIC", "--trace-io", "PMIC,DSP.AFE"])
+		changes = [("Mic mono", "headset-mono"), ("Mic unplug", "none"), ("Mic stereo", "headset-stereo")]
 	if mode in ("wired", "click", "isi", "mixer", "tails"):
 		cmd.extend(["--trace-io", "PMIC"])
 	if mode in ("mic", "devrecord"):
@@ -45,45 +86,99 @@ def run_guest(directory, mode, image="test.bin"):
 		cmd.extend(["--", "-audio", f"wav,path={wav},out.frequency=48000,in-path={source}"])
 	elif capture:
 		cmd.extend(["--", "-audio", f"wav,path={wav},out.frequency=48000"])
-	if capture:
+	if mode == "wired":
+		cable = directory / "music-cable.wav"
+		cable.unlink(missing_ok=True)
+		cmd.extend(["-audiodev", f"wav,id=external,path={cable},out.frequency=48000"])
+	if mode in ("mic", "speech"):
+		headset = directory / "headset-mic.wav"
+		if mode == "speech":
+			with wave.open(str(headset), "wb") as stream:
+				stream.setparams((1, 2, 16000, 0, "NONE", ""))
+				stream.writeframes(b"")
+			plays = 0
+		else:
+			headset.write_bytes(source.read_bytes())
+		cmd.extend(["-audiodev", f"wav,id=external,in-path={headset},path={directory / 'headset-out.wav'}"])
+	if changes:
+		delay = 20 if mode == "hotplug" else 0
+		cmd.extend(["-global", f"accessory-connector.replug-delay-ms={delay}"])
+	switching = bool(changes)
+	monitor = capture or switching
+	if monitor:
 		cmd.extend(["-monitor", "stdio"])
 	with (directory / "emu.log").open("w") as log:
-		process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
+		process = subprocess.Popen(cmd, env=env, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
 		try:
 			timeout = {"effects": 180, "eqscope": 300, "devtone": 200, "devsession": 180, "streams": 600, "position": 300, "native": 180, "equalizer": 180}.get(mode, 90)
 			deadline = time.monotonic() + timeout
 			while process.poll() is None and time.monotonic() < deadline:
 				if serial.exists():
 					output = serial.read_text(errors="replace")
-					if mode == "wired" and changes and changes[0][0] in output:
+					if changes and changes[0][0] in output:
 						_, accessory = changes.pop(0)
-						process.stdin.write(f"qom-set IO_CONNECTOR accessory {accessory}\n".encode())
+						if accessory.startswith("charger-"):
+							command = "PMIC charger " + accessory.removeprefix("charger-")
+						else:
+							command = f"IO_CONNECTOR accessory {accessory}"
+						process.stdin.write(f"qom-set {command}\n".encode())
 						process.stdin.flush()
-					if mode in ("mic", "devrecord") and output.count("Mic started") > plays:
-						with source.open("ab") as stream:
-							period = 16 if plays == 0 else 32
-							level = 1024 if mode == "devrecord" and plays else 256
+					if mode in ("mic", "devrecord", "speech") and output.count("Mic started") > plays:
+						level = 1024 if mode == "devrecord" and plays else 256
+						if mode == "speech":
+							inputs = [(headset, 32)]
+						elif mode == "mic":
+							internal, external = (32, 16) if 2 <= plays < 6 else (16, 32)
+							inputs = [(source, internal), (headset, external)]
+						else:
+							inputs = [(source, 16 if not plays else 32)]
+						for path, period in inputs:
 							samples = [round(level * math.sin(i * 2 * math.pi / period)) for i in range(period)]
-							stream.write(struct.pack(f"<{period}h", *samples) * (16000 // period))
+							with path.open("ab") as stream:
+								stream.write(struct.pack(f"<{period}h", *samples) * (16000 // period))
 						plays += 1
-					if "regression result" in output or guest_fault(output):
+					if guest_fault(output):
 						break
-				time.sleep(0.1)
+					if "regression result" in output:
+						if mode != "wired" or result + "0" not in output or output.count("silence blocks, close") >= (8 if env.get("BOARD") == "siemens-e71" else 9):
+							break
+				time.sleep(0.01 if changes else 0.1)
 		finally:
 			try:
-				if capture:
+				if monitor:
 					process.communicate(b"quit\n", timeout=10)
 			finally:
 				if process.poll() is None:
 					process.terminate()
 					process.wait(timeout=10)
 	output = serial.read_text(errors="replace")
+	if switching:
+		with (directory / "emu.log").open(errors="replace") as trace:
+			for line in trace:
+				if "Error: " in line or "unknown command:" in line:
+					raise RuntimeError(line.strip())
 	results = [line for line in output.splitlines() if "regression result" in line]
-	if results != [result + "0"] or guest_fault(output):
+	if changes or results != [result + "0"] or guest_fault(output):
 		raise RuntimeError(output[-1024:])
 	print(results[0])
 	if mode in ("mic", "devrecord"):
 		check_amr(directory, output)
+	if mode == "mic":
+		trace = (directory / "emu.log").read_text(errors="replace")
+		events = re.findall(r"\[(MICROPHONE|HEADSET_MIC)\]: (start: 8000 Hz|stop)", trace)
+		inputs = ["MICROPHONE"] * 4 + ["HEADSET_MIC"] + ["MICROPHONE"] * 6 + ["HEADSET_MIC"] * 4
+		if events != [(device, event) for device in inputs for event in ("start: 8000 Hz", "stop")]:
+			raise ValueError(f"Unexpected microphone transitions {events}")
+		writes = re.findall(r"\[DSP\.AFE\] WRITE\[2\] DE75: ([0-9A-F]{4})", trace)
+		states = [value for i, value in enumerate(writes) if not i or value != writes[i - 1]]
+		internal = "142C" if env.get("BOARD") == "siemens-e71" else "1C30"
+		vtxctrl = {"MICROPHONE": internal, "HEADSET_MIC": "1A30"}
+		if states != ["0000"] + [value for device in inputs for value in (vtxctrl[device], "0000")]:
+			raise ValueError(f"Unexpected AFE_VTXCTRL transitions {states}")
+		print(f"AFE_VTXCTRL MIC1 {internal}, MIC2 1A30, power-down between recordings")
+		mux = re.findall(r"WRITE\[1\] 57: (..)", trace)
+		if [value for value in mux if value != "00"] != ["18"] * 5 or mux[-1] != "00":
+			raise ValueError(f"Unexpected microphone mux {mux}")
 	if mode in ("startup", "mixer") and os.environ.get("BOARD") == "siemens-e71":
 		# EOpen and the queued ESetVolume each wait 200 ms before applying gain.
 		first = re.search(r"First PCM after volume change in (\d+) us", output)
@@ -97,6 +192,21 @@ def run_guest(directory, mode, image="test.bin"):
 			if not 0 < int(queued) <= int(consumed):
 				raise ValueError(f"Undrained DSP output at {rate} Hz: {queued} queued, {consumed} consumed")
 			print(f"Drain {rate} Hz queued {queued} consumed {consumed} words")
+	if mode == "mixer":
+		if not re.search(r"Receiver insert.*PhyWAS Headset mono .*Receiver remove.*PhyWAS disconnected.*Mdaif alternating", output, re.S):
+			raise ValueError("Missing headset change during receiver playback")
+		if env.get("BOARD") == "siemens-e71":
+			reopen = re.search(r"Receiver reinsert.*PhyWAS Headset stereo .*Receiver reopening.*PhyWAS disconnected.*Receiver reopened in (\d+) us", output, re.S)
+			if not reopen or int(reopen[1]) < 200000:
+				raise ValueError("Expected headset removal during the E71 receiver delay")
+			print(f"Receiver reopened after unplug in {reopen[1]} us")
+	if mode == "hotplug":
+		rejected = int(env.get("BOARD") == "siemens-e71")
+		if f"Hotplug pending write rejected {rejected}" not in output:
+			raise ValueError("Unexpected write completion during gain update")
+		if not re.search(r"Hotplug swap.*PhyWAS disconnected.*PhyWAS Headset mono .*Hotplug remove", output, re.S):
+			raise ValueError("Missing stereo to mono swap")
+		print(f"Hotplug pending write rejected {rejected}")
 	if mode == "underrun":
 		counts = re.findall(r"Mdaif: (\d+) writes, \d+ ticks, (\d+) silence blocks, close 0", output)
 		if counts != [("69", "4"), ("24", "3")]:
@@ -308,13 +418,23 @@ def check_wired(wav, directory):
 	log = (directory / "boot.log").read_text(errors="replace")
 	if not re.search(r"PhyWAS Headset stereo .*PhyWAS disconnected.*PhyWAS Headset mono ", log, re.S):
 		raise ValueError("Missing wired accessory transition")
-	if log.count("0 silence blocks, close 0") != 4 or re.search(r"\b[1-9]\d* silence blocks", log):
+	if re.findall(r"PhyWAS button (\d)", log) != ["1", "0", "1", "0", "1", "0"]:
+		raise ValueError("Unexpected headset button edges")
+	if "PhyWAS Music Cable (IHM-100) (code 5b, type 19)" not in log:
+		raise ValueError("Missing IHM-100 detection")
+	overlay = os.environ.get("BOARD") != "siemens-e71"
+	if bool(re.search(r"Mdaif PCM1: [1-9]\d* writes", log)) != overlay:
+		raise ValueError("Unexpected DSP overlay activity")
+	if log.count("0 silence blocks, close 0") != (9 if overlay else 8) or re.search(r"\b[1-9]\d* silence blocks", log):
 		raise ValueError("Unexpected wired underrun or close failure")
 
 	trace = (directory / "emu.log").read_text(errors="replace")
+	charger = re.findall(r"READ\[1\] 01: (..) \(PMIC_IRQ_STATUS_1\)", trace)
+	if charger[-2:] != ["01", "00"]:
+		raise ValueError(f"Missing charger transitions during held insertion {charger}")
 	writes = re.findall(r"WRITE\[1\] (43|50|53|55): (..)", trace)
 	controls = [value for reg, value in writes if reg == "43" and value != "00"]
-	if controls != ["01", "01", "22"]:
+	if controls != ["01", "01", "22", "01", "01"]:
 		raise ValueError(f"Unexpected stereo controls {controls}")
 	mux = "00"
 	gains = []
@@ -325,17 +445,33 @@ def check_wired(wav, directory):
 			gains.append((mux, reg, value))
 	speaker = "95" if os.environ.get("BOARD") == "siemens-e71" else "8A"
 	expected = [("0C", "53", "9F"), ("0C", "53", "99"), ("0C", "53", "9F"),
-		("00", "50", speaker), ("11", "53", "A6")]
+		("00", "50", speaker), ("11", "53", "A6"), ("0C", "53", "91"), ("00", "50", speaker),
+		("0C", "53", "9F"), ("00", "50", speaker)]
 	if gains != expected or mux != "00":
 		raise ValueError(f"Unexpected wired gains {gains}, final mux {mux}")
 
 	samples = np.frombuffer(wav, dtype="<i2", offset=44)
 	blocks = samples[:len(samples) // 9600 * 9600].reshape(-1, 4800, 2)
 	spectrum = np.abs(np.fft.rfft(blocks, axis=1)) / 2400
-	for index, low in enumerate((100, 120, 140, 160)):
-		tones = spectrum[:, [low, low + 100]]
+	mp3 = np.flatnonzero((spectrum[:, 70].min(axis=1) > 10) & (spectrum.max(axis=2).argmax(axis=1) == 70))
+	if not 37 <= len(mp3) <= 44 or len(spectrum) - mp3[0] > 45:
+		raise ValueError(f"Expected interrupted and restarted 700 Hz MP3 at the end, got {mp3}")
+	spectrum = spectrum[:mp3[0]]
+	mixed = spectrum[:, [50, 90, 150, 190]].min(axis=(1, 2))
+	if np.count_nonzero(mixed > 10) < 4:
+		raise ValueError(f"Missing concurrent speaker streams {mixed[-14:]}")
+	cable = np.fromfile(directory / "music-cable.wav", dtype="<i2", offset=44)
+	cable_blocks = cable[:len(cable) // 9600 * 9600].reshape(-1, 4800, 2)
+	cable_spectrum = np.abs(np.fft.rfft(cable_blocks, axis=1)) / 2400
+	for index, low in enumerate((100, 120, 140, 160, 180)):
+		selected, idle = (cable_spectrum, spectrum) if index == 4 else (spectrum, cable_spectrum)
+		tones = selected[:, [low, low + 100]]
+		leak = idle[:, [low, low + 100]].max(axis=(1, 2))
+		loud = leak > 10
+		if np.any(loud & (leak >= idle.max(axis=(1, 2)) * 0.1)) or np.any(loud[1:] & loud[:-1]):
+			raise ValueError(f"Wired stage {index} leaked into the other output at level {leak.max():.1f}")
 		active = tones[tones.max(axis=(1, 2)) > 10]
-		minimum, maximum = (8, 18) if index == 1 else (28, 34)
+		minimum, maximum = (8, 18) if index in (1, 4) else (28, 34)
 		if not minimum <= len(active) <= maximum:
 			raise ValueError(f"Wired stage {index} played {len(active)} windows")
 		level = np.median(active, axis=0)
@@ -350,7 +486,10 @@ def check_wired(wav, directory):
 			level = np.median(active[13:18], axis=0)
 		if index == 1 and (level[0, 0] < 85 or level[0, 1] < 60):
 			raise ValueError(f"Missing 1100 Hz EQ boost during widening {level}")
-		if index < 2:
+		if index == 4:
+			if level.diagonal().min() < 20 or max(level[0, 1], level[1, 0]) > 2:
+				raise ValueError(f"Music Cable channel isolation failed {level}")
+		elif index < 2:
 			if min(level[0, 1], level[1, 0]) < 10 or np.allclose(level[:, 0], level[:, 1], rtol=0.1):
 				raise ValueError(f"Missing stereo widening {level}")
 		elif level.min() < 20 or not np.allclose(level[:, 0], level[:, 1], rtol=0.02):
@@ -712,6 +851,9 @@ def check_amr(directory, output):
 		tone = amplitude(block, 500, 8000)
 		if tone < 20 or tone < rms * 0.7:
 			raise ValueError(f"AMR mode {mode}: missing 500 Hz tone, amplitude {tone:.1f}, RMS {rms:.1f}")
+		other = amplitude(block, 1000, 8000)
+		if other > 0.1 * tone:
+			raise ValueError(f"AMR mode {mode}: unexpected 1000 Hz component {other:.1f} against {tone:.1f}")
 		print(f"AMR mode {mode}: 32 frames, 500 Hz amplitude {tone:.1f}, RMS {rms:.1f}")
 
 
@@ -2696,15 +2838,33 @@ if __name__ == "__main__":
 		check_spatial(wav)
 	elif mode == "speech":
 		import numpy as np
+		trace = (directory / "emu.log").read_text(errors="replace")
+		mic = re.findall(r"\[HEADSET_MIC\]: (start: 8000 Hz|stop)", trace)
+		if mic != ["start: 8000 Hz", "stop"] * 2:
+			raise ValueError(f"Unexpected speech microphone transitions {mic}")
+		mux = re.findall(r"WRITE\[1\] 57: (..)", trace)
+		if mux.count("18") != 2 or mux[-1] != "00":
+			raise ValueError(f"Unexpected speech microphone mux {mux}")
 		samples = np.frombuffer(wav, dtype="<i2", offset=44)[::2].astype(float)
 		blocks = samples[:len(samples) // 4800 * 4800].reshape(-1, 4800)
-		bands = abs(np.fft.rfft(blocks))[:, [70, 130]] / 2400
+		spectrum = abs(np.fft.rfft(blocks)) / 2400
+		bands = spectrum[:, [70, 130]]
 		floor = np.maximum(5, blocks.std(axis=1) * 0.6)
 		before, after = [np.flatnonzero(band > floor) for band in bands.T]
 		if not 11 <= len(before) <= 16 or not 18 <= len(after) <= 21:
 			raise ValueError(f"Incorrect media duration around speech: {len(before)}, {len(after)} windows")
 		if before[-1] > after[0] or np.any(np.diff(before) != 1) or np.any(np.diff(after) != 1):
 			raise ValueError("Overlapping or interrupted media around the speech route")
+		previous = before[-1]
+		for hz in (1000, 1500):
+			tone = spectrum[:, hz // 10]
+			windows = np.flatnonzero((tone > floor) & (tone > 10 * spectrum[:, 50]))
+			if not 6 <= len(windows) <= 10 or np.any(np.diff(windows) != 1):
+				raise ValueError(f"Unexpected {hz} Hz headset tone windows {windows}")
+			if windows[0] <= previous or windows[-1] >= after[0]:
+				raise ValueError(f"Speech tone {hz} Hz outside its headset interval")
+			previous = windows[-1]
+			print(f"Speech output {hz} Hz in {len(windows)} windows with 500 Hz input")
 		print(f"Speech handoff: {len(before)} music windows before, {len(after)} after")
 	elif mode == "wired":
 		check_wired(wav, directory)

@@ -9,6 +9,8 @@ import subprocess
 import sys
 import time
 
+from accessory_board import accessory_board, plug, read_prompt
+
 PROFILES = {
 	"headset-mono": "Headset mono (HHS-100/110) (code 1b, type 4)",
 	"headset-stereo": "Headset stereo (HHS-150) (code 13, type 5)",
@@ -67,22 +69,6 @@ def build_test_rom(root, flash, uart):
 		"--flash-size", str(flash.stat().st_size), "--rom-size", rom_size], check=True)
 
 
-def read_prompt(control):
-	response = b""
-	while b"(qemu)" not in response:
-		chunk = control.recv(4096)
-		if not chunk:
-			raise RuntimeError("Monitor closed")
-		response += chunk
-	if b"Error:" in response:
-		raise RuntimeError(response)
-
-
-def plug(control, name):
-	control.sendall(f"qom-set IO_CONNECTOR accessory {name}\n".encode())
-	read_prompt(control)
-
-
 def test_uart(process, log, control):
 	wait_marker(process, log, b"ZZZZZZZZ")
 	plug(control, "none")
@@ -94,25 +80,6 @@ def test_uart(process, log, control):
 	plug(control, "data-cable")
 	wait_marker(process, log, b"PhyWAS Data Cable (DCA-510) (code dd, type 6)", len(data))
 	print("PASS clean UART TX during unplug and debug output after close", flush=True)
-
-
-def test_board(root, board):
-	include = board.parent / "include/siemens-sg2-elka.toml"
-	mixins = include.parent / "mixins"
-	base = (mixins / "siemens-accessory-nano.toml").read_text()
-	profiles = """accessories = {
-	test-44 = { gpio = { AC_RX = 0, AC_CTS = 0, AC_RTS = 1, AC_DCD = 0 }, },
-	test-cc = { gpio = { AC_RX = 1, AC_CTS = 0, AC_RTS = 1, AC_DCD = 0 }, },
-	test-99 = { gpio = { AC_RX = 1, AC_CTS = 0, AC_RTS = 0, AC_DCD = 1 }, },
-	test-5d = { gpio = { AC_RX = "AC_TX", AC_CTS = 0, AC_RTS = 0, AC_DCD = 0 }, },
-	test-57 = { gpio = { AC_RX = 0, AC_CTS = "AC_TX", AC_RTS = 0, AC_DCD = 0 }, },
-	test-5f = { gpio = { AC_RX = "AC_TX", AC_CTS = "AC_TX", AC_RTS = 0, AC_DCD = 0 }, },"""
-	(root / "phywas-accessory.toml").write_text(base.replace("accessories = {", profiles, 1))
-	shared = include.read_text().replace("mixins/siemens-accessory-nano.toml", "phywas-accessory.toml")
-	(root / "phywas-shared.toml").write_text(shared.replace("mixins/", os.path.relpath(mixins, root) + "/"))
-	target = root / "phywas-board.toml"
-	target.write_text(board.read_text().replace("include/" + include.name, "phywas-shared.toml"))
-	return target
 
 
 def main():
@@ -157,7 +124,7 @@ def main():
 			"--", "-global", "accessory-connector.replug-delay-ms=0"]
 		env = os.environ.copy()
 		if args.el71_board:
-			env["SIMBA_BOARD_CONFIG"] = str(test_board(root, args.el71_board))
+			env["SIMBA_BOARD_CONFIG"] = str(accessory_board(root, args.el71_board))
 		process = subprocess.Popen(cmd, env=env)
 		try:
 			expected = [PROFILES[initial]] if standalone else []
@@ -178,8 +145,32 @@ def main():
 
 				if args.subscriptions:
 					wait_marker(process, log, b"Observer stereo")
+					if args.el71_board:
+						for pair in range(18):
+							check("test-57", "button 1")
+							check("headset-stereo", "button 0")
+							if pair == 0:
+								wait_marker(process, log, b"Observer pair")
+							elif pair == 16:
+								wait_marker(process, log, b"Observer full")
+						wait_marker(process, log, b"Observer resynced")
+						print("PASS independent cursors, queued pair, 32 pending and overflow at 33", flush=True)
+					check("none", "disconnected")
+					check("data-cable", PROFILES["data-cable"])
+					check("usb-cable", "disconnected", PROFILES["usb-cable"])
+					wait_marker(process, log, b"Observer charger 0")
+					for value, connected in (("on", 1), ("off", 0)):
+						offset = log.stat().st_size
+						control.sendall(f"qom-set PMIC charger {value}\n".encode())
+						read_prompt(control)
+						wait_marker(process, log, f"Observer charger {connected}".encode(), offset)
+					if args.el71_board:
+						check("test-5d", "disconnected", "USB Cable (DCA-140 HUB down) (code 5d, type 10)")
+					else:
+						check("usb-cable-nc", "disconnected", PROFILES["usb-cable-nc"])
 					check("none", "disconnected")
 					wait_marker(process, log, b"Observer removed")
+					print("PASS serial, charger and powered/unpowered USB on both cursors", flush=True)
 					check("headset-mono", PROFILES["headset-mono"])
 					wait_marker(process, log, b"Observer mono")
 					check("none", "disconnected")

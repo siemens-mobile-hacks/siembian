@@ -66,6 +66,7 @@ public:
 	IMPORT_C static TInt SetControlOutput(TPasicControlOutput aOutput, TBool aHigh);
 	IMPORT_C static TInt SetWatchdogTimeout(TInt aSeconds);
 	IMPORT_C static TInt ReadTurnoffReason(TPasicTurnoffReason& aReason);
+	IMPORT_C static TInt ReadChargerPresent(TBool& aPresent);
 	IMPORT_C static TInt ReadUsbPresent(TBool& aPresent);
 	IMPORT_C static TInt PowerOff();
 };

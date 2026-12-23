@@ -15,7 +15,15 @@ struct TPmb8876DspVersion {
 enum TDspMediaOutput {
 	EDspLoudspeaker,
 	EDspMonoHeadset,
-	EDspStereoHeadset
+	EDspStereoHeadset,
+	EDspMusicCable,
+	EDspMediaOutputCount
+};
+
+enum TDspCaptureInput {
+	EDspInternalMic,
+	EDspMonoHeadsetMic,
+	EDspStereoHeadsetMic
 };
 
 struct TDspEqHistory {
@@ -47,6 +55,8 @@ public:
 	IMPORT_C static void NotifyPlayback(TUint aChannel, TDfc* aDfc);
 	IMPORT_C static TBool WaitForSpeakerGain(TDfc* aReady);
 	IMPORT_C static TInt OpenCapture();
+	IMPORT_C static TInt OpenCapture(TDspCaptureInput aInput);
+	IMPORT_C static TInt OpenAmrCapture(TDspAmrMode aMode, TDspCaptureInput aInput);
 	IMPORT_C static TInt OpenAmrCapture(TDspAmrMode aMode);
 	IMPORT_C static TInt ReadAmrFrame(TDes8& aFrame);
 	IMPORT_C static void NotifyCapture(TDfc* aReady);
@@ -62,6 +72,7 @@ public:
 	IMPORT_C static TInt OpenPlayback();
 	IMPORT_C static TInt OpenReceiver();
 	IMPORT_C static TInt OpenHandsetSpeech();
+	IMPORT_C static TInt OpenSpeechCapture();
 	IMPORT_C static TInt CloseHandsetSpeech();
 	IMPORT_C static TInt SetPlaybackVolume(TInt aSpeaker, TInt aReceiver);
 	IMPORT_C static TInt PreparePlayback(TUint aChannel, const TUint16* aSamples, TInt aWords);

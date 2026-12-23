@@ -700,6 +700,14 @@ EXPORT_C TInt Pasic::ReadTurnoffReason(TPasicTurnoffReason& aReason) {
 	return KErrNone;
 }
 
+EXPORT_C TInt Pasic::ReadChargerPresent(TBool& aPresent) {
+	TPasicLock lock;
+	TInt r = ReadChip(D1094XX_IRQ_STATUS_1, PasicShadow[D1094XX_IRQ_STATUS_1]);
+	if (r == KErrNone)
+		aPresent = (PasicShadow[D1094XX_IRQ_STATUS_1] & D1094XX_IRQ_STATUS_1_CHARGER) != 0;
+	return r;
+}
+
 EXPORT_C TInt Pasic::ReadUsbPresent(TBool& aPresent) {
 	TPasicLock lock;
 	TInt r = ReadChip(D1094XX_IRQ_STATUS_2, PasicShadow[D1094XX_IRQ_STATUS_2]);

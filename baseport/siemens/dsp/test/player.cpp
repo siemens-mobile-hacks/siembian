@@ -169,6 +169,35 @@ static TInt Check(RIscTest& aAudio, RSiemensMidi& aPlayer, RSiemensMidi& aOther,
 	if (play != KErrNone)
 		return play.Int();
 
+	_LIT8(KEvents, "\x1c\x2f");
+	_LIT8(KInserted, "\x00\x6c\x00\x1c\x0a\x00\x25\x00\x00\x2f\x01\x01\x00\x00\x00\x00");
+	_LIT8(KRemoved, "\x00\x6c\x00\x1c\x0a\x00\x25\x00\x00\x2f\xff\xff\x00\x00\x00\x00");
+	if (aAudio.Subscribe(KEvents) != KErrNone)
+		return 30;
+	const TMidiEvent held[] = {
+		{ 0, 0x90, 72, 110, 0 },
+		{ 800, 0xff, 0x2f, 0, 0 }
+	};
+	TPtrC8 sustained(reinterpret_cast<const TUint8*>(held), sizeof(held));
+	aPlayer.Play(play, sustained);
+	User::After(500000);
+	if (play != KRequestPending || aPlayer.PositionSlots() <= 0)
+		return 31;
+	RDebug::Print(_L("MIDI insert"));
+	User::WaitForRequest(play);
+	if (play != KErrDisconnected || aAudio.Receive(KInserted) != KErrNone)
+		return 32;
+	_LIT8(KDigit, "\x00\x00\x6c\x77\x32\x00\x00\x25\x00\x01\x00\x02\x00\x00\x00\x14"
+		"\x06\x06\x00\x00\x00\xff\x00\x00\x00\x80\x00\x03\xfe\x00\x00\x00"
+		"\x01\x00\x00\x14\x00\x0c\x01\x00\x11\x01\x0f\x04\x31\x00\x04\x00\x64\x10\x0b\x00\x00\x00\x00\x00");
+	_LIT8(KPlaying, "\x00\x6c\x00\x77\x06\x00\x25\x00\x00\x02\x00\x00");
+	_LIT8(KEnded, "\x00\x6c\x00\x77\x06\x00\x25\x00\x00\x09\x00\x00");
+	if (aAudio.Exchange(KEnable, KWritten) != KErrNone || aAudio.Exchange(KDigit, KPlaying) != KErrNone)
+		return 34;
+	RDebug::Print(_L("Tone unplug"));
+	if (aAudio.Receive(KEnded) != KErrNone || aAudio.Receive(KRemoved) != KErrNone)
+		return 33;
+
 	const TMidiEvent tail[] = {
 		{ 0, 0x90, 72, 110, 0 },
 		{ 80, 0xff, 0x2f, 0, 0 }

@@ -120,9 +120,13 @@ CMp3Controller::~CMp3Controller() {
 }
 
 TInt CMp3Controller::SendEventToClient(const TEvent& aEvent) {
-	if (aEvent.iCategory.iUid == KPlaybackComplete)
-		iPlaying = EFalse;
-	return iEventHandler->SendEventToClient(aEvent);
+	if (aEvent.iCategory.iUid != KPlaybackComplete)
+		return iEventHandler->SendEventToClient(aEvent);
+	TEvent event = aEvent;
+	if (iPlaying && event.iError == KErrDisconnected)
+		event.iError = KErrDied;
+	iPlaying = EFalse;
+	return iEventHandler->SendEventToClient(event);
 }
 
 void CMp3Controller::HandleRequestL(TControllerMessage& aMessage) {

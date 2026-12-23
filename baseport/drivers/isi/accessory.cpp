@@ -7,6 +7,7 @@ enum TAccessoryMessage {
 	EAccessoryStateReq = 0x2D,
 	EAccessoryStateResp = 0x2E,
 	EAccessoryStateInd = 0x2F,
+	EAccessoryControlInd = 0x32,
 	EVibraReq = 0x67,
 	EVibraResp = 0x68
 };
@@ -31,20 +32,46 @@ public:
 	virtual void HandleRequest(const TIsiFrame& aRequest);
 private:
 	static void AccessoryChanged(TAny* aServer);
+	void Update(const TPhyWasState& aState, TBool aResync);
+	TPhyWasState iWired;
+	TBool iPressed;
 	TBuf8<KStateRespSize> iState;
 };
 
 void DAccessoryServer::AccessoryChanged(TAny* aServer) {
 	DAccessoryServer& self = *static_cast<DAccessoryServer*>(aServer);
-	TWiredAccessory accessory = PhyWas::State().iAccessory;
-	MdaifAccessoryChanged(accessory);
+	TPhyWasEvent state;
+	for (;;) {
+		TInt r = PhyWas::NextChange(self.iChanged, state);
+		if (r != KErrNone && r != KErrOverflow)
+			return;
+		self.Update(state, r == KErrOverflow);
+	}
+}
+
+void DAccessoryServer::Update(const TPhyWasState& aState, TBool aResync) {
+	TPhyWasState previous = iWired;
+	iWired = aState;
+	if (!aResync && aState.iAccessory == previous.iAccessory) {
+		if (previous.iButtonDown == aState.iButtonDown)
+			return;
+		if (iPressed && !aState.iButtonDown) {
+			_LIT8(KPausePlay, "\x00\x01\x01\x08\x00\x01\x00\x00\x00\x00");
+			IsiRouter::Indicate(KResourceAccessory, EAccessoryControlInd, KPausePlay);
+		}
+		iPressed = aState.iButtonDown;
+		return;
+	}
+	iPressed = EFalse;
+	TWiredAccessory accessory = aState.iAccessory;
+	AudioAccessoryChanged(accessory);
 	TBool headset = accessory == EWiredMono || accessory == EWiredStereo || accessory == EWiredMusic;
 	TUint8 type = headset ? 1 : KAccessoryNone;
-	if (self.iState[0] == type)
+	if (iState[0] == type)
 		return;
-	self.iState[0] = type;
-	self.iState[1] = type;
-	IsiRouter::Indicate(KResourceAccessory, EAccessoryStateInd, self.iState);
+	iState[0] = type;
+	iState[1] = type;
+	IsiRouter::Indicate(KResourceAccessory, EAccessoryStateInd, iState);
 }
 
 TBool AccessoryAccessAllowed(TUint8 aResource, TUint8 aMessage) {

@@ -22,9 +22,14 @@ struct TPhyWasState {
 	TBool iButtonDown;
 };
 
+struct TPhyWasEvent : public TPhyWasState {
+	TBool iChargerPresent;
+};
+
 class PhyWas {
 public:
 	IMPORT_C static TPhyWasState State();
+	IMPORT_C static TInt NextChange(TDfc& aDfc, TPhyWasEvent& aState);
 	IMPORT_C static TInt Subscribe(TDfc& aDfc);
 	IMPORT_C static void Unsubscribe(TDfc& aDfc);
 };

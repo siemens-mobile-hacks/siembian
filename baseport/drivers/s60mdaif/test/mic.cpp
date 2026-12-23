@@ -4,6 +4,9 @@
 #include "../../isi/test/isc.h"
 #include "mdaif_test.h"
 
+_LIT8(KInserted, "\x00\x6c\x00\x1c\x0a\x00\x24\x00\x00\x2f\x01\x01\x00\x00\x00\x00");
+_LIT8(KRemoved, "\x00\x6c\x00\x1c\x0a\x00\x24\x00\x00\x2f\xff\xff\x00\x00\x00\x00");
+
 static TInt RecordAmr(RIscTest& aIsc, RIscTest& aOther, TInt aPeriod) {
 	_LIT8(KConfig, "\x00\x00\x6c\xe8\x0e\x00\x00\x24\x00\x19\x00\x02\x00\x0a\x00\x00\x00\x00\x00\x00");
 	_LIT8(KConfigured, "\x00\x6c\x00\xe8\x06\x00\x24\x00\x00\x1a\x00\x00");
@@ -37,6 +40,11 @@ static TInt RecordAmr(RIscTest& aIsc, RIscTest& aOther, TInt aPeriod) {
 	if (aIsc.Exchange(KStop, KStopped) != KErrNone)
 		return 20;
 	for (TInt mode = 0; mode < 8; ++mode) {
+		if (mode == 4) {
+			RDebug::Print(_L("Mic stereo"));
+			if (aOther.Receive(KInserted) != KErrNone)
+				return 55;
+		}
 		TBuf8<16> start(KStart);
 		start[11] += mode;
 		if (aIsc.Send(start) != KErrNone)
@@ -147,19 +155,31 @@ static TInt Record(RMdaifTest& aDriver, RIscTest& aIsc, RIscTest& aOther) {
 	routed[6] = 36;
 	if (aOther.Exchange(KRoute, routed) != KErrNone)
 		return 45;
+	_LIT8(KEvents, "\x1c\x2f");
+	if (aOther.Subscribe(KEvents) != KErrNone)
+		return 51;
 	for (TInt pass = 0; pass < 2; ++pass) {
+		if (pass && aIsc.Exchange(pcmRoute, KRouted) != KErrNone)
+			return 54;
+		RIscTest& reader = pass ? aOther : aIsc;
 		if (aIsc.Exchange(KStart, KDone) != KErrNone)
 			return 2;
 		RDebug::Print(_L("Mic started"));
 		TUint32 start = User::NTickCount();
-		if (aOther.Exchange(KRead, KForeignRead) != KErrNone || aOther.Exchange(stop, KForeignStop) != KErrNone)
+		if (!pass && aOther.Exchange(KRead, KForeignRead) != KErrNone)
 			return 10;
+		if (aOther.Exchange(stop, KForeignStop) != KErrNone)
+			return 55;
+		if (!pass)
+			RDebug::Print(_L("Mic mono"));
 		for (TInt block = 0; block < 5; ++block) {
 			TBuf8<20> read(KRead);
 			TBuf8<20> ready(KReady);
 			read[14] = (block % 3) * 10;
 			ready[14] = ((block + 1) % 3) * 10;
-			if (aIsc.Exchange(read, ready) != KErrNone)
+			if (pass)
+				ready[6] = 36;
+			if (reader.Exchange(read, ready) != KErrNone)
 				return 3;
 			const TInt16* samples = reinterpret_cast<const TInt16*>(ring + (block % 3) * 2560);
 			TInt mean = 0;
@@ -184,9 +204,23 @@ static TInt Record(RMdaifTest& aDriver, RIscTest& aIsc, RIscTest& aOther) {
 			return 8;
 		if (aIsc.Exchange(KRead, KRejected) != KErrNone)
 			return 9;
-		if (aIsc.Exchange(stop, KDone) != KErrNone)
+		if (!pass && aOther.Receive(KInserted) != KErrNone)
+			return 52;
+		if (pass) {
+			input[14] = 20;
+			if (reader.Send(input) != KErrNone)
+				return 56;
+			RDebug::Print(_L("Mic unplug"));
+			if (reader.Receive(KForeignRead) != KErrNone || aOther.Receive(KRemoved) != KErrNone)
+				return 53;
+			if (reader.Exchange(input, KForeignRead) != KErrNone)
+				return 57;
+		} else if (aIsc.Exchange(stop, KDone) != KErrNone) {
 			return 5;
+		}
 	}
+	if (aOther.Exchange(KRoute, routed) != KErrNone)
+		return 58;
 	aIsc.Close();
 	r = aIsc.Open(40);
 	if (r != KErrNone)

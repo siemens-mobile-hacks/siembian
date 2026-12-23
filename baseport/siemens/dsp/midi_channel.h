@@ -61,6 +61,7 @@ TInt DspMidiRateHz();
 TBool DspRecoverMidiIrq();
 TInt DspSetMidiVolume(TInt aVolume);
 TInt InstallMidi(TDfcQue* aQueue);
+void InterruptMidi(TInt aReason);
 #else
 class RSiemensMidi : public RBusLogicalChannel {
 public:

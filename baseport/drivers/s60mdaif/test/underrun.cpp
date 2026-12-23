@@ -2,6 +2,9 @@
 #include "../../isi/test/isc.h"
 #include "mdaif_test.h"
 
+_LIT8(KEnable, "\x00\x00\x6c\x0b\x16\x00\x00\x25\x00\x14\x01\x05\x00\x00\x00\x01"
+	"\x03\x08\x08\x00\x00\x01\x00\x00\x00\x00\x00\x00");
+
 static TInt CheckReceiver(RMdaifTest& aDriver, RIscTest& aIsc) {
 	_LIT8(KRoute, "\x00\x00\x6c\xf3\x0e\x00\x00\x25\x01\x3f\x00\x04\x00\x01\x00\x0a\x00\xff\x00\x00");
 	_LIT8(KClear, "\x00\x00\x6c\xf3\x0a\x00\x00\x25\x01\x3f\x00\xff\x00\x00\x00\x00");
@@ -25,7 +28,21 @@ static TInt CheckReceiver(RMdaifTest& aDriver, RIscTest& aIsc) {
 	TInt16* ring = reinterpret_cast<TInt16*>(address);
 	if (aIsc.Exchange(KRoute, KRouted) != KErrNone || aIsc.Exchange(KStart, KDone) != KErrNone)
 		return 30;
-	if (aIsc.Exchange(KGain, KApplied) != KErrNone || aIsc.Exchange(KVolume, KWritten) != KErrNone)
+	_LIT8(KRejected, "\x00\x6c\x00\xf3\x0a\x00\x24\x00\x01\xf0\x01\x3f\x00\x00\x00\x00");
+	RIscTest other;
+	TInt r = other.Open(36);
+	if (r == KErrNone)
+		r = other.Exchange(KRoute, KRejected);
+	TBuf8<16> gainRejected(KRejected);
+	gainRejected[8] = 3;
+	gainRejected[11] = 0x41;
+	if (r == KErrNone)
+		r = other.Exchange(KGain, gainRejected);
+	other.Close();
+	if (r != KErrNone)
+		return 34;
+	if (aIsc.Exchange(KGain, KApplied) != KErrNone || aIsc.Exchange(KVolume, KWritten) != KErrNone ||
+		aIsc.Exchange(KEnable, KWritten) != KErrNone)
 		return 31;
 	for (TInt pass = 0; pass < 2; ++pass) {
 		for (TInt i = 0; i < 320; ++i) {
@@ -68,8 +85,6 @@ static TInt Check(RMdaifTest& aDriver, RIscTest& aIsc) {
 		return r;
 	_LIT8(KOpen, "\x00\x00\x6c\x0b\x06\x00\x00\x25\x00\x00\x01\x00");
 	_LIT8(KOpened, "\x00\x6c\x00\x0b\x06\x00\x25\x00\x00\x01\x01\x00");
-	_LIT8(KEnable, "\x00\x00\x6c\x0b\x16\x00\x00\x25\x00\x14\x01\x05\x00\x00\x00\x01"
-		"\x03\x08\x08\x00\x00\x01\x00\x00\x00\x00\x00\x00");
 	_LIT8(KWritten, "\x00\x6c\x00\x0b\x0a\x00\x25\x00\x00\x15\x00\x00\x00\x00\x00\x00");
 	_LIT8(KSpeaker, "\x00\x00\x6c\x0b\x16\x00\x00\x25\x00\x14\x01\x04\x00\x00\x00\x01"
 		"\x03\x08\x02\x00\x00\x05\x00\x00\x00\x00\x00\x00");

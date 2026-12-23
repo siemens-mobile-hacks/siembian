@@ -25,6 +25,7 @@ const TUint8 KPlaySpk = 0;
 const TUint8 KPlayWired = 1;
 const TUint8 KHsetMono = 7;
 const TUint8 KHsetSt = 8;
+const TUint8 KMusicCable = 19;
 const TUint8 KCall = 1;
 const TUint8 KSse160 = 4;
 const TInt KMidiWords = 0x500;
@@ -118,11 +119,15 @@ static TPcmConfig ThePcm[2];
 static TUint8 TheOutputRate;
 static TBool ThePlaybackOpen;
 static TUint16 TheCaptureFlag;
+static TDspCaptureInput TheCaptureInput;
 static TDfc* TheCaptureDfc;
 const TUint16 KPcmCaptureFlag = 1 << 6;
 const TUint16 KAmrCaptureFlag = 1 << 14;
 const TUint16 KAmrAddress = 0xd0f0;
 const TUint16 KConfAux = 25;
+const TUint16 KPcmRecord = 0x10;
+const TUint16 KPcmRecordGain = 0x7fff;
+const TUint16 KSpeechToneJob = 0x4007;
 enum TPlaybackRoute { ESpeakerPcm, EReceiverPcm, ELocalTone, EMidi, EHandsetSpeech };
 static TPlaybackRoute TheRoute;
 static TDspMediaOutput TheRequestedOutput;
@@ -130,7 +135,7 @@ static TDspMediaOutput TheOutput;
 static TAudioScript::TModel TheModel;
 static TBool TheAspActive;
 static TToneRoute TheTone;
-static TInt TheSpeakerVolume;
+static TInt TheMediaVolume[EDspMediaOutputCount];
 static TInt TheReceiverVolume;
 static const TInt KI2sPins[] = {
 	GPIO_I2S2_CLK0, GPIO_I2S2_RX, GPIO_I2S2_TX, GPIO_I2S2_WA0, GPIO_I2S2_CLK1, GPIO_I2S2_WA1
@@ -494,7 +499,8 @@ static TInt RunScript(TAudioScript::TEntry aEntry, TUint aChannel = 0, TScriptMo
 		script.iSelectors[TAudioScript::EAction] = KPlaySpk;
 	} else {
 		script.iSelectors[TAudioScript::EAction] = KPlayWired;
-		script.iSelectors[TAudioScript::EWiredAcc] = TheOutput == EDspMonoHeadset ? KHsetMono : KHsetSt;
+		static const TUint8 KWiredAcc[EDspMediaOutputCount] = { 0, KHsetMono, KHsetSt, KMusicCable };
+		script.iSelectors[TAudioScript::EWiredAcc] = KWiredAcc[TheOutput];
 	}
 	TBool useSrt = TheRoute == ELocalTone || (TheRoute == EReceiverPcm && TheModel == TAudioScript::EEl71 && aEntry == TAudioScript::ESetVolume);
 	TBool change = aEntry == TAudioScript::EAdd || aEntry == TAudioScript::ERemove;
@@ -504,7 +510,7 @@ static TInt RunScript(TAudioScript::TEntry aEntry, TUint aChannel = 0, TScriptMo
 	if (TheRoute == EHandsetSpeech)
 		script.iSelectors[TAudioScript::EFormat] = KCall;
 	script.iSelectors[TAudioScript::EMMiOpt] = handset ? KStdHand : KStdHdsfre;
-	script.iSelectors[TAudioScript::EVolume] = handset ? TheReceiverVolume : TheSpeakerVolume;
+	script.iSelectors[TAudioScript::EVolume] = handset ? TheReceiverVolume : TheMediaVolume[TheOutput];
 	if (TheRoute == EMidi && TheMidiVolume >= 0)
 		script.iSelectors[TAudioScript::EVolume] = TheMidiVolume;
 	TUint8 rate = change && TheRoute == ESpeakerPcm ? ThePcm[aChannel].iRateSelector : TheOutputRate;
@@ -561,16 +567,17 @@ void TAudioWait::Resume(TAny* aSelf) {
 EXPORT_C TInt Pmb8876Dsp::SetPlaybackVolume(TInt aSpeaker, TInt aReceiver) {
 	if (aSpeaker < 0 || aSpeaker > KMaxVolumeStep || aReceiver < 0 || aReceiver > KMaxVolumeStep)
 		return KErrArgument;
-	TInt speaker = TheSpeakerVolume;
+	TInt& media = TheMediaVolume[TheRequestedOutput];
+	TInt speaker = media;
 	TInt receiver = TheReceiverVolume;
-	TheSpeakerVolume = aSpeaker;
+	media = aSpeaker;
 	TheReceiverVolume = aReceiver;
 	TBool handset = TheRoute == EReceiverPcm || TheRoute == EHandsetSpeech;
-	if (!ThePlaybackOpen || (handset ? receiver == aReceiver : speaker == aSpeaker))
+	if (!ThePlaybackOpen || (handset ? receiver == aReceiver : TheRequestedOutput != TheOutput || speaker == aSpeaker))
 		return KErrNone;
 	TInt r = RunScript(TAudioScript::ESetVolume);
 	if (r != KErrNone) {
-		TheSpeakerVolume = speaker;
+		media = speaker;
 		TheReceiverVolume = receiver;
 		RunScript(TAudioScript::ESetVolume);
 	}
@@ -630,8 +637,14 @@ static TInt SelectAudioModel() {
 static TInt CaptureScript(TAudioScript::TEntry aEntry, TUint16* aVmParams) {
 	TAudioScript script = TAudioScript();
 	const TUint8 KRecord = 6;
+	const TUint8 KRecordWired = 7;
 	const TUint8 KAmr = 2;
-	script.iSelectors[TAudioScript::EAction] = KRecord;
+	if (TheCaptureInput == EDspInternalMic) {
+		script.iSelectors[TAudioScript::EAction] = KRecord;
+	} else {
+		script.iSelectors[TAudioScript::EAction] = KRecordWired;
+		script.iSelectors[TAudioScript::EWiredAcc] = TheCaptureInput == EDspMonoHeadsetMic ? KHsetMono : KHsetSt;
+	}
 	script.iSelectors[TAudioScript::EFormat] = KAmr;
 	script.iSelectors[TAudioScript::EMMiOpt] = KStdHdsfre;
 	if (TheModel == TAudioScript::EE71 && aEntry == TAudioScript::EOpen) {
@@ -669,11 +682,14 @@ static TInt CaptureScript(TAudioScript::TEntry aEntry, TUint16* aVmParams) {
 	}
 }
 
-static TInt StartRecorder(TUint16 aMode, TUint16 aFlag) {
+static TInt StartRecorder(TUint16 aMode, TUint16 aFlag, TDspCaptureInput aInput) {
+	if (TUint(aInput) > EDspStereoHeadsetMic)
+		return KErrArgument;
 	TInt r = SelectAudioModel();
 	if (r != KErrNone)
 		return r;
 	Pmb8876Assp::SetClockActive(EClockDsp, ETrue);
+	TheCaptureInput = aInput;
 	TheCaptureFlag = aFlag;
 	TUint16 start[7] = { aMode };
 	r = CaptureScript(TAudioScript::EClose, NULL);
@@ -681,7 +697,7 @@ static TInt StartRecorder(TUint16 aMode, TUint16 aFlag) {
 		r = CaptureScript(TAudioScript::EOpen, start + 1);
 	if (r == KErrNone) {
 		if (aFlag == KPcmCaptureFlag)
-			start[1] = 0x7fff;
+			start[1] = KPcmRecordGain;
 		DSP_COM_CLEAR = aFlag;
 		r = DspCommand(2, KConfAux, start, 7);
 	}
@@ -691,15 +707,22 @@ static TInt StartRecorder(TUint16 aMode, TUint16 aFlag) {
 }
 
 EXPORT_C TInt Pmb8876Dsp::OpenCapture() {
-	const TUint16 KPcmRecord = 0x10;
-	return StartRecorder(KPcmRecord, KPcmCaptureFlag);
+	return OpenCapture(EDspInternalMic);
+}
+
+EXPORT_C TInt Pmb8876Dsp::OpenCapture(TDspCaptureInput aInput) {
+	return StartRecorder(KPcmRecord, KPcmCaptureFlag, aInput);
 }
 
 EXPORT_C TInt Pmb8876Dsp::OpenAmrCapture(TDspAmrMode aMode) {
+	return OpenAmrCapture(aMode, EDspInternalMic);
+}
+
+EXPORT_C TInt Pmb8876Dsp::OpenAmrCapture(TDspAmrMode aMode, TDspCaptureInput aInput) {
 	if (TUint(aMode) > EDspAmr1220)
 		return KErrArgument;
 	const TUint16 KAmrRecord = 0x0100;
-	return StartRecorder(KAmrRecord | (aMode << 12), KAmrCaptureFlag);
+	return StartRecorder(KAmrRecord | (aMode << 12), KAmrCaptureFlag, aInput);
 }
 
 EXPORT_C TInt Pmb8876Dsp::ReadAmrFrame(TDes8& aFrame) {
@@ -748,10 +771,11 @@ EXPORT_C TInt Pmb8876Dsp::CloseCapture() {
 	NotifyCapture(NULL);
 	const TUint16 off = 0;
 	TInt r = DspCommand(2, KConfAux, &off, 1);
-	TInt close = CaptureScript(TAudioScript::EClose, NULL);
+	TInt close = ThePlaybackOpen ? KErrNone : CaptureScript(TAudioScript::EClose, NULL);
 	DSP_COM_CLEAR = TheCaptureFlag;
 	TheCaptureFlag = 0;
-	Pmb8876Assp::SetClockActive(EClockDsp, EFalse);
+	if (!ThePlaybackOpen)
+		Pmb8876Assp::SetClockActive(EClockDsp, EFalse);
 	return r == KErrNone ? close : r;
 }
 
@@ -796,6 +820,9 @@ EXPORT_C TInt Pmb8876Dsp::SetStereoWidening(TBool aEnabled) {
 }
 
 EXPORT_C void Pmb8876Dsp::SetMediaOutput(TDspMediaOutput aOutput) {
+	if (TUint(aOutput) >= EDspMediaOutputCount || TheRequestedOutput == aOutput)
+		return;
+	InterruptMidi(KErrDisconnected);
 	TheRequestedOutput = aOutput;
 }
 
@@ -913,33 +940,51 @@ EXPORT_C TInt Pmb8876Dsp::OpenStereoOverlay() {
 }
 
 EXPORT_C TInt Pmb8876Dsp::OpenHandsetSpeech() {
+	if (!TheUpload)
+		InterruptMidi(KErrInUse);
 	TInt r = SelectAudioModel();
 	if (r != KErrNone)
 		return r;
 	TheRoute = EHandsetSpeech;
-	TheOutput = EDspLoudspeaker;
+	TBool headset = TheRequestedOutput == EDspMonoHeadset || TheRequestedOutput == EDspStereoHeadset;
+	TheOutput = headset ? TheRequestedOutput : EDspLoudspeaker;
 	TheOutputRate = KFreq8;
 	ThePlaybackOpen = ETrue;
 	if (TheModel == TAudioScript::EE71)
 		AcquirePins();
 	Pmb8876Assp::SetClockActive(EClockDsp, ETrue);
 	r = RunScript(TAudioScript::EOpen);
-	if (r == KErrNone && (TheJobs.UpdateSelector(0x201c) < 0 || TheJobs.UpdateSelector(0x4004) < 0))
+	TUint receiveJob = headset ? KSpeechToneJob : 0x4004;
+	if (r == KErrNone && (TheJobs.UpdateSelector(0x201c) < 0 || TheJobs.UpdateSelector(receiveJob) < 0))
 		r = KErrNotSupported;
 	if (r != KErrNone)
 		CloseHandsetSpeech();
 	return r;
 }
 
+EXPORT_C TInt Pmb8876Dsp::OpenSpeechCapture() {
+	if (!ThePlaybackOpen || TheRoute != EHandsetSpeech)
+		return KErrNotReady;
+	if (TheCaptureFlag)
+		return KErrInUse;
+	const TUint16 start[7] = { KPcmRecord, KPcmRecordGain };
+	DSP_COM_CLEAR = KPcmCaptureFlag;
+	TInt r = DspCommand(2, KConfAux, start, 7);
+	if (r == KErrNone)
+		TheCaptureFlag = KPcmCaptureFlag;
+	return r;
+}
+
 EXPORT_C TInt Pmb8876Dsp::CloseHandsetSpeech() {
 	if (!ThePlaybackOpen || TheRoute != EHandsetSpeech)
 		return KErrNotReady;
+	TInt capture = TheCaptureFlag ? CloseCapture() : KErrNone;
 	TInt r = RunScript(TAudioScript::EClose);
 	if (TheModel == TAudioScript::EE71)
 		ReleasePins();
 	ThePlaybackOpen = EFalse;
 	Pmb8876Assp::SetClockActive(EClockDsp, EFalse);
-	return r;
+	return capture != KErrNone ? capture : r;
 }
 
 EXPORT_C TInt Pmb8876Dsp::OpenReceiver() {
@@ -1166,9 +1211,9 @@ EXPORT_C TInt Pmb8876Dsp::SetTone(TInt aFirst, TInt aSecond, TInt aThird) {
 EXPORT_C TInt Pmb8876Dsp::SetTone(TInt aFirst, TInt aSecond, TInt aThird, TInt aGainQ15) {
 	if (aGainQ15 < 0 || aGainQ15 > 32768)
 		return KErrArgument;
-	if (!ThePlaybackOpen || TheRoute == EReceiverPcm || TheRoute == EHandsetSpeech || (TheWait && TheWait->iOpening))
+	if (!ThePlaybackOpen || TheRoute == EReceiverPcm || (TheWait && TheWait->iOpening))
 		return KErrNotReady;
-	TInt selector = TheJobs.UpdateSelector(7);
+	TInt selector = TheJobs.UpdateSelector(TheRoute == EHandsetSpeech ? KSpeechToneJob : 7);
 	if (selector < 0)
 		return selector;
 	TUint16 words[10];
