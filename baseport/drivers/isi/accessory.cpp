@@ -1,5 +1,4 @@
 #include <pmic.h>
-#include <accessory.h>
 #include "isi.h"
 
 const TUint8 KResourceAccessory = 0x1C;
@@ -38,6 +37,7 @@ private:
 void DAccessoryServer::AccessoryChanged(TAny* aServer) {
 	DAccessoryServer& self = *static_cast<DAccessoryServer*>(aServer);
 	TWiredAccessory accessory = PhyWas::State().iAccessory;
+	MdaifAccessoryChanged(accessory);
 	TBool headset = accessory == EWiredMono || accessory == EWiredStereo || accessory == EWiredMusic;
 	TUint8 type = headset ? 1 : KAccessoryNone;
 	if (self.iState[0] == type)

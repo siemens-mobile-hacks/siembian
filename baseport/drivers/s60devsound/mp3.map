@@ -1,0 +1,4 @@
+Mp3Controller {
+	global: ImplementationGroupProxy;
+	local: *;
+};

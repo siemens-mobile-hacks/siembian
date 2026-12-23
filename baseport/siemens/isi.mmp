@@ -18,7 +18,7 @@ userinclude ../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/include/kernel
 sourcepath ../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/kernel
 source sha256.cpp
 sourcepath			../drivers/isi
-source				isi.cpp isc.cpp mtc.cpp nameservice.cpp phoneinfo.cpp time.cpp energy.cpp lights.cpp accessory.cpp audio.cpp tone.cpp equalizer.cpp split_eq.cpp mdaif.cpp simcard.cpp simhistory.cpp simalpha.cpp simadn.cpp simsmsp.cpp sat.cpp sms.cpp simsms.cpp sim.cpp selftest.cpp network.cpp call.cpp
+source				isi.cpp isc.cpp mtc.cpp nameservice.cpp phoneinfo.cpp time.cpp energy.cpp lights.cpp accessory.cpp audio.cpp tone.cpp equalizer.cpp mdaif.cpp simcard.cpp simhistory.cpp simalpha.cpp simadn.cpp simsmsp.cpp sat.cpp sms.cpp simsms.cpp sim.cpp selftest.cpp network.cpp call.cpp
 
 library				VariantTarget(ecust,lib)
 library				VariantTarget(power,lib)

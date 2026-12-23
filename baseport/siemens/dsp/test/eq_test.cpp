@@ -2,10 +2,17 @@
 #include <pmb8876_dsp.h>
 #include <siemens_board.h>
 #include "stereo_capture.h"
-#include "../audio_script.h"
+#include "filter_script.h"
 
 #include "rate_change.h"
+#include "../equalizer_module.h"
 #include "../../../drivers/isi/split_history.h"
+
+#ifdef DSP_JTAB_MODULES
+const TBool KStockOnly = EFalse;
+#else
+const TBool KStockOnly = ETrue;
+#endif
 
 static TPcmRateChange TheRateChange;
 static TDynamicDfcQue* TheQueue;
@@ -24,9 +31,18 @@ static TUint16 ThePcm[KDspPcmWords];
 
 enum TPhase {
 	EBypass, EImpulse, EHold, EClear, EStereo, ERestore, ESoftBass, EDspBass, ESoftMid, EDspMid,
-	EFiveBands, EResidual, ESoftStereo, EResidualStereo, EHeadroom, ETail, EEnd
+	EFiveBands, EResidual, ESoftStereo, EResidualStereo, EHeadroom, ETail,
+	ECascade, ECascadeStereo, EWideStereo, EWideMono, EWideProfile, EWidePair, EEnd
 };
 static TPhase ThePhase;
+static TInt TheTrial;
+struct TTrial {
+	TInt iMask;
+	TBool iQuiet;
+};
+static const TTrial KTrials[] = {
+	{ 0, EFalse }, { 7, EFalse }, { 31, EFalse }, { 63, EFalse }, { 63, ETrue }
+};
 const TInt KBlocksPerTone = 15;
 const TInt KBlocksPerPhase = 3 * KBlocksPerTone;
 const TInt KSweepBlocks = 9 * KBlocksPerTone;
@@ -102,7 +118,156 @@ static TInt ConfigureEffects(TPhase aPhase, TBool aSplit) {
 	return TheFit.Fit(gains);
 }
 
+struct TCascade {
+	TInt16 iScaled[3][6];
+	TInt16 iExtra[2][5];
+};
+
+static TInt ConfigureCascade(TPhase aPhase) {
+	static const TCascade KProfiles[] = {
+		{
+			{
+				{ 16384, -16756, -32640, 16661, 32514, 16852 },
+				{ 9235, -28502, -32266, 28196, 31793, 28834 },
+				{ 9183, -29912, -30710, 27491, 29091, 32758 }
+			}, {
+				{ -24952, -23794, 23310, 20642, 32760 },
+				{ 5086, 5720, 5376, 11426, 32760 }
+			}
+		}, {
+			{
+				{ 16333, -16989, -32640, 16941, 32514, 17038 },
+				{ 9606, -27129, -32266, 26538, 31793, 27745 },
+				{ 7993, -31155, -30710, 29997, 29091, 32758 }
+			}, {
+				{ -21892, -23794, 16371, 20642, 32760 },
+				{ 6519, 5720, 15432, 11426, 32760 }
+			}
+		}
+	};
+	const TCascade& profile = KProfiles[aPhase - ECascade];
+	TInt jobs = TheE71 ? 2 : 4;
+	TInt words = TheE71 ? 10 : 5;
+	TUint16 code[112] = {};
+	TInt mask = KTrials[TheTrial].iMask;
+	TInt pc = TAudioScript::ESetVolume + 1;
+	code[TAudioScript::EOpen] = pc;
+	code[pc++] = 0;
+	code[pc++] = (5 + jobs + (mask ? 2 : 0)) << 10;
+	code[pc++] = (EJTabReset << 9) | 1;
+	code[pc++] = 0x6021;
+	code[pc++] = (EJTabBank << 9) | 1;
+	code[pc++] = 1;
+	if (mask) {
+		for (TInt side = 0; side < 2; ++side) {
+			code[pc++] = (EDConfJTab << 9) | 2;
+			code[pc++] = 0x6064 + side;
+			code[pc++] = mask;
+		}
+	}
+	for (TInt side = 0; side < 2; ++side) {
+		code[pc++] = (EDConfJTab << 9) | 21;
+		code[pc++] = 0x6059 + side;
+		code[pc++] = 0;
+		memcpy(code + pc, profile.iScaled, sizeof(profile.iScaled));
+		pc += 18;
+		code[pc++] = 0;
+	}
+	for (TInt i = 0; i < jobs; ++i) {
+		code[pc++] = (EDConfJTab << 9) | (words + 1);
+		code[pc++] = (TheE71 ? 0x600a : 0x600d) + i;
+		memcpy(code + pc, profile.iExtra[i / 2], words * sizeof(TInt16));
+		pc += words;
+	}
+	code[pc++] = (EDConfJTab << 9) | 2;
+	code[pc++] = 0x6006;
+	code[pc++] = 0;
+
+	return RunFilterScript(code, pc);
+}
+
+static TInt ConfigureWideProfile() {
+	static const TUint16 KBass[] = {
+		TUint16(-16756), TUint16(-32640), 16661, 32514, 16852,
+		TUint16(-28502), TUint16(-32266), 28196, 31793, 28834
+	};
+	static const TUint16 KHigh[] = {
+		20704, TUint16(-29912), TUint16(-30710), 27491, 29091, 32758,
+		8192, TUint16(-24952), TUint16(-23794), 23310, 20642, 32760,
+		8192, 5086, 5720, 5376, 11426, 32760
+	};
+	TUint16 code[90] = {};
+	TInt pc = TAudioScript::ESetVolume + 1;
+	code[TAudioScript::EOpen] = pc;
+	code[pc++] = 0;
+	code[pc++] = 5 << 10;
+	code[pc++] = (EJTabReset << 9) | 1;
+	code[pc++] = 0x6021;
+	code[pc++] = (EJTabBank << 9) | 1;
+	code[pc++] = 0;
+	code[pc++] = (EDConfJTab << 9) | 11;
+	code[pc++] = 0x6051;
+	memcpy(code + pc, KBass, sizeof(KBass));
+	pc += 10;
+	code[pc++] = (EDConfJTab << 9) | 21;
+	code[pc++] = 0x6059;
+	code[pc++] = 0;
+	memcpy(code + pc, KHigh, sizeof(KHigh));
+	pc += 18;
+	code[pc++] = 0;
+	code[pc++] = (EDConfJTab << 9) | 2;
+	code[pc++] = 0x6006;
+	code[pc++] = 0;
+	return RunFilterScript(code, pc);
+}
+
+static TInt ConfigureWideBass(TBool aStereo) {
+	const TUint16 KScript[] = {
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		21, 0, 0, 0, 0,
+		0, 5 << 10,
+		(EJTabReset << 9) | 1, 0x6021,
+		(EJTabBank << 9) | 1, TUint16(aStereo),
+		(EDConfJTab << 9) | 11, 0x6051,
+		TUint16(-32513), TUint16(-32640), 32261, 32514, 32767,
+		0, 0, 0, 0, 32767,
+		(EDConfJTab << 9) | 1, 0x6002,
+		(EDConfJTab << 9) | 2, 0x6006, 0
+	};
+	return RunFilterScript(KScript, sizeof(KScript) / sizeof(TUint16));
+}
+
 static TInt Configure(TPhase aPhase) {
+	if (KStockOnly && aPhase != ECascade) {
+		static const TUint16 KBypass[] = {
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+			21, 0, 0, 0, 0,
+			0, 3 << 10,
+			(EJTabReset << 9) | 1, 0x6021,
+			(EJTabBank << 9) | 1, 1,
+			(EDConfJTab << 9) | 2, 0x6006, 0
+		};
+		return RunFilterScript(KBypass, sizeof(KBypass) / sizeof(TUint16));
+	}
+	if (aPhase == EWidePair) {
+		static const TUint16 KScript[] = {
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+			21, 0, 0, 0, 0,
+			0, 5 << 10,
+			(EJTabReset << 9) | 1, 0x6021,
+			(EJTabBank << 9) | 1, 1,
+			(EDConfJTab << 9) | 8, 0x6000 | Equalizer::KJob, 0, 2048, 0xfc00, 2048, 0xfc00, 2048, 1,
+			(EDConfJTab << 9) | 1, 0x6002,
+			(EDConfJTab << 9) | 2, 0x6006, 0
+		};
+		return RunFilterScript(KScript, sizeof(KScript) / sizeof(TUint16));
+	}
+	if (aPhase == EWideProfile)
+		return ConfigureWideProfile();
+	if (aPhase == EWideStereo || aPhase == EWideMono)
+		return ConfigureWideBass(aPhase == EWideStereo);
+	if (aPhase == ECascade || aPhase == ECascadeStereo)
+		return ConfigureCascade(aPhase);
 	TUint16 job[] = {
 		21, 0x60d9, 0,
 		0x2000, 0, 0, 0, 0, 0x7fff,
@@ -183,8 +348,40 @@ static void Sweep(TPhase aPhase) {
 		leftAngle = 0;
 		rightAngle = 0;
 	}
-	TBool stereo = aPhase >= ESoftStereo;
+	static const TInt KHz[] = { 0, 30, 60, 180, 240, 880, 3500, 10000, 16000 };
 	TInt tone = TheBlock / KBlocksPerTone;
+	if (aPhase == EWidePair) {
+		if (TheBlock >= KSweepBlocks) {
+			memclr(ThePcm, sizeof(ThePcm));
+			return;
+		}
+		TUint32 left = (TUint64(KHz[tone]) << 32) / 48000;
+		TUint32 right = (TUint64(KHz[tone ? 9 - tone : 0]) << 32) / 48000;
+		for (TInt i = 0; i < KDspPcmWords; i += 2) {
+			ThePcm[i] = Sine(leftAngle);
+			ThePcm[i + 1] = Sine(rightAngle);
+			leftAngle += left;
+			rightAngle += right;
+		}
+		if (TheBlock == 3)
+			ThePcm[0] = 12000;
+		return;
+	}
+	if (aPhase >= EWideStereo) {
+		TBool paired = aPhase == EWideStereo;
+		TInt hz = aPhase == EWideProfile ? KHz[tone] : 30 << tone;
+		TUint32 step = (TUint64(hz) << 32) / 48000;
+		for (TInt i = 0; i < KDspPcmWords; ++i) {
+			ThePcm[i] = Sine(leftAngle);
+			if (paired)
+				ThePcm[++i] = 0;
+			leftAngle += step;
+		}
+		if (!hz && TheBlock == 3)
+			ThePcm[0] = 12000;
+		return;
+	}
+	TBool stereo = aPhase >= ESoftStereo && aPhase != ECascade;
 	TInt leftHz;
 	TInt rightHz = 0;
 	TInt leftGain = 1;
@@ -197,7 +394,6 @@ static void Sweep(TPhase aPhase) {
 		leftGain = tone >= 7 ? 8 : 2;
 		rightGain = tone >= 7 ? 8 : 4;
 	} else if (aPhase >= EFiveBands) {
-		static const TInt KHz[] = { 0, 30, 60, 180, 240, 880, 3500, 10000, 16000 };
 		leftHz = KHz[tone];
 	} else {
 		leftHz = (aPhase <= EDspBass ? 30 : 440) << tone;
@@ -212,6 +408,10 @@ static void Sweep(TPhase aPhase) {
 	}
 	if (aPhase >= EFiveBands && TheBlock == 3)
 		ThePcm[stereo ? 1 : 0] = stereo ? -24000 : 12000;
+	if (aPhase == ECascade && KTrials[TheTrial].iQuiet) {
+		for (TInt i = 0; i < KDspPcmWords; i += 2)
+			ThePcm[i] = TInt16(ThePcm[i]) / 16;
+	}
 	if (aPhase == EResidual || aPhase == EResidualStereo || aPhase == EHeadroom) {
 		if (!TheBlock)
 			TheReference.Reset();
@@ -538,18 +738,22 @@ static void SendStock(TAny*) {
 
 static void Send(TAny*) {
 	TPhase phase = ThePhase;
-	TInt blocks = (phase >= EFiveBands && phase < ETail) ? KSweepBlocks : KBlocksPerPhase;
+	TBool sweep = (phase >= EFiveBands && phase < ETail) || phase == ECascade ||
+		phase == ECascadeStereo || phase == EWideProfile || phase == EWidePair;
+	TInt blocks = sweep ? KSweepBlocks : KBlocksPerPhase;
+	if (phase == EWidePair)
+		blocks += KBlocksPerTone;
 	TInt r = KErrNone;
 	if (phase != EEnd) {
 		if (!TheRetries) {
 			if (!TheBlock) {
 				Fill(EFalse);
 				if (phase == ESoftBass || phase == ESoftMid || phase == EFiveBands || phase == ESoftStereo)
-					r = ConfigureEffects(phase, phase == EFiveBands || phase == ESoftStereo);
+					r = ConfigureEffects(phase, !KStockOnly && (phase == EFiveBands || phase == ESoftStereo));
 			}
 			if (phase == EImpulse && TheBlock == blocks - 10)
 				Fill(ETrue);
-			if (r == KErrNone && phase >= ESoftBass && phase < ETail)
+			if (r == KErrNone && phase >= ESoftBass && phase != ETail)
 				Sweep(phase);
 			if (r == KErrNone)
 				r = Pmb8876Dsp::PreparePlayback(0, ThePcm, KDspPcmWords);
@@ -568,17 +772,35 @@ static void Send(TAny*) {
 		if (r == KErrNone) {
 			if (++TheBlock == blocks) {
 				TheBlock = 0;
-				ThePhase = TPhase(phase + 1);
+				if (!KStockOnly) {
+					ThePhase = TPhase(phase + 1);
+				} else if (phase == EBypass) {
+					ThePhase = EFiveBands;
+				} else if (phase == EFiveBands) {
+					ThePhase = ECascade;
+				} else if (phase == ECascade) {
+					if (++TheTrial == TInt(sizeof(KTrials) / sizeof(KTrials[0])))
+						ThePhase = ETail;
+				} else {
+					ThePhase = EEnd;
+				}
 			}
 			Pmb8876Dsp::NotifyPlayback(0, TheReady);
 			return;
 		}
 	}
 	TInt close = Pmb8876Dsp::ClosePlayback();
+#ifdef DSP_JTAB_MODULES
+	if (close == KErrNone) {
+		TInt release = Equalizer::KModule.SetInstalled(EFalse);
+		if (r == KErrNone)
+			r = release;
+	}
 	if (r == KErrNone && close == KErrNone) {
 		OpenStock(48000);
 		return;
 	}
+#endif
 	Kern::Printf("EQ regression result %d", r == KErrNone ? close : r);
 }
 
@@ -629,8 +851,32 @@ static void Opened(TInt aResult) {
 	Send(NULL);
 }
 
+#ifdef DSP_JTAB_MODULES
+static TInt CheckInstallation() {
+	TInt r = Equalizer::KModule.SetInstalled(ETrue);
+	if (r != KErrNone)
+		return r;
+	if (Equalizer::KModule.SetInstalled(ETrue) != KErrInUse)
+		return KErrCorrupt;
+	r = Equalizer::KModule.SetInstalled(EFalse);
+	if (r != KErrNone)
+		return r;
+	TDspJTabModule conflict = Equalizer::KModule;
+	++conflict.iEntry;
+	if (conflict.SetInstalled(ETrue) != KErrInUse)
+		return KErrCorrupt;
+	return Equalizer::KModule.SetInstalled(ETrue);
+}
+#endif
+
 static void Start(TAny*) {
-	TInt r = Pasic::SetSampleRate(EPasicAdc, 3);
+	TInt r = KErrNone;
+#ifdef DSP_JTAB_MODULES
+	r = CheckInstallation();
+	Kern::Printf("EQ stereo module load %d", r);
+#endif
+	if (r == KErrNone)
+		r = Pasic::SetSampleRate(EPasicAdc, 3);
 	if (r == KErrNone)
 		r = Pmb8876Dsp::SetPlaybackVolume(10, 0);
 	if (r == KErrNone)

@@ -129,6 +129,36 @@ static void SendVoice(TAny* aBuffer) {
 	Kern::Printf("PCM rate regression result %d", r);
 }
 
+static TInt OpenSecondary() {
+	const TInt rates[] = { 8000, 16000, 22050, 24000, 32000, 44100, 48000 };
+	for (TUint i = 0; i < sizeof(rates) / sizeof(rates[0]); ++i) {
+		TInt rate = rates[i];
+		if (TheRate == 44100 ? rate == 22050 : rate == 8000 || rate == 48000)
+			continue;
+		TInt result = Pmb8876Dsp::OpenPlayback(1, rate);
+		if (result != KErrInUse) {
+			Kern::Printf("Unexpected PCM1 admission at %d over %d Hz: %d", rate, TheRate, result);
+			if (result == KErrNone)
+				Pmb8876Dsp::ClosePlayback(1);
+			return KErrCorrupt;
+		}
+	}
+	return Pmb8876Dsp::OpenPlayback(1, TheRate == 44100 ? 22050 : 48000);
+}
+
+static TInt CloseChannel(TUint aChannel) {
+	TInt r = Pmb8876Dsp::ClosePlayback(aChannel);
+	if (r != KErrNone)
+		return r;
+	Pmb8876Dsp::NotifyPlayback(aChannel, TheVoice);
+	TBool queued = TheVoice->Queued();
+	Pmb8876Dsp::NotifyPlayback(aChannel, NULL);
+	TheVoice->Cancel();
+	if (queued || Pmb8876Dsp::PlaybackReady(aChannel))
+		return KErrCorrupt;
+	return KErrNone;
+}
+
 static void Send(TAny*) {
 	TBool left = TheBlock < 210 || TheBlock >= 255;
 	TBool right = TheBlock >= 45 && TheBlock < 300;
@@ -142,7 +172,7 @@ static void Send(TAny*) {
 	}
 	TInt r = KErrNone;
 	if (TheBlock == 45) {
-		r = Pmb8876Dsp::OpenPlayback(1, TheRate == 44100 ? 22050 : 48000);
+		r = OpenSecondary();
 		if (TheRate == 44100 && r == KErrNone && Pmb8876Dsp::WritePlayback(1, TheLeft, KDspPcmWords) != KErrArgument)
 			r = KErrCorrupt;
 		if (r == KErrNone && (Pmb8876Dsp::OpenPlayback(0, TheRate) != KErrInUse ||
@@ -179,7 +209,7 @@ static void Send(TAny*) {
 		if (r == KErrNone && Pmb8876Dsp::WritePlayback(0, TheRight, KDspPcmWords) != KErrInUse)
 			r = KErrCorrupt;
 		if (r == KErrNone)
-			r = Pmb8876Dsp::ClosePlayback(0);
+			r = CloseChannel(0);
 	} else if (TheBlock == 255) {
 		r = Pmb8876Dsp::OpenPlayback(0, TheRate);
 		if (r == KErrNone && Pmb8876Dsp::PublishPlayback(0) != KErrNotReady)
@@ -187,7 +217,7 @@ static void Send(TAny*) {
 	} else if (TheBlock == 300) {
 		Pmb8876Dsp::NotifyPlayback(1, TheReady);
 		TBool queued = TheReady->Queued();
-		r = Pmb8876Dsp::ClosePlayback(1);
+		r = CloseChannel(1);
 		TheReady->Cancel();
 		if (!queued)
 			r = KErrNotReady;
@@ -258,6 +288,15 @@ static void Start(TAny*) {
 		TheRight[2 * i + 1] = KWave[(TheRate == 44100 ? i : 2 * i) % 20] * rightScale / 8;
 	}
 	TInt r = Pmb8876Dsp::SetPlaybackVolume(e71 ? 15 : 10, 0);
+	if (r == KErrNone && e71 && TheRate == 44100) {
+		r = Pmb8876Dsp::OpenPlayback(0, TheRate);
+		if (r == KRequestPending) {
+			r = CloseChannel(0);
+		} else if (r == KErrNone) {
+			Pmb8876Dsp::ClosePlayback(0);
+			r = KErrCorrupt;
+		}
+	}
 	if (r == KErrNone)
 		r = Pmb8876Dsp::OpenPlayback(0, TheRate);
 	if (r != KRequestPending)

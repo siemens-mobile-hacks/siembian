@@ -8,6 +8,8 @@ standby constraints, hardware evidence and diagnostic tests.
 ## Build on Linux
 
 Requires g++ with 32-bit support, Arm GNU Toolchain 14.2 (`arm-none-eabi`), Python 3, Perl, GNU Make, curl and xxd.
+The speaker driver also needs `teak-assembler` from
+<https://github.com/siemens-mobile-hacks/teakra> on PATH.
 
 ```sh
 git clone --recurse-submodules https://github.com/siemens-mobile-hacks/siembian.git
@@ -170,12 +172,13 @@ export SIMBA_DONOR=/path/to/RM-170
 tools/build-hybrid.sh --rm170
 ```
 
-RM-170 builds use native playback by default. To force the original
-48 kHz media mixer, run `tools/build-hybrid.sh --rm170-48k`. Both
-commands write the same image, `build/simba-hybrid-rm170-sg2-16m.bin`
-on a 16 MiB board. They use the DSP and ISI drivers from the kernel
-build. After changing those drivers, refresh them before rebuilding
-the image.
+The RM-170 image uses Simba DevSound. The build recompiles DSP and
+ISI drivers under `build/hybrid-rm170` and verifies the linked audio
+components. `--rm170-donor` restores the previous Nokia comparison with
+native playback adaptations. `--rm170-48k` selects the original 48 kHz
+mixer. All three write `build/simba-hybrid-rm170-sg2-16m.bin` on a
+16 MiB board. The two donor builds reuse the kernel drivers. Refresh
+those after driver changes.
 
 ```sh
 python3 tools/mmpbuild.py build -I baseport/siemens baseport/siemens/dsp.mmp baseport/siemens/isi.mmp
@@ -239,16 +242,82 @@ headset detection, routing and button handling.
 
 The RM-170 recorder needs the D: RAM drive. Rebuild the kernel drivers
 with `tools/build-kernel.sh` to include `medint.pdd`. The stock app saves
-AMR-NB files under `C:\Data\Sounds\Digital`. Both mixer builds include
+AMR-NB files under `C:\Data\Sounds\Digital`. The default uses DevSoundAudioInput for final frames. Both donor builds include
 the [AMR controller adaptation](MICROPHONE.md#rm-170-voice-recorder)
 for complete frames on stop. With the original 48 kHz mixer, run
 `python3 tools/test-rm170-native.py build/simba-hybrid-rm170-sg2-16m.bin --amr-only`.
 
 #### Native playback
 
-Check the default 16 MiB build with the Python Unicorn package installed.
+The [native audio study](AUDIO_NATIVE.md) covers rate selection and donor patches.
+The [DevSound implementation plan](DEVSOUND.md#implementation-plan) tracks
+the source-built DevSound endpoint in the stock MMF host and its separate
+`simbaplayback.exe` mixer. These standalone tests
+use the RM-170 donor and NumPy. Run them sequentially on EL71. They share
+`build/audio/` and omit the native and AMR binary adaptations.
 
 ```sh
+tools/build-hybrid.sh --rm170-streams-test donor
+tools/build-hybrid.sh --rm170-streams-test simba
+tools/build-hybrid.sh --rm170-session-test
+tools/build-hybrid.sh --rm170-effects-test simba
+tools/build-hybrid.sh --rm170-speech-test
+tools/test-audio.sh history
+tools/build-hybrid.sh --rm170-wired-test
+tools/build-hybrid.sh --rm170-record-test simba
+tools/build-hybrid.sh --rm170-tone-test simba
+tools/build-hybrid.sh --rm170-decoder-test
+tools/build-hybrid.sh --rm170-native-test simba
+tools/build-hybrid.sh --rm170-position-test simba-player
+```
+
+Use `tools/build-hybrid.sh --rm170-simba` to build a standalone
+S60 image in `build/audio/test.bin` with the same server and no
+native playback or AMR controller adaptations. This uses the regular
+S60 startup. The next standalone audio test overwrites the image.
+Stock Camera saved H.263 and AMR-NB on E71. DevSound accounts for
+the [RM-170 controller preroll](MICROPHONE.md#video-capture-preroll)
+when the client selects the video AMR recording preference. The source-built
+[recording input](MICROPHONE.md#voice-recorder-with-simba-devsound)
+flushed the final AMR block on Stop, Pause then Stop and timeout.
+
+The [speech test](DEVSOUND.md#handset-speech-handoff) opens the Siemens
+handset call route during media playback and checks preemption and
+restart. It drives the audio boundary directly. The ISI call service
+cannot establish a GSM call yet.
+
+The record test uses the stock speech encoder interface to select all
+eight AMR-NB rates and replay a 5.15 kbit/s clip. It cancels during
+video preroll, reopens and checks the first frame times for both the
+camera and recorder profiles in one client. It needs FFmpeg to
+decode and check the recordings.
+The [wired test](ACCESSORIES.md#wired-pcm-regression) boots with an
+HHS-150, changes volume, unplugs during playback, restarts on the speaker
+and checks the HHS-100/110 mono mix. It checks accessory notifications,
+the selected PASIC path and the recorded signal on EL71 and E71.
+The tone test checks single and dual tones, DTMF and a sequence on both
+speaker channels. The streams tests check admission and simultaneous tones. The session
+test taps PMIC stereo to check native and mixed rates, channel separation,
+pause, final position and a live 6 dB boost at 910 Hz. Simba accepts the
+E50 five-band equalizer through the stock DevSound custom interface at
+44.1 and 48 kHz. Playback clients share the [media equalizer](E50_EQ.md).
+Run `tools/build-hybrid.sh --rm170-eq-test donor` and then
+`tools/build-hybrid.sh --rm170-eq-test simba` to compare update rights,
+notifications and the response of both streams.
+The standalone MP3 decoder test uses FFmpeg and xxd
+to generate two short stereo fixtures. Run
+`tools/build-hybrid.sh --rm170-position-test simba` to check direct
+SetPosition during playback. The [Simba MP3 plug-in](DEVSOUND.md#active-mp3-seek-in-simba)
+uses the Nokia controller through its factory and flushes queued audio
+on an active seek. The stock player uses Stop, SetPosition and Play.
+
+The [mixer and resampler plan](AUDIO_MIXER.md) prioritizes Siemens DSP
+mixing and rate conversion, with ARM926 fallback for unsupported routes.
+
+Check the donor adaptations on a 16 MiB build with Python Unicorn installed.
+
+```sh
+tools/build-hybrid.sh --rm170-donor
 python3 tools/test-rm170-native.py build/simba-hybrid-rm170-sg2-16m.bin
 ```
 
@@ -266,6 +335,8 @@ Audio tests and standalone builds share one locked directory, `build/audio/`
 by default. Set `SIMBA_AUDIO_TEST_DIR` to override it. Each run replaces
 `test.bin`. Keep the bootstrap, host tools and link libraries in `build/`.
 Do not flash the emulator image to a handset.
+
+#### Nokia donor mixer
 
 The read-only MDAIF directory exposes media progress in entry 2.
 It advances by five for every 240 stereo frames released by the DSP
@@ -318,16 +389,23 @@ MIDI uses the independent DSP synthesizer. Its pitch and event timing
 follow the active PCM clock during mixed playback. Starting MIDI first
 keeps the speaker at 48 kHz when music joins.
 
-At 44.1 kHz the user EQ runs in software before the DSP. Bypassing
-it leaves the factory speaker script and ASP calibration active.
-Measure user EQ gain at the PCM input to the DSP. Speaker captures
+The [five-band DSP EQ](DSP_EQ.md) runs before the factory speaker
+jobs on compatible PCM0 streams at 44.1 and 48 kHz. The Simba
+server shares one [media profile](E50_EQ.md) across playback clients.
+An existing PCM1 overlay follows that profile in software.
+Bypass preserves the factory speaker script and ASP calibration.
+Use the isolated EQ test for gain measurements. Speaker captures
 include level-dependent factory processing and differ between rates.
 
-Run `tools/build-hybrid.sh --rm170-native-test` with ffmpeg available
-to build and boot the MMF regression. It checks the speaker rate,
+Run `tools/build-hybrid.sh --rm170-native-test` with ffmpeg and OpenSSL
+available to build and boot the MMF regression. It verifies that a generated
+OMA DRM file without rights fails with KErrCANoRights. It checks ID3 title delivery,
+the playback intent on an unrestricted MP3, the speaker rate,
 MIDI in both start orders, WAV alerts and simultaneous stereo MP3s
 in the combinations above. The host checks captured tones and
-durations. The Unicorn test exercises mixer selection, recovery and
+durations. With `--rm170-native-test simba` the host also compares
+the five-band response of the six stock Music Player presets with
+the expected relative gains. The Unicorn test exercises mixer selection, recovery and
 decoded frame conversion with simulated DevSound, HAL, IPC and decoder
 calls. Rebuild with `--rm170-native` after testing to restore regular
 startup.
@@ -341,6 +419,14 @@ NumPy to diagnose MP3 playback separately. Select one variant per run.
 | `64k` | 44.1 kHz | 64 kbit/s | native |
 | `48000` | 48 kHz | 128 kbit/s | native |
 | `original` | 44.1 kHz | 128 kbit/s | original 48 kHz |
+| `simba` | 44.1 kHz | 128 kbit/s | Simba |
+| `original-player` | 44.1 kHz | 128 kbit/s | original 48 kHz, stopped seek |
+| `simba-player` | 44.1 kHz | 128 kbit/s | Simba, stopped seek |
+
+Both `-player` variants use Stop, SetPosition and Play for the
+[Music Player sequence](DEVSOUND.md#music-player-versus-a-direct-controller-seek).
+The other variants call SetPosition directly. The original and Simba
+comparisons omit both native and AMR adaptations.
 
 The guest plays a 24 s reference, seeks to 17 s during a second
 playback, compares a 2 s track with a silence-padded copy, then

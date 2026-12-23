@@ -1,0 +1,11 @@
+target mmfdevsoundserver.dll
+targettype dll
+sourcepath .
+source server.cpp tone_job.cpp capture.cpp playback.cpp audio_decoder.cpp
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+library euser.lib
+deffile ./server.def
+uid 0x101f4549 0x101f4582
+capability all -tcb
+linkeroption gcce --version-script=baseport/drivers/s60devsound/server.map

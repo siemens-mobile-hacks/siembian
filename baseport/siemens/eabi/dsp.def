@@ -32,3 +32,14 @@ EXPORTS
 	_ZN10Pmb8876Dsp12CloseCaptureEv @ 31 NONAME
 	_ZN10Pmb8876Dsp14OpenAmrCaptureE11TDspAmrMode @ 32 NONAME
 	_ZN10Pmb8876Dsp12ReadAmrFrameER5TDes8 @ 33 NONAME
+	_ZN10Pmb8876Dsp19ChangeSecondaryRateEi @ 34 NONAME
+	_ZN10Pmb8876Dsp17OpenStereoOverlayEv @ 35 NONAME
+	_ZN10Pmb8876Dsp20SetPlaybackEqualizerERA5_Ki @ 36 NONAME
+	_ZN10Pmb8876Dsp20SetPlaybackEqualizerERA5_Ki17TDspEqualizerBank @ 37 NONAME
+	_ZN10Pmb8876Dsp7SetToneEiiii @ 38 NONAME
+	_ZN10Pmb8876Dsp14SetMediaOutputE15TDspMediaOutput @ 39 NONAME
+	_ZN10Pmb8876Dsp17SetStereoWideningEi @ 40 NONAME
+	_ZN10Pmb8876Dsp13ReadEqHistoryER13TDspEqHistory @ 41 NONAME
+	_ZN10Pmb8876Dsp14WriteEqHistoryERK13TDspEqHistory @ 42 NONAME
+	_ZN10Pmb8876Dsp17OpenHandsetSpeechEv @ 43 NONAME
+	_ZN10Pmb8876Dsp18CloseHandsetSpeechEv @ 44 NONAME

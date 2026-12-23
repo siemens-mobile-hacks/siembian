@@ -278,6 +278,7 @@ class Mmp:
 		self.userinclude = []
 		self.systeminclude = []
 		self.macros = []
+		self.linker_options = []
 		self.libraries = []
 		self.staticlibraries = []
 		self.firstlib = None
@@ -348,6 +349,8 @@ class Mmp:
 					for value in values]
 			elif keyword == "macro":
 				self.macros += values
+			elif keyword == "linkeroption" and values[0].lower() == "gcce":
+				self.linker_options += values[1:]
 			elif keyword == "library":
 				self.libraries += values
 			elif keyword == "staticlibrary":
@@ -448,6 +451,12 @@ def build_mmp(mmp, keep_going, output=None):
 	release = os.path.join(output, "urel") if standalone else RELEASE
 	objdir = os.path.join(output or BUILD, "obj", mmp.target)
 	os.makedirs(objdir, exist_ok=True)
+	modules = [s for s in mmp.sources if s.endswith(".teak.asm")]
+	if modules:
+		from teak_module import assemble_modules
+		assemble_modules(modules, objdir)
+		mmp.userinclude.insert(0, objdir)
+		mmp.sources = [s for s in mmp.sources if s not in modules]
 	objects = compile_all(mmp, kind, objdir, keep_going)
 
 	# e32abiv2implib.flm: an import library fronts a DLL (REQUESTEDTARGETEXT dll) unless LINKAS names one
@@ -490,6 +499,7 @@ def build_mmp(mmp, keep_going, output=None):
 		"-Ttext", "0x8000", "-Tdata", "0x400000",
 		"--default-symver", "-soname", link_as_versioned, "--entry", entry, "-u", entry, os.path.join(RELEASE, firstlib),
 		"-o", elf, "-Map", elf + ".map"]
+	command += mmp.linker_options
 	command += objects
 	if "stub" in kind:
 		command.append(os.path.join(RELEASE, kind["stub"]))

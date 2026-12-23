@@ -1,0 +1,4 @@
+RecordingInput {
+	global: NewRecordingInputL;
+	local: *;
+};

@@ -42,6 +42,80 @@ static void CheckPositionL(TPosition aGet, CAudioPlayer* aPlayer, TInt aExpected
 	}
 }
 
+class CMetadataEntry : public CBase {
+public:
+	HBufC* iName;
+	HBufC* iValue;
+};
+
+class MDrmCommands {
+public:
+	virtual TInt DisableAutomaticIntent(TBool aDisable) = 0;
+	virtual TInt ExecuteIntent(TInt aIntent) = 0;
+	virtual TInt EvaluateIntent(TInt aIntent) = 0;
+};
+
+static void CheckFileL(RLibrary& aLibrary, CAudioPlayer* aPlayer) {
+	typedef TInt (*TCount)(CAudioPlayer*, TInt&);
+	typedef CMetadataEntry* (*TEntry)(CAudioPlayer*, TInt);
+	typedef MDrmCommands* (*TDrm)(CAudioPlayer*);
+	TCount count = reinterpret_cast<TCount>(aLibrary.Lookup(30));
+	TEntry entry = reinterpret_cast<TEntry>(aLibrary.Lookup(24));
+	TDrm drm = reinterpret_cast<TDrm>(aLibrary.Lookup(27));
+	if (!count || !entry || !drm)
+		User::Leave(KErrNotSupported);
+
+	TInt entries = 0;
+	TInt result = count(aPlayer, entries);
+	RDebug::Print(_L("Metadata %d entries %d"), result, entries);
+	User::LeaveIfError(result);
+	TBool title = EFalse;
+	for (TInt i = 0; i < entries; ++i) {
+		CMetadataEntry* item = entry(aPlayer, i);
+		RDebug::Print(_L("Tag %S %S"), item->iName, item->iValue);
+		if (item->iName->CompareF(_L("title")) == 0 && *item->iValue == _L("Simba 44100"))
+			title = ETrue;
+		delete item;
+	}
+	MDrmCommands* rights = drm(aPlayer);
+	const TInt KPlay = 1;
+	TInt intent = rights ? rights->EvaluateIntent(KPlay) : KErrNotSupported;
+	RDebug::Print(_L("Evaluate play %d"), intent);
+	User::LeaveIfError(intent);
+	if (!title)
+		User::Leave(KErrCorrupt);
+}
+
+static void CheckPresetsL(TNewPlayer aNew) {
+	TAudioObserver music = TAudioObserver();
+	CAudioPlayer* track = OpenLC(aNew, _L("z:\\resource\\presets.mp3"), music, 0);
+	RLibrary library;
+	User::LeaveIfError(library.Load(_L("AudioEqualizerUtility.dll")));
+	CleanupClosePushL(library);
+	typedef CBase* (*TFactory)(CAudioPlayer*);
+	typedef void (*TApply)(CBase*, TInt);
+	TFactory create = reinterpret_cast<TFactory>(library.Lookup(16));
+	TApply apply = reinterpret_cast<TApply>(library.Lookup(4));
+	if (!create || !apply)
+		User::Leave(KErrNotSupported);
+
+	CBase* utility = create(track);
+	CleanupStack::PushL(utility);
+	track->Play();
+	User::After(900000);
+	for (TInt preset = 0; preset < 6; ++preset) {
+		apply(utility, preset);
+		User::After(800000);
+	}
+	TRAPD(result, apply(utility, 6));
+	if (result != KErrArgument)
+		User::Leave(KErrCorrupt);
+	CleanupStack::PopAndDestroy(utility);
+	WaitL(music);
+	CleanupStack::PopAndDestroy(&library);
+	CleanupStack::PopAndDestroy(track);
+}
+
 static void CheckL() {
 	RLibrary dll;
 	User::LeaveIfError(dll.Load(_L("MediaClientAudio.dll")));
@@ -51,10 +125,22 @@ static void CheckL() {
 	if (!create || !position)
 		User::Leave(KErrNotSupported);
 
+	const TInt KErrCANoRights = -17452;
+	TAudioObserver denied = TAudioObserver();
+	TRAPD(error,
+		OpenLC(create, _L("z:\\resource\\peer.dcf"), denied, 0);
+		CleanupStack::PopAndDestroy();
+	);
+	RDebug::Print(_L("Restricted MP3 open %d"), error);
+	if (error != KErrCANoRights)
+		User::Leave(KErrCorrupt);
+	CheckRateL(0);
+
 	_LIT(KMusic, "z:\\resource\\tone.mp3");
 	TAudioObserver music = TAudioObserver();
 	TAudioObserver midi = TAudioObserver();
 	CAudioPlayer* track = OpenLC(create, KMusic, music, 0);
+	CheckFileL(dll, track);
 	CAudioPlayer* note = OpenLC(create, _L("z:\\resource\\simbatest.mid"), midi, 10);
 	track->Play();
 	User::After(1500000);
@@ -142,6 +228,7 @@ static void CheckL() {
 	CleanupStack::PopAndDestroy(2);
 	User::After(500000);
 	CheckRateL(0);
+	CheckPresetsL(create);
 	CleanupStack::PopAndDestroy(&dll);
 }
 

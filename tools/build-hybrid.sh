@@ -16,7 +16,51 @@ if [ ! -d "${SIMBA_DONOR:-}" ]; then
 	exit 1
 fi
 audio_test=
+server=donor
 standalone=
+production=
+if [ "$#" -eq 1 ] && [ "$1" = --rm170 ]; then
+	production=yes
+	server=simba
+	standalone=--standalone
+	SIMBA_AUDIO_TEST_DIR=build/hybrid-rm170
+elif [ "$#" -eq 1 ] && [ "$1" = --rm170-donor ]; then
+	set -- --rm170
+elif [ "$#" -eq 1 ] && [ "$1" = --rm170-simba ]; then
+	server=simba
+	standalone=--standalone
+	set -- --rm170
+elif [ "$#" -eq 1 ] && { [ "$1" = --rm170-wired-test ] || [ "$1" = --rm170-speech-test ]; }; then
+	audio_test=wired
+	if [ "$1" = --rm170-speech-test ]; then audio_test=speech; fi
+	server=simba
+	standalone=--standalone
+	set -- --rm170
+elif [ "$#" -eq 1 ] && [ "$1" = --rm170-session-test ]; then
+	audio_test=devsession
+	server=simba
+	standalone=--standalone
+	set -- --rm170
+elif [ "$#" -eq 1 ] && [ "$1" = --rm170-decoder-test ]; then
+	audio_test=decoder
+	standalone=--standalone
+	set -- --rm170
+elif [ "${1:-}" = --rm170-effects-test ] || [ "${1:-}" = --rm170-eq-test ] || [ "${1:-}" = --rm170-streams-test ] || [ "${1:-}" = --rm170-record-test ] || [ "${1:-}" = --rm170-tone-test ]; then
+	[ "$#" -eq 2 ] || { echo "expected donor or simba" >&2; exit 1; }
+	case "$2" in
+		donor|simba) server=$2 ;;
+		*) echo "expected donor or simba" >&2; exit 1 ;;
+	esac
+	case "$1" in
+		--rm170-effects-test) audio_test=effects ;;
+		--rm170-eq-test) audio_test=eqscope ;;
+		--rm170-streams-test) audio_test=streams ;;
+		--rm170-record-test) audio_test=devrecord ;;
+		--rm170-tone-test) audio_test=devtone ;;
+	esac
+	standalone=--standalone
+	set -- --rm170
+fi
 if [ "${1:-}" = --rm170-position-test ]; then
 	[ "$#" -le 2 ] || { echo "expected at most one position test variant" >&2; exit 1; }
 	audio_test=position
@@ -24,16 +68,24 @@ if [ "${1:-}" = --rm170-position-test ]; then
 	rate=44100
 	bitrate=128k
 	position_mixer=--rm170
+	position_test=position
 	case "${2:-44100}" in
+		original-player) position_mixer=--rm170-48k; position_test=position_player ;;
+		simba-player) server=simba; position_test=position_player ;;
 		44100) ;;
 		48000) rate=48000 ;;
 		64k) bitrate=64k ;;
 		original) position_mixer=--rm170-48k ;;
-		*) echo "expected 44100, 48000, 64k or original" >&2; exit 1 ;;
+		simba) server=simba ;;
+		*) echo "expected 44100, 48000, 64k, original, simba, original-player or simba-player" >&2; exit 1 ;;
 	esac
 	set -- "$position_mixer"
 fi
 include=build/epoc32/include
+if [ "$#" -eq 2 ] && [ "$1" = --rm170-native-test ] && [ "$2" = simba ]; then
+	server=simba
+	set -- --rm170-native-test
+fi
 if [ "$#" -eq 1 ] && { [ "$1" = --rm170-native ] || [ "$1" = --rm170-native-test ]; }; then
 	if [ "$1" = --rm170-native-test ]; then audio_test=native; fi
 	standalone=--standalone
@@ -48,7 +100,11 @@ if [ -n "$standalone" ] || { [ -n "$audio_test" ] && [ -n "${SIMBA_AUDIO_TEST_DI
 	standalone=--standalone
 	include="$testdir/include"
 	mkdir -p "$include"
-	python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp.mmp" "$VARIANT_DIR/isi.mmp"
+	dsp="$VARIANT_DIR/dsp.mmp"
+	isi="$VARIANT_DIR/isi.mmp"
+	if [ "$audio_test" = speech ]; then isi="$VARIANT_DIR/isi_speech.mmp"; fi
+	if [ "$audio_test" = devsession ]; then dsp="$VARIANT_DIR/dsp/test/stereo_driver.mmp"; fi
+	python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" "$dsp" "$isi"
 else
 	unset SIMBA_AUDIO_TEST_DIR
 fi
@@ -61,11 +117,16 @@ if [ "$#" -eq 1 ] && {
 	[ "$1" = --rm170 ] || [ "$1" = --rm170-48k ] || [ "$1" = --rm170-midi ] || [ "$1" = --rm170-smf ] || [ "$1" = --rm170-test ] || [ "$1" = --rm170-bt ] || [ "$1" = --rm170-power ] || [ "$1" = --rm170-sd ] || [ "$1" = --rm170-ecam ]
 }; then
 	native=--rm170-native
+	if [ "$server" = simba ] || [ "$audio_test" = effects ] || [ "$audio_test" = eqscope ] || [ "$audio_test" = streams ] || [ "$audio_test" = devrecord ] || [ "$audio_test" = devtone ] || [ "$audio_test" = decoder ]; then native=; fi
 	if [ -n "$standalone" ]; then
 		python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" "$VARIANT_DIR/aamdaifdriver.mmp"
 	fi
 	if [ "$1" = --rm170-48k ]; then
-		native=--rm170-amr
+		if [ "$audio_test" = position ]; then
+			native=
+		else
+			native=--rm170-amr
+		fi
 		set -- --rm170
 	fi
 	NAME="hybrid-${1#--}"
@@ -129,17 +190,46 @@ elif [ "$#" -eq 0 ] || { [ "$#" -eq 1 ] && [ -n "$audio_test" ]; }; then
 	cat "$ROM/system.oby" "$OUT/donor.oby" > "$OUT/files.oby"
 	set -- --drop usbuinotif.dll --drop drmbb5keystorage.dll
 else
-	echo "usage: tools/build-hybrid.sh [--rm133-midi | --rm133-smf | --rm170 | --rm170-48k | --rm170-native | --rm170-native-test | --rm170-position-test [44100|48000|64k|original] | --rm170-midi | --rm170-smf | --rm170-test | --rm170-bt | --rm170-power | --rm170-sd | --rm170-ecam]" >&2
+	echo "usage: tools/build-hybrid.sh [--rm133-midi | --rm133-smf | --rm170 | --rm170-donor | --rm170-48k | --rm170-native | --rm170-simba | --rm170-native-test [simba] | --rm170-session-test | --rm170-wired-test | --rm170-speech-test | --rm170-decoder-test | --rm170-effects-test donor|simba | --rm170-eq-test donor|simba | --rm170-streams-test donor|simba | --rm170-record-test donor|simba | --rm170-tone-test donor|simba | --rm170-position-test [44100|48000|64k|original|simba|original-player|simba-player] | --rm170-midi | --rm170-smf | --rm170-test | --rm170-bt | --rm170-power | --rm170-sd | --rm170-ecam]" >&2
 	exit 1
 fi
 python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/controller.mmp"
 printf '%s\n' 'file= build/epoc32/release/armv5/urel/baemmfmidicontroller.dll \sys\bin\BAEMmfMidiController.dll' >> "$OUT/files.oby"
+if [ "$server" = simba ]; then
+	python3 tools/devsound-coefficients.py > "$include/devsound-coefficients.inc"
+	python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" baseport/drivers/s60devsound/server.mmp baseport/drivers/s60devsound/mixer.mmp baseport/drivers/s60devsound/input.mmp baseport/drivers/s60devsound/mp3.mmp
+	printf '%s\n' "file= $OUT/urel/mp3audioplaycontrollerplugin.dll \\sys\\bin\\MP3AudioPlayControllerPlugin.DLL" >> "$OUT/files.oby"
+	set -- "$@" --rename-donor MP3AudioPlayControllerPlugin.dll NokiaMp3Controller.dll
+	printf '%s\n' "file= $OUT/urel/devsoundaudioinput.dll \\sys\\bin\\DevSoundAudioInput.dll" >> "$OUT/files.oby"
+	printf '%s\n' "file= $OUT/urel/mmfdevsoundserver.dll \\sys\\bin\\MmfDevSoundServer.dll" >> "$OUT/files.oby"
+	printf '%s\n' "file= $OUT/urel/simbaplayback.exe \\sys\\bin\\simbaplayback.exe" >> "$OUT/files.oby"
+fi
 if [ -n "$audio_test" ]; then
 	case "$audio_test" in
 		midi) test_mmp=mmf; test_exe=mmfmidi ;;
 		smf) test_mmp=smf; test_exe=smfaudio ;;
+		devrecord|devtone|wired|speech|effects) test_mmp=$audio_test; test_exe=$audio_test ;;
+		eqscope) test_mmp=eqscope; test_exe=eqscope ;;
+		streams) test_mmp=streams; test_exe=streams ;;
+		decoder)
+			test_mmp=decoder
+			test_exe=decoder
+			for rate in 44100 48000; do
+				ffmpeg -loglevel error -y -f lavfi -i "aevalsrc=0.1*sin(2*PI*1000*t)|0.1*sin(2*PI*2000*t):s=$rate:d=0.2" \
+					-b:a 128k -write_xing 0 -id3v2_version 0 "$OUT/decoder.mp3"
+				name=KLow
+				if [ "$rate" = 48000 ]; then name=KHigh; fi
+				xxd -i -n "$name" "$OUT/decoder.mp3"
+			done > "$include/mp3frames.inc"
+			;;
+		devsession)
+			use_stereo_output
+			sed -i "s|build/epoc32/release/armv5/urel/_sg2_dsp.dll|$OUT/urel/dspstereo.dll|" "$OUT/files.oby"
+			test_mmp=devsession
+			test_exe=devsession
+			;;
 		position)
-			test_mmp=position
+			test_mmp=$position_test
 			test_exe=positionaudio
 			marker="500+100*floor(t)+if(between(t\,17\,17.1)\,1000\,0)"
 			ffmpeg -loglevel error -y -f lavfi -i "aevalsrc=0.1*sin(2*PI*($marker)*t):s=$rate:d=24" \
@@ -154,13 +244,17 @@ if [ -n "$audio_test" ]; then
 		native)
 			test_mmp=native
 			test_exe=nativeaudio
-			ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=1000:sample_rate=44100:duration=6" -ac 2 -b:a 128k "$OUT/tone.mp3"
+			ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=1000:sample_rate=44100:duration=6" \
+				-ac 2 -b:a 128k -metadata title="Simba 44100" -id3v2_version 3 -write_id3v1 1 "$OUT/tone.mp3"
 			ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=1600:sample_rate=48000:duration=0.21" "$OUT/alert.wav"
 			ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=1200:sample_rate=8000:duration=0.21" "$OUT/voice.wav"
 			printf 'MThd\000\000\000\006\000\000\000\001\000dMTrk\000\000\000\020\000\300\050\000\220Ed\206\100\200E\000\000\377/\000' > "$OUT/long.mid"
 			ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=1800:sample_rate=48000:duration=2" -ac 2 -b:a 128k "$OUT/high.mp3"
 			ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=1400:sample_rate=44100:duration=1" -ac 2 -b:a 128k "$OUT/peer.mp3"
-			for file in tone.mp3 high.mp3 peer.mp3 voice.wav alert.wav long.mid; do
+			bands="sin(2*PI*100*t)+sin(2*PI*450*t)+sin(2*PI*1100*t)+sin(2*PI*2500*t)+sin(2*PI*8000*t)"
+			ffmpeg -loglevel error -y -f lavfi -i "aevalsrc=0.05*($bands):s=44100:d=7" -ac 2 -b:a 128k "$OUT/presets.mp3"
+			python3 tools/audio-no-rights.py "$OUT/peer.mp3"
+			for file in tone.mp3 high.mp3 peer.mp3 voice.wav alert.wav long.mid presets.mp3 peer.dcf; do
 				printf '%s\n' "data= $OUT/$file \resource\\$file" >> "$OUT/files.oby"
 			done
 			;;
@@ -168,7 +262,7 @@ if [ -n "$audio_test" ]; then
 	python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/test/$test_mmp.mmp"
 	printf '%s\n' 'file= build/epoc32/release/armv5/urel/'"$test_exe"'.exe \sys\bin\sysstart.exe' >> "$OUT/files.oby"
 fi
-if [ -n "$audio_test" ] && [ "$audio_test" != position ]; then
+if [ "$audio_test" = native ] || [ "$audio_test" = midi ] || [ "$audio_test" = smf ]; then
 	if [ "$audio_test" = native ]; then
 		# A4 then E5, 500 ms per note.
 		printf 'MThd\000\000\000\006\000\000\000\001\000dMTrk\000\000\000\024\000\220E\177d\200E\000\000\220L\177d\200L\000\000\377/\000' > "$OUT/simbatest.mid"
@@ -188,21 +282,24 @@ sed -e "s/^romsize=.*/romsize=$OURS_SIZE/" -e "s/^romlinearbase=.*/romlinearbase
 	-e "s|^romname=.*|romname=$OUT/ours.img|" \
 	-e "/^romchecksum=/r $OUT/files.oby" "$ROM/hybrid.oby" > "$OUT/ours.oby"
 if [ -n "$standalone" ]; then
-	sed -E -i "s@build/epoc32/release/armv5/urel/(_sg2_dsp.dll|_sg2_isi.dll|aamdaifdriver.ldd|btpower.ldd|ecam.dll|hci.dll|scdv.dll|baemmfmidicontroller.dll|positionaudio.exe|nativeaudio.exe|mmfmidi.exe|smfaudio.exe)@$OUT/urel/\\1@g" "$OUT/ours.oby"
+	sed -E -i "s@build/epoc32/release/armv5/urel/(_sg2_dsp.dll|_sg2_isi.dll|aamdaifdriver.ldd|btpower.ldd|ecam.dll|hci.dll|scdv.dll|baemmfmidicontroller.dll|wired.exe|speech.exe|devsession.exe|devrecord.exe|devtone.exe|decoder.exe|effects.exe|eqscope.exe|streams.exe|positionaudio.exe|nativeaudio.exe|mmfmidi.exe|smfaudio.exe)@$OUT/urel/\\1@g" "$OUT/ours.oby"
 fi
 build/hosttools/rombuild -logfile="$OUT/rombuild.log" "$OUT/ours.oby"
 python3 tools/romlink.py "$DONOR/core.rom" "$OUT/ours.img" "$OUT/hybrid.img" --keep-both drtaeabi.dll \
 	--keep-both scppnwdl.dll "$@" --share drtaeabi.dll "$COMPSUPP/drtaeabiu.def" "$COMPSUPP/drtaeabi_gcceu.def"
+if [ "$server" = simba ]; then
+	python3 tools/check-audio.py "$OUT" devimage
+fi
 flash="build/simba-$NAME-$IMAGE_NAME.bin"
-if [ -n "$standalone" ]; then
+if [ -n "$standalone" ] && [ -z "$production" ]; then
 	flash="$OUT/test.bin"
 	rm -f "$flash.esn"
 fi
 python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/hybrid.img" "$flash" \
 	--flash-size "$FLASH_SIZE" --rom-size "$ROM_SIZE"
 echo "built $flash"
-if [ "$audio_test" = native ]; then
-	exec python3 tools/check-audio.py "$OUT" native
+if [ "$audio_test" = speech ] || [ "$audio_test" = wired ] || [ "$audio_test" = native ] || [ "$audio_test" = devrecord ] || [ "$audio_test" = devtone ] || [ "$audio_test" = effects ] || [ "$audio_test" = eqscope ] || [ "$audio_test" = streams ] || [ "$audio_test" = devsession ] || [ "$audio_test" = decoder ]; then
+	exec python3 tools/check-audio.py "$OUT" "$audio_test" "$server"
 fi
 if [ "$audio_test" = position ]; then
 	if [ "$position_mixer" = --rm170-48k ]; then rate=48000; fi

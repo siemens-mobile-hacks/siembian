@@ -8,11 +8,24 @@
 #include "sound_hal.h"
 #include "midi_channel.h"
 
+#include "equalizer_module.h"
+
+#ifdef DSP_JTAB_MODULES
+namespace Equalizer {
+#include <equalizer.teak.inc>
+const TDspJTabModule KModule = { KJob, KEntry, KProgram, sizeof(KProgram) / sizeof(TUint16) };
+}
+#endif
+
 static const TUint16 KPcmFlag[] = { 1 << 8, 1 << 7 };
 static const TUint16 KPcmCommand[] = { 45, 49 };
 static const TUint16 KPcmAddress[] = { 0xd6db, 0xd95b };
 const TUint16 KSharedBase = 0xd000;
 const TUint8 KPlaySpk = 0;
+const TUint8 KPlayWired = 1;
+const TUint8 KHsetMono = 7;
+const TUint8 KHsetSt = 8;
+const TUint8 KCall = 1;
 const TUint8 KSse160 = 4;
 const TInt KMidiWords = 0x500;
 const TUint16 KMidiAddress = 0x4b6d;
@@ -43,8 +56,12 @@ struct TPcmConfig {
 	TUint8 iRateSelector;
 	TBool iMidi;
 	TBool iFilter;
+	TBool iEqualizer;
+	TBool iWidening;
+	TDspEqualizerBank iBank;
 	TBool iRestoreGain;
 	TBool iPrepared;
+	TBool iWrapping;
 	TBool iStarted;
 	TBool iOpen;
 };
@@ -106,8 +123,10 @@ const TUint16 KPcmCaptureFlag = 1 << 6;
 const TUint16 KAmrCaptureFlag = 1 << 14;
 const TUint16 KAmrAddress = 0xd0f0;
 const TUint16 KConfAux = 25;
-enum TPlaybackRoute { ESpeakerPcm, EReceiverPcm, ELocalTone, EMidi };
+enum TPlaybackRoute { ESpeakerPcm, EReceiverPcm, ELocalTone, EMidi, EHandsetSpeech };
 static TPlaybackRoute TheRoute;
+static TDspMediaOutput TheRequestedOutput;
+static TDspMediaOutput TheOutput;
 static TAudioScript::TModel TheModel;
 static TBool TheAspActive;
 static TToneRoute TheTone;
@@ -142,6 +161,11 @@ static TInt ConfigurePcm(TUint aChannel, TBool aActive) {
 }
 
 TInt DspConfigureAudioJob(const TUint16* aArgs, TInt aWords) {
+	if (ThePcm[0].iEqualizer) {
+		TUint16 job = aArgs[1] & 0x7f;
+		if (job == 0x0f || job == 0x10 || job == 0x51)
+			return KErrInUse;
+	}
 	TInt r = DspCommand(1, EDConfJTab, aArgs, aWords);
 	if (r == KErrNone)
 		TheJobs.Record(TInt16(aArgs[0]), aArgs[1]);
@@ -283,7 +307,13 @@ static void ArmNotification(TDfc*& aWaiter, TDfc* aDfc) {
 	NKern::Unlock();
 }
 
+static TBool IsPcmChannel(TUint aChannel) {
+	return aChannel < 2 && ThePcm[aChannel].iOpen && !ThePcm[aChannel].iMidi && TheRoute != ELocalTone;
+}
+
 EXPORT_C void Pmb8876Dsp::NotifyPlayback(TUint aChannel, TDfc* aDfc) {
+	if (aDfc && !IsPcmChannel(aChannel))
+		return;
 	if (!aChannel && !aDfc && TheWait)
 		TheWait->iGainReady = NULL;
 	if (aChannel < 2)
@@ -334,10 +364,11 @@ EXPORT_C TInt Pmb8876Dsp::InitAudio(TDfcQue* aQueue, TAudioOpened aOpened) {
 	return r;
 }
 
-enum TScriptMode { EFullScript, ERestorePcm, EFilterSpeaker };
+enum TScriptMode { EFullScript, ERestorePcm, ERestoreWired, EFilterSpeaker, EEqualizedSpeaker };
 
 static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TScriptMode aMode = EFullScript) {
-	TUint16 slot = 0x6400;
+	TUint16 slot = aMode == EEqualizedSpeaker ? 0x6200 : 0x6400;
+	TBool speaker = aMode == EFilterSpeaker || aMode == EEqualizedSpeaker;
 	TInt source = script.iSelectors[TAudioScript::EFormat];
 	TBool addPcm = aMode == EFullScript && aEntry == TAudioScript::EAdd && (source == KPcm0 || source == KPcm0 + 1);
 	TBool addVoice = addPcm && source == KPcm0 + 1 && script.iSelectors[TAudioScript::ESMVoice] == KFreq8;
@@ -349,19 +380,21 @@ static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TSc
 		TAudioCommand command = {};
 		TInt r = script.Next(command);
 		if (r == KErrEof)
-			return aMode == EFilterSpeaker ? KErrNotFound : result;
+			return speaker ? KErrNotFound : result;
 		if (r != KErrNone) {
 			Kern::Printf("Audio script %x decode failed %d", aEntry, r);
 			return r;
 		}
-		if (aMode == EFilterSpeaker) {
+		if (aMode == ERestoreWired && (command.iOpcode != EDConfJTab || (command.iArgs[1] >> 13) != 3))
+			continue;
+		if (speaker) {
 			if (command.iOpcode == EDSetVol)
 				return ExecuteCommand(command);
 			if (command.iOpcode != EDConfJTab || (command.iArgs[1] >> 13) != 3)
 				continue;
 			TUint16& selector = command.iArgs[1];
 			TUint16 job = selector & 0x7f;
-			if (job == 0x59 || job == 0x5a)
+			if (aMode == EFilterSpeaker && (job == 0x59 || job == 0x5a))
 				continue;
 			selector = slot | (selector & 0xff);
 			slot += 0x100;
@@ -371,7 +404,7 @@ static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TSc
 			(TheModel != TAudioScript::EE71 || command.iOpcode != EDSetVol) &&
 			(command.iOpcode != EDConfJTab || (command.iArgs[1] & 0xe000) != 0x6000))
 			continue;
-		if (command.iOpcode == EWaitMs && TheWait &&
+		if (command.iOpcode == EWaitMs && TheWait && TheRoute != EHandsetSpeech &&
 			(aEntry == TAudioScript::EOpen || aEntry == TAudioScript::ESetVolume)) {
 			if (&script != &TheWait->iScript)
 				TheWait->iScript = script;
@@ -400,7 +433,7 @@ static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TSc
 				continue;
 			}
 		}
-		if (TheModel == TAudioScript::EE71 && TheRoute == ESpeakerPcm &&
+		if (TheOutput == EDspLoudspeaker && TheModel == TAudioScript::EE71 && TheRoute == ESpeakerPcm &&
 				aEntry == TAudioScript::EOpen && command.iOpcode == EDConfLib) {
 			// DSP 0801 P:13CC..13D0 skips group 0, including job 07, for the script's zero input.
 			command.iArgs[10] = KToneGroupInput;
@@ -457,18 +490,26 @@ static TInt RunScript(TAudioScript::TEntry aEntry, TUint aChannel = 0, TScriptMo
 		TheWait->Cancel();
 	TAudioScript script = TAudioScript();
 
-	script.iSelectors[TAudioScript::EAction] = KPlaySpk;
+	if (TheOutput == EDspLoudspeaker) {
+		script.iSelectors[TAudioScript::EAction] = KPlaySpk;
+	} else {
+		script.iSelectors[TAudioScript::EAction] = KPlayWired;
+		script.iSelectors[TAudioScript::EWiredAcc] = TheOutput == EDspMonoHeadset ? KHsetMono : KHsetSt;
+	}
 	TBool useSrt = TheRoute == ELocalTone || (TheRoute == EReceiverPcm && TheModel == TAudioScript::EEl71 && aEntry == TAudioScript::ESetVolume);
 	TBool change = aEntry == TAudioScript::EAdd || aEntry == TAudioScript::ERemove;
 	TBool midi = change ? ThePcm[aChannel].iMidi : TheRoute == EMidi;
 	script.iSelectors[TAudioScript::EFormat] = useSrt ? KSrtDsp : (midi ? KSse160 : KPcm0) + aChannel;
-	script.iSelectors[TAudioScript::EMMiOpt] = TheRoute == EReceiverPcm ? KStdHand : KStdHdsfre;
-	script.iSelectors[TAudioScript::EVolume] = TheRoute == EReceiverPcm ? TheReceiverVolume : TheSpeakerVolume;
+	TBool handset = TheRoute == EReceiverPcm || TheRoute == EHandsetSpeech;
+	if (TheRoute == EHandsetSpeech)
+		script.iSelectors[TAudioScript::EFormat] = KCall;
+	script.iSelectors[TAudioScript::EMMiOpt] = handset ? KStdHand : KStdHdsfre;
+	script.iSelectors[TAudioScript::EVolume] = handset ? TheReceiverVolume : TheSpeakerVolume;
 	if (TheRoute == EMidi && TheMidiVolume >= 0)
 		script.iSelectors[TAudioScript::EVolume] = TheMidiVolume;
 	TUint8 rate = change && TheRoute == ESpeakerPcm ? ThePcm[aChannel].iRateSelector : TheOutputRate;
 	script.iSelectors[TAudioScript::ESMVoice] = midi ? KFreq8 : rate;
-	script.iSelectors[TAudioScript::ESampleChn] = TheRoute == ELocalTone || TheRoute == EReceiverPcm ? KMono : KStereo;
+	script.iSelectors[TAudioScript::ESampleChn] = TheRoute == ELocalTone || handset ? KMono : KStereo;
 	TBool restore = TheRoute == ESpeakerPcm && aEntry == TAudioScript::EAdd && !aChannel && !midi && !ThePcm[1].iMidi;
 	if (TheModel == TAudioScript::EE71 && aEntry == TAudioScript::EOpen && aMode == EFullScript) {
 		TInt r = script.SelectE71Asp(TheAspActive);
@@ -524,7 +565,8 @@ EXPORT_C TInt Pmb8876Dsp::SetPlaybackVolume(TInt aSpeaker, TInt aReceiver) {
 	TInt receiver = TheReceiverVolume;
 	TheSpeakerVolume = aSpeaker;
 	TheReceiverVolume = aReceiver;
-	if (!ThePlaybackOpen || (TheRoute == EReceiverPcm ? receiver == aReceiver : speaker == aSpeaker))
+	TBool handset = TheRoute == EReceiverPcm || TheRoute == EHandsetSpeech;
+	if (!ThePlaybackOpen || (handset ? receiver == aReceiver : speaker == aSpeaker))
 		return KErrNone;
 	TInt r = RunScript(TAudioScript::ESetVolume);
 	if (r != KErrNone) {
@@ -554,6 +596,13 @@ EXPORT_C TInt Pmb8876Dsp::ClosePlayback(TUint aChannel) {
 		TheMidiVolume = -1;
 		TheMidiVoiceGain = EFalse;
 	}
+#ifdef DSP_JTAB_MODULES
+	if (config.iEqualizer) {
+		TInt release = Equalizer::KModule.SetInstalled(EFalse);
+		if (close == KErrNone)
+			close = release;
+	}
+#endif
 	config = TPcmConfig();
 	if (last) {
 		if (TheRoute != EReceiverPcm || TheModel == TAudioScript::EE71)
@@ -706,6 +755,50 @@ EXPORT_C TInt Pmb8876Dsp::CloseCapture() {
 	return r == KErrNone ? close : r;
 }
 
+EXPORT_C TInt Pmb8876Dsp::SetStereoWidening(TBool aEnabled) {
+	TPcmConfig& pcm = ThePcm[0];
+	if (!pcm.iOpen || (TheWait && TheWait->iOpening))
+		return KErrNotReady;
+	if (TheOutput != EDspStereoHeadset || TheRoute != ESpeakerPcm || pcm.iMidi)
+		return KErrNotSupported;
+	if (pcm.iWidening == aEnabled)
+		return KErrNone;
+	if (pcm.iPrepared)
+		return KErrInUse;
+	if (pcm.iStarted) {
+		TInt r = CheckPlaybackProcessed(0);
+		if (r != KErrNone)
+			return r;
+	}
+
+	// E71 v45 Audio Script 0x11ac, preset 1 on PCM0.
+	const TUint16 code[] = {
+		0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+		21, 0, 0, 0, 0,
+		0, TUint16((aEnabled ? 7 : 1) << 10),
+		(EJTabReset << 9) | 1, 0x6021,
+		(EJTabBank << 9) | 1, 1,
+		(EDConfJTab << 9) | 2, 0x605b, TUint16(TheOutputRate == KFreq44 ? 44100 : 48000),
+		(EDConfJTab << 9) | 1, 0x6002,
+		(EDConfJTab << 9) | 4, 0x6053, 1, 0, 1,
+		(EDConfJTab << 9) | 1, 0x6002,
+		(EDConfJTab << 9) | 2, 0x6006, 0
+	};
+	TAudioScript script = TAudioScript();
+	TInt r = script.Start(TAudioScript::EOpen, code, sizeof(code) / sizeof(TUint16));
+	if (r == KErrNone)
+		r = ExecuteScript(script, TAudioScript::EOpen);
+	if (r == KErrNone && !aEnabled)
+		r = RunScript(TAudioScript::EOpen, 0, ERestoreWired);
+	if (r == KErrNone)
+		pcm.iWidening = aEnabled;
+	return r;
+}
+
+EXPORT_C void Pmb8876Dsp::SetMediaOutput(TDspMediaOutput aOutput) {
+	TheRequestedOutput = aOutput;
+}
+
 static TInt OpenRoute(TPlaybackRoute aRoute, TUint8 aRate, TInt aVolume = -1) {
 	TInt r = SelectAudioModel();
 	if (r != KErrNone)
@@ -713,6 +806,7 @@ static TInt OpenRoute(TPlaybackRoute aRoute, TUint8 aRate, TInt aVolume = -1) {
 	TheMidiVolume = aVolume;
 	ThePcm[0].iMidi = aRoute == EMidi;
 	TheRoute = aRoute;
+	TheOutput = aRoute == EReceiverPcm ? EDspLoudspeaker : TheRequestedOutput;
 	TheTone = TToneRoute();
 	if (TheRoute != EReceiverPcm || TheModel == TAudioScript::EE71)
 		AcquirePins();
@@ -749,7 +843,7 @@ EXPORT_C TBool Pmb8876Dsp::IsMidiChannel(TUint aChannel) {
 }
 
 static TBool CanAddSource() {
-	return (TheRoute == ESpeakerPcm || TheRoute == EMidi) && !(TheWait && TheWait->iOpening);
+	return TheRequestedOutput == TheOutput && (TheRoute == ESpeakerPcm || TheRoute == EMidi) && !(TheWait && TheWait->iOpening);
 }
 
 static TInt AddSource(TUint aChannel, TBool aMidi, TInt aRateHz = 0) {
@@ -803,15 +897,188 @@ EXPORT_C TInt Pmb8876Dsp::OpenPlayback(TUint aChannel, TInt aRateHz) {
 	return AddSource(aChannel, EFalse, aRateHz);
 }
 
+EXPORT_C TInt Pmb8876Dsp::OpenStereoOverlay() {
+	if (TheRoute != ESpeakerPcm || !ThePcm[0].iStarted || ThePcm[0].iMidi)
+		return KErrNotReady;
+	// E71 v45 applies speaker filtering and dynamic gain only to PCM0.
+	if (TheOutput != EDspLoudspeaker || TheModel != TAudioScript::EEl71 || TheOutputRate != KFreq48)
+		return KErrNotSupported;
+	TInt r = AddSource(1, EFalse, 48000);
+	if (r == KErrNone) {
+		// EL71 v45 applies the -10 dB speaker compensation on PCM0 before the mix.
+		const TInt KSpeakerTrimQ15 = 10362;
+		ThePcm[1].iGainQ15 = KSpeakerTrimQ15;
+	}
+	return r;
+}
+
+EXPORT_C TInt Pmb8876Dsp::OpenHandsetSpeech() {
+	TInt r = SelectAudioModel();
+	if (r != KErrNone)
+		return r;
+	TheRoute = EHandsetSpeech;
+	TheOutput = EDspLoudspeaker;
+	TheOutputRate = KFreq8;
+	ThePlaybackOpen = ETrue;
+	if (TheModel == TAudioScript::EE71)
+		AcquirePins();
+	Pmb8876Assp::SetClockActive(EClockDsp, ETrue);
+	r = RunScript(TAudioScript::EOpen);
+	if (r == KErrNone && (TheJobs.UpdateSelector(0x201c) < 0 || TheJobs.UpdateSelector(0x4004) < 0))
+		r = KErrNotSupported;
+	if (r != KErrNone)
+		CloseHandsetSpeech();
+	return r;
+}
+
+EXPORT_C TInt Pmb8876Dsp::CloseHandsetSpeech() {
+	if (!ThePlaybackOpen || TheRoute != EHandsetSpeech)
+		return KErrNotReady;
+	TInt r = RunScript(TAudioScript::EClose);
+	if (TheModel == TAudioScript::EE71)
+		ReleasePins();
+	ThePlaybackOpen = EFalse;
+	Pmb8876Assp::SetClockActive(EClockDsp, EFalse);
+	return r;
+}
+
 EXPORT_C TInt Pmb8876Dsp::OpenReceiver() {
 	return OpenRoute(EReceiverPcm, KFreq8);
+}
+
+#ifdef DSP_JTAB_MODULES
+static TInt ConfigureEqualizer(const TInt (&aGainQ12)[5], TDspEqualizerBank aBank, TBool aUpdate) {
+	TUint16 code[40] = {};
+	TInt pc = TAudioScript::ESetVolume + 1;
+	code[TAudioScript::EOpen] = pc;
+	code[pc++] = 0;
+	code[pc++] = (aUpdate ? 2 : 4) << 10;
+	if (!aUpdate) {
+		code[pc++] = (EJTabReset << 9) | 1;
+		code[pc++] = 0x6021;
+	}
+	code[pc++] = (EJTabBank << 9) | 1;
+	code[pc++] = 1;
+	code[pc++] = (EDConfJTab << 9) | (aUpdate ? 0x40 | 7 : 8);
+	code[pc++] = 0x6000 | Equalizer::KJob;
+	if (!aUpdate)
+		code[pc++] = (aBank == EDspEq100Hz ? 2 : 0) | (TheOutputRate == KFreq44);
+	TBool enabled = EFalse;
+	for (TInt i = 0; i < 5; ++i) {
+		code[pc++] = aGainQ12[i] - 4096;
+		if (aGainQ12[i] != 4096)
+			enabled = ETrue;
+	}
+	code[pc++] = enabled;
+	if (!aUpdate) {
+		code[pc++] = (EDConfJTab << 9) | 1;
+		code[pc++] = 0x6002;
+	}
+	TAudioScript script = TAudioScript();
+	TInt r = script.Start(TAudioScript::EOpen, code, pc);
+	if (r != KErrNone)
+		return r;
+	return ExecuteScript(script, TAudioScript::EOpen);
+}
+#endif
+
+static TInt CheckEqHistory() {
+	const TPcmConfig& pcm = ThePcm[0];
+	if (!pcm.iEqualizer)
+		return KErrNotReady;
+	if (pcm.iPrepared)
+		return KErrInUse;
+	return pcm.iStarted ? Pmb8876Dsp::CheckPlaybackProcessed(0) : KErrNone;
+}
+
+const TUint16 KBandPass = 0xed80;
+const TUint16 KLowPass = 0x5c25;
+
+EXPORT_C TInt Pmb8876Dsp::ReadEqHistory(TDspEqHistory& aState) {
+	TInt r = CheckEqHistory();
+	if (r == KErrNone)
+		r = ReadData(KBandPass, aState.iPass, 10);
+	if (r == KErrNone)
+		r = ReadData(KLowPass, aState.iLow, 10);
+	return r;
+}
+
+EXPORT_C TInt Pmb8876Dsp::WriteEqHistory(const TDspEqHistory& aState) {
+#ifdef DSP_JTAB_MODULES
+	TInt r = CheckEqHistory();
+	if (r == KErrNone)
+		r = Equalizer::KModule.WriteData(KBandPass, aState.iPass, 10);
+	if (r == KErrNone)
+		r = Equalizer::KModule.WriteData(KLowPass, aState.iLow, 10);
+	return r;
+#else
+	return KErrNotSupported;
+#endif
+}
+
+EXPORT_C TInt Pmb8876Dsp::SetPlaybackEqualizer(const TInt (&aGainQ12)[5]) {
+	return SetPlaybackEqualizer(aGainQ12, EDspEq60Hz);
+}
+
+EXPORT_C TInt Pmb8876Dsp::SetPlaybackEqualizer(const TInt (&aGainQ12)[5], TDspEqualizerBank aBank) {
+#ifdef DSP_JTAB_MODULES
+	TPcmConfig& pcm = ThePcm[0];
+	if (!pcm.iOpen || (TheWait && TheWait->iOpening))
+		return KErrNotReady;
+	if (TheOutput != EDspLoudspeaker || TheRoute != ESpeakerPcm || pcm.iMidi || pcm.iFilter)
+		return KErrNotSupported;
+	for (TInt i = 0; i < 5; ++i)
+		if (aGainQ12[i] < 512 || aGainQ12[i] > 16384)
+			return KErrArgument;
+	if (pcm.iPrepared)
+		return KErrInUse;
+	if (pcm.iStarted) {
+		TInt r = CheckPlaybackProcessed(0);
+		if (r != KErrNone)
+			return r;
+	}
+	if (aBank != EDspEq60Hz && aBank != EDspEq100Hz)
+		return KErrArgument;
+	if (pcm.iEqualizer && pcm.iBank != aBank)
+		return KErrInUse;
+	if (pcm.iEqualizer)
+		return ConfigureEqualizer(aGainQ12, aBank, ETrue);
+
+	TPmb8876DspVersion version;
+	TInt r = GetVersion(version);
+	if (r != KErrNone)
+		return r;
+	if (version.iMaskRom != 0x0801 || version.iSubsystem != 0xe101 || ThePcm[1].iOpen)
+		return KErrNotSupported;
+	for (TInt group = 0; group < 8; ++group) {
+		TInt base = group << 13;
+		if (TheJobs.UpdateSelector(base | 0x0f) >= 0 || TheJobs.UpdateSelector(base | 0x10) >= 0 ||
+				TheJobs.UpdateSelector(base | 0x51) >= 0)
+			return KErrNotSupported;
+	}
+	r = Equalizer::KModule.SetInstalled(ETrue);
+	if (r == KErrInUse)
+		return KErrNotSupported;
+	if (r != KErrNone)
+		return r;
+	pcm.iEqualizer = ETrue;
+	pcm.iBank = aBank;
+	r = ConfigureEqualizer(aGainQ12, aBank, EFalse);
+	if (r == KErrNone)
+		r = RunScript(TAudioScript::EOpen, 0, EEqualizedSpeaker);
+	if (r == KErrNone)
+		Kern::Printf("DSP equalizer PCM0 %d Hz", DspSpeakerRateHz());
+	return r == KErrNotSupported ? KErrCorrupt : r;
+#else
+	return KErrNotSupported;
+#endif
 }
 
 EXPORT_C TInt Pmb8876Dsp::SetPlaybackFilter(const TInt16 (*aSections)[3][6], TBool aRestoreGain) {
 	TPcmConfig& pcm = ThePcm[0];
 	if (!pcm.iOpen || (TheWait && TheWait->iOpening))
 		return KErrNotReady;
-	if (TheRoute != ESpeakerPcm || pcm.iMidi || (!pcm.iFilter && (pcm.iStarted || ThePcm[1].iOpen)))
+	if (TheOutput != EDspLoudspeaker || TheRoute != ESpeakerPcm || pcm.iMidi || pcm.iEqualizer || (!pcm.iFilter && (pcm.iStarted || ThePcm[1].iOpen)))
 		return KErrNotSupported;
 	if (pcm.iPrepared)
 		return KErrInUse;
@@ -893,7 +1160,13 @@ EXPORT_C TInt Pmb8876Dsp::OpenTone() {
 }
 
 EXPORT_C TInt Pmb8876Dsp::SetTone(TInt aFirst, TInt aSecond, TInt aThird) {
-	if (!ThePlaybackOpen || TheRoute == EReceiverPcm || (TheWait && TheWait->iOpening))
+	return SetTone(aFirst, aSecond, aThird, 32768);
+}
+
+EXPORT_C TInt Pmb8876Dsp::SetTone(TInt aFirst, TInt aSecond, TInt aThird, TInt aGainQ15) {
+	if (aGainQ15 < 0 || aGainQ15 > 32768)
+		return KErrArgument;
+	if (!ThePlaybackOpen || TheRoute == EReceiverPcm || TheRoute == EHandsetSpeech || (TheWait && TheWait->iOpening))
 		return KErrNotReady;
 	TInt selector = TheJobs.UpdateSelector(7);
 	if (selector < 0)
@@ -902,6 +1175,8 @@ EXPORT_C TInt Pmb8876Dsp::SetTone(TInt aFirst, TInt aSecond, TInt aThird) {
 	TInt r = TheTone.Encode(selector, aFirst, aSecond, aThird, words);
 	if (r != KErrNone)
 		return r;
+	for (TInt i = 7; i < 10; ++i)
+		words[i] = (words[i] * aGainQ15 + 16384) >> 15;
 	return DspCommand(1, EDConfJTab, words, 10);
 }
 
@@ -910,7 +1185,7 @@ EXPORT_C TBool Pmb8876Dsp::PlaybackReady() {
 }
 
 EXPORT_C TBool Pmb8876Dsp::PlaybackReady(TUint aChannel) {
-	return aChannel < 2 && !ThePcm[aChannel].iMidi && !(DSP_COM_STATUS & KPcmFlag[aChannel]);
+	return IsPcmChannel(aChannel) && !(DSP_COM_STATUS & KPcmFlag[aChannel]);
 }
 
 EXPORT_C TInt Pmb8876Dsp::CheckPlaybackProcessed(TUint aChannel) {
@@ -930,6 +1205,52 @@ EXPORT_C TInt Pmb8876Dsp::CheckPlaybackProcessed(TUint aChannel) {
 	return (pending & (1 << aChannel)) ? KErrInUse : KErrNone;
 }
 
+EXPORT_C TInt Pmb8876Dsp::ChangeSecondaryRate(TInt aRateHz) {
+	TPcmConfig& pcm = ThePcm[1];
+	if (TheRoute != ESpeakerPcm || TheOutputRate != KFreq48 || !ThePcm[0].iOpen || ThePcm[0].iMidi)
+		return KErrNotReady;
+	if (aRateHz != 8000 && aRateHz != 48000)
+		return KErrNotSupported;
+	if (pcm.iPrepared)
+		return KErrInUse;
+	TInt r = CheckPlaybackProcessed(1);
+	if (r != KErrNone)
+		return r;
+	if (pcm.iRateSelector == (aRateHz == 8000 ? KFreq8 : KFreq32))
+		return KErrNone;
+
+	if (aRateHz == 48000) {
+		// 0801 P:0B84 can leave PCM1 one word past the ring. P:4D99 would
+		// enter the unity mixer with zero iterations. Let P:03C2 wrap first.
+		TUint16 cursor;
+		r = ReadData(0x5218, &cursor, 1);
+		if (r != KErrNone)
+			return r;
+		TUint16 end;
+		r = ReadData(0x7dcc, &end, 1);
+		if (r != KErrNone)
+			return r;
+		if (cursor > end) {
+			if (cursor != end + 1 || pcm.iWrapping)
+				return KErrCorrupt;
+			r = WritePlayback(1, NULL, 0);
+			if (r != KErrNone)
+				return r;
+			pcm.iWrapping = ETrue;
+			return KRequestPending;
+		}
+	}
+
+	TInt gain = pcm.iGainQ15;
+	r = ClosePlayback(1);
+	if (r != KErrNone)
+		return r;
+	r = OpenPlayback(1, aRateHz);
+	if (r == KErrNone)
+		pcm.iGainQ15 = gain;
+	return r;
+}
+
 EXPORT_C TInt Pmb8876Dsp::WritePlayback(const TUint16* aSamples, TInt aWords) {
 	return WritePlayback(0, aSamples, aWords);
 }
@@ -942,8 +1263,7 @@ EXPORT_C TInt Pmb8876Dsp::WritePlayback(TUint aChannel, const TUint16* aSamples,
 }
 
 EXPORT_C TInt Pmb8876Dsp::PreparePlayback(TUint aChannel, const TUint16* aSamples, TInt aWords) {
-	if (aChannel >= 2 || !ThePcm[aChannel].iOpen || ThePcm[aChannel].iMidi ||
-		TheRoute == ELocalTone)
+	if (!IsPcmChannel(aChannel))
 		return KErrNotReady;
 	TPcmConfig& config = ThePcm[aChannel];
 	if (aWords < 0 || aWords > config.iWords || (TheRoute != EReceiverPcm && (aWords & 1)) || (aWords && !aSamples))
@@ -962,7 +1282,14 @@ EXPORT_C TInt Pmb8876Dsp::PreparePlayback(TUint aChannel, const TUint16* aSample
 	TInt gain = config.iGainQ15;
 	if (TheRoute == EReceiverPcm && TheModel == TAudioScript::EEl71)
 		gain = (TheReceiverVolume << 15) / KMaxVolumeStep;
-	if (gain != 32768) {
+	if (TheOutput == EDspMonoHeadset) {
+		for (; i < aWords; i += 2) {
+			TInt sum = TInt16(aSamples[i]) + TInt16(aSamples[i + 1]);
+			TInt sample = ((sum / 2) * gain) >> 15;
+			pcm[i] = sample;
+			pcm[i + 1] = sample;
+		}
+	} else if (gain != 32768) {
 		for (; i < aWords; ++i)
 			pcm[i] = (TInt16(aSamples[i]) * gain) >> 15;
 	} else {

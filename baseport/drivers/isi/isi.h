@@ -2,6 +2,7 @@
 #define __ISI_H__
 
 #include <kernel/kernel.h>
+#include <accessory.h>
 
 // ISI messages between the S60 user side and the modem as the ISC channels carry them (Nokia ISA frame):
 // [0] media, [1] receiver device, [2] sender device, [3] resource, [4..5] length of the rest after byte 5 (little-endian
@@ -28,6 +29,7 @@ struct TIsiFrame {
 	TInt iLength;
 	TUint8 iData[KIsiMaxFrame];
 	TUint iSenderSession;
+	TUint iSenderProcess;
 };
 
 // A channel the router delivers to: Deliver runs in the router's thread and takes the frame
@@ -86,6 +88,8 @@ TBool AccessoryAccessAllowed(TUint8 aResource, TUint8 aMessage);
 TInt AudioStart();
 TBool AudioAccessAllowed(TUint8 aResource, TUint8 aMessage);
 TInt MdaifStart();
+TInt MdaifSetHandsetSpeech(TBool aActive);
+void MdaifAccessoryChanged(TWiredAccessory aAccessory);
 TBool MdaifAccessAllowed(TUint8 aResource, TUint8 aMessage);
 TInt SimStart();
 TBool SimIsPresent();

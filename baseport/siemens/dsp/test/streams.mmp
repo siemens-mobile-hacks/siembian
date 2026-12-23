@@ -1,0 +1,8 @@
+target streams.exe
+targettype exe
+sourcepath .
+source streams.cpp
+library euser.lib
+capability MultimediaDD WriteDeviceData ProtServ ReadDeviceData
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

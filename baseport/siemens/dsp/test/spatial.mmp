@@ -1,0 +1,3 @@
+#define STOCK_JTAB_TARGET
+#define SPATIAL_TARGET
+#include "equalizer.mmp"

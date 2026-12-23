@@ -2,6 +2,8 @@ target mdaiftails.exe
 targettype exe
 sourcepath .
 source tails.cpp
+sourcepath ../../isi
+source equalizer.cpp
 library euser.lib
 secureid 0x101f457f
 vendorid 0x101fb657

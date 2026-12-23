@@ -1,0 +1,28 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+target dspstereo.dll
+linkas dsp.dll
+deffile ../../~/dsp.def
+targettype kext
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
+SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+macro DSP_JTAB_MODULES
+userinclude ../../../pmb8876/specific
+sourcepath ../modules
+source equalizer.teak.asm
+sourcepath .
+source stereo_driver.cpp
+sourcepath ..
+source user_rom.cpp audio.cpp audio_script.cpp midi.cpp midi_channel.cpp
+sourcepath ../../../pmb8876/specific
+source dsp.cpp
+library VariantTarget(kapmb8876,lib)
+library VariantTarget(ecust,lib)
+library VariantTarget(pmic,lib)
+nostrictdef
+epocallowdlldata
+uid 0x1000008d 0x100039e8
+capability all
+vendorid 0x70000001

@@ -1,6 +1,7 @@
 #include <e32debug.h>
 #include "../../isi/test/isc.h"
 #include "mdaif_test.h"
+#include "../../isi/equalizer.h"
 
 static TInt Check(RMdaifTest& aDriver, RMdaifTest& aObserver, RIscTest& aIsc) {
 	_LIT(KFile, "AAMdaifDriver.ldd");
@@ -88,7 +89,6 @@ static TInt Check(RMdaifTest& aDriver, RMdaifTest& aObserver, RIscTest& aIsc) {
 	effects[421] = 0x33;
 	effects[423] = 0x44;
 	for (TInt trial = 0; trial < 3; ++trial) {
-		// 1.4921875 is outside the DSP gain grid.
 		if (trial == 2)
 			effects[311] = 0xbf;
 		if (aIsc.Exchange(KStart, KStarted) != KErrNone)
@@ -137,6 +137,47 @@ static TInt Check(RMdaifTest& aDriver, RMdaifTest& aObserver, RIscTest& aIsc) {
 	if (aIsc.Exchange(start, started) != KErrNone)
 		return 15;
 	started[13] = 0;
+	for (TInt trial = 0; trial < 3; ++trial) {
+		TBool rate44 = trial != 0;
+		TBool hardware = trial == 1;
+		start[18] = started[14] = stop[18] = stopped[14] = write[20] = rate44 ? 1 : 2;
+		write[14] = done[14] = write[15] = done[15] = 0;
+		static const TUint16 KExtreme[] = { 0x4080, 0x3e00, 0x3f80, 0x4080, 0x3e00 };
+		effects[311] = 0xc0;
+		if (rate44) {
+			for (TInt i = 0; i < 5; ++i) {
+				effects[310 + 24 * i] = KExtreme[i] >> 8;
+				effects[311 + 24 * i] = KExtreme[i] & 255;
+			}
+		}
+		TMdaifEqualizer reference;
+		reference.Reset();
+		if (!reference.Configure(effects.Ptr() + 10, effects.Length() - 10))
+			return 28;
+		static TUint16 stimulus[20 * 960 * 2];
+		Mem::FillZ(stimulus, sizeof(stimulus));
+		for (TInt i = 0; i < 20 * 960; ++i)
+			stimulus[2 * i + 1] = KWave[i % 12] * ((i / 12) & 1 ? -1 : 1);
+		stimulus[13 * 960 * 2 - 1] = 0x8000;
+		if (!hardware)
+			reference.Process(stimulus, 20 * 960 * 2, rate44);
+		if (aIsc.Exchange(start, started) != KErrNone)
+			return 27;
+		if (hardware && aIsc.Exchange(effects, KApplied) != KErrNone)
+			return 29;
+		for (TInt n = 0; n < 20; ++n) {
+			for (TInt i = 0; i < 960; ++i) {
+				TInt32* left = ring + (i / 240) * 480 + i % 240;
+				*left = 0;
+				left[240] = TInt16(stimulus[2 * (n * 960 + i) + 1]) * 256;
+			}
+			if (aIsc.Exchange(write, done) != KErrNone)
+				return 30;
+		}
+		User::After(240000);
+		if (aIsc.Exchange(stop, stopped) != KErrNone)
+			return 31;
+	}
 	TUint8* directory = NULL;
 	TMap lookup = { 0x08000000, 80, &directory, 0 };
 	if (aDriver.DoControl(2, &lookup) != KErrNone || !directory)

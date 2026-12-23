@@ -7,6 +7,8 @@
 static TInt AudioFault(TAny*, TInt aFunction, TAny*, TAny*) {
 	const TUint pair = KDspMidiFlag | (1 << 7);
 	switch (aFunction) {
+		case EReadTimeUs:
+			return STM_TIM0;
 		case EMaskAudio:
 			return Interrupt::Disable(VIC_SCU_DSP1_IRQ);
 		case EDropPcm:

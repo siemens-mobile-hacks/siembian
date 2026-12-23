@@ -1,0 +1,11 @@
+target devsoundaudioinput.dll
+targettype dll
+sourcepath .
+source input.cpp
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+library euser.lib
+deffile ./input.def
+uid 0x1000008d 0x101fafae
+capability all -tcb
+linkeroption gcce --version-script=baseport/drivers/s60devsound/input.map

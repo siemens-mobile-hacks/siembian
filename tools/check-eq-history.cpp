@@ -1,3 +1,4 @@
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <initializer_list>
@@ -70,7 +71,39 @@ static int CheckTransitions(const TMdaifEqualizer& aInitial, const TSplitEq& aIn
 	return peak[0] > 16 || peak[1] > 64;
 }
 
+static bool CheckMediaBands(int rate) {
+	const int centers[] = { 100, 450, 1100, 2500, 8000 };
+	for (int band = 0; band < 5; ++band) {
+		TMdaifEqualizer eq = {};
+		TInt gains[] = { 4096, 4096, 4096, 4096, 4096 };
+		gains[band] = 2048;
+		eq.SetGains(gains);
+		double energy = 0;
+		double reference = 0;
+		for (int frame = 0; frame < rate / 5; ++frame) {
+			int input = std::lround(8192 * std::sin(2 * std::acos(-1.0) * centers[band] * frame / rate));
+			TUint16 pair[] = { TUint16(input), 0 };
+			eq.Process(pair, 2, rate == 44100, true);
+			if (pair[1])
+				return false;
+			if (frame >= rate / 10) {
+				energy += TInt16(pair[0]) * TInt16(pair[0]);
+				reference += input * input;
+			}
+		}
+		double gain = std::sqrt(energy / reference);
+		if (std::abs(gain - 0.5) > 0.004) {
+			fprintf(stderr, "Media EQ %d Hz band at %d Hz, gain %.6f\n", centers[band], rate, gain);
+			return false;
+		}
+	}
+	printf("Five isolated ARM media bands at %d Hz passed\n", rate);
+	return true;
+}
+
 int main() {
+	if (!CheckMediaBands(44100) || !CheckMediaBands(48000))
+		return 1;
 	const int words = TSplitHistory::KWords;
 	const int profiles[][5] = {
 		{ 6, 3, 6, 3, 6 }, { 3, 6, 3, 6, 3 }, { 2, 2, 2, 2, 2 },

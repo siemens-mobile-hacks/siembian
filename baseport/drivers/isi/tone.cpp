@@ -5,17 +5,6 @@
 const TInt KSequenceOffset = EIsiData + 30;
 const TInt KDefaultUnitMs = 10;
 
-enum TTuneCode {
-	EControl02 = 0x02,
-	ERepeat = 0x05,
-	ERepeatEnd = 0x06,
-	EFinish = 0x07,
-	EControl0A = 0x0a,
-	ETuneEnd = 0x0b,
-	ETimeUnit = 0x11,
-	ERest = 0x40
-};
-
 static const TUint16 KNoteHz[] = {
 	0, 1850, 1000, 675, 900, 1125, 2845, 2880, 2915, 2950, 2990, 3020, 3060, 3110,
 	425, 950, 1400, 1800, 350, 440, 480, 620,
@@ -101,7 +90,10 @@ TBool TTone::Start(const TIsiFrame& aRequest, TInt aRateHz) {
 	if (length < 5 || length > aRequest.iLength - KSequenceOffset)
 		return EFalse;
 	const TUint8* code = aRequest.iData + KSequenceOffset;
-	if (data[0] || data[1] != 2 || data[28] != 1 || code[0] != ETimeUnit)
+	TBool simba = aRequest.iData[EIsiMessage] == ESimbaTonePlay;
+	if (simba && aRequest.iData[EIsiSenderObject] != KSimbaToneChannel)
+		return EFalse;
+	if (data[0] > (simba ? KSimbaToneMaxVolume : 0) || data[1] != 2 || data[28] != 1 || code[0] != ETimeUnit)
 		return EFalse;
 	iUnit = code[1] ? code[1] : KDefaultUnitMs;
 	iPreset = EFalse;
@@ -152,6 +144,9 @@ TBool TTone::Start(const TIsiFrame& aRequest, TInt aRateHz) {
 	iRequest.iSenderSession = aRequest.iSenderSession;
 	iRequest.iLength = KSequenceOffset + length;
 	memcpy(iRequest.iData, aRequest.iData, iRequest.iLength);
+	iGainQ15 = 32768;
+	if (simba)
+		SetVolume(data[0]);
 	iRateHz = aRateHz;
 	iRemaining = 0;
 	iTail = 0;
@@ -213,8 +208,13 @@ TBool TTone::UsesPcm() const {
 	return IsActive() && iSoftware;
 }
 
+void TTone::SetVolume(TInt aVolume) {
+	TInt fullScaleQ15 = iSoftware ? 8192 : 32768;
+	iGainQ15 = aVolume * fullScaleQ15 / KSimbaToneMaxVolume;
+}
+
 TInt TTone::Apply() const {
-	return Pmb8876Dsp::SetTone(iFrequency[0], iFrequency[1], 0);
+	return Pmb8876Dsp::SetTone(iFrequency[0], iFrequency[1], 0, iGainQ15);
 }
 
 TInt TTone::DurationMs() const {
@@ -235,6 +235,7 @@ void TTone::Mix(TUint16* aBuffer, TInt aWords) {
 			return;
 		}
 		TInt sample = Sine(iPhase[0], iFrequency[0], iRateHz) + Sine(iPhase[1], iFrequency[1], iRateHz);
+		sample = (sample * iGainQ15) >> 15;
 		for (TInt channel = 0; channel < 2; ++channel) {
 			TInt value = TInt16(aBuffer[i + channel]) + sample;
 			aBuffer[i + channel] = Max(-32768, Min(32767, value));

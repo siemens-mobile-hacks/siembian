@@ -1,0 +1,8 @@
+DevSound {
+	global:
+		_ZN18CMMFDevSoundServer11StartThreadEPv;
+		_ZN18CMMFDevSoundServer4NewLEP15CMMFAudioServerR10TProcessId;
+		_ZTI18CMMFDevSoundServer;
+		_ZTV18CMMFDevSoundServer;
+	local: *;
+};

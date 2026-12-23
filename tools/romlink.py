@@ -153,6 +153,32 @@ def def_ordinals(path: str) -> dict:
 	return ordinals
 
 
+def donor_aliases(args, donor, donor_files, ours, ours_files, keep_both, drop_names):
+	aliases = {}
+	if not args.rename_donor:
+		return aliases
+
+	occupied = {part.lower() for path, *_ in donor_files + ours_files for part in path}
+	occupied.update(args.rename_prefix.lower() + name for name in keep_both)
+	for name, alias in args.rename_donor:
+		name = name.lower()
+		key = alias.lower()
+		if not alias or alias in (".", "..") or any(c in alias for c in "/\\:\0") or key in occupied:
+			raise SystemExit(f"invalid or duplicate donor alias {alias}")
+		sources = [(path, addr) for path, _, size, addr, _ in donor_files
+			if path[-1].lower() == name and is_executable(donor, addr, size)]
+		targets = [addr for path, _, size, addr, _ in ours_files
+			if path[-1].lower() == name and is_executable(ours, addr, size)]
+		if len(sources) != 1 or len(targets) != 1 or name in drop_names or name in keep_both:
+			raise SystemExit(f"expected a unique pair of executables for {name}")
+		path, addr = sources[0]
+		if path in aliases or is_kernel_side(donor, addr):
+			raise SystemExit(f"cannot retain donor executable {name}")
+		aliases[path] = alias
+		occupied.add(key)
+	return aliases
+
+
 def main() -> None:
 	parser = argparse.ArgumentParser()
 	parser.add_argument("donor", help="donor XIP core ROM linked at 0xF8000000")
@@ -164,6 +190,8 @@ def main() -> None:
 	parser.add_argument("--rofs", help="ROFS volume to compress and append to the ROM")
 	parser.add_argument("--keep-both", action="append", default=[],
 		help="a file name present in both ROMs that each side keeps for itself; ours gets the --rename prefix")
+	parser.add_argument("--rename-donor", nargs=2, action="append", default=[], metavar=("NAME", "ALIAS"),
+		help="retain a donor executable under a different ROM filename alongside a replacement")
 	parser.add_argument("--rename-prefix", default="simba_")
 	parser.add_argument("--drop", action="append", default=[], help="another donor file name to drop")
 	parser.add_argument("--share", action="append", nargs=3, default=[], metavar=("FILE", "DONOR_DEF", "OUR_DEF"),
@@ -188,6 +216,7 @@ def main() -> None:
 	ours_by_path = {"/".join(f[0]).lower(): f for f in ours_files if not is_executable(ours, f[3], f[2])}
 
 	drop_names = {d.lower() for d in args.drop}
+	aliases = donor_aliases(args, donor, donor_files, ours, ours_files, keep_both, drop_names)
 	dropped = {}
 	replaced = {}
 	for f in donor_files:
@@ -196,7 +225,7 @@ def main() -> None:
 		executable = is_executable(donor, addr, size)
 		if (executable and is_kernel_side(donor, addr)) or name in drop_names:
 			dropped[addr] = f
-		elif executable and name in ours_by_name and name not in keep_both:
+		elif executable and name in ours_by_name and name not in keep_both and path not in aliases:
 			dropped[addr] = f
 			replaced[addr] = ours_by_name[name]
 		elif not executable and "/".join(path).lower() in ours_by_path:
@@ -320,6 +349,8 @@ def main() -> None:
 		node[path[-1].lower()] = (path[-1], entry_fields)
 
 	for path, entry, size, addr, att in kept:
+		if path in aliases:
+			path = path[:-1] + (aliases[path],)
 		add(path, (size, addr, att))
 	for path, entry, size, addr, att in ours_files:
 		name = path[-1]

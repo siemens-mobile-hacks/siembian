@@ -1,15 +1,7 @@
 #ifndef __ISI_TONE_H__
 #define __ISI_TONE_H__
 
-const TUint8 KResourceTone = 0x77;
-
-enum TToneMessage {
-	ETonePlayReq = 1,
-	ETonePlayResp = 2,
-	EToneStopReq = 7,
-	EToneStopResp = 8,
-	EToneEnded = 9
-};
+#include "tone_protocol.h"
 
 class TTone {
 	friend class DMdaifServer;
@@ -33,6 +25,8 @@ private:
 	TInt iPosition;
 	TInt iUnit;
 	TInt iRemaining;
+	void SetVolume(TInt aVolume);
+	TInt iGainQ15;
 	TInt iRateHz;
 	TInt iPhase[2];
 	TInt iFrequency[2];

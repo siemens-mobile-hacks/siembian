@@ -1,0 +1,11 @@
+target mp3audioplaycontrollerplugin.dll
+targettype dll
+sourcepath .
+source mp3.cpp
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+library euser.lib
+deffile ./mp3.def
+uid 0x10009d8d 0x101fafb6
+capability all -tcb
+linkeroption gcce --version-script=baseport/drivers/s60devsound/mp3.map

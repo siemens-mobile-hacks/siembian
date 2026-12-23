@@ -299,8 +299,9 @@ static TInt Check(RIscTest& aAudio, RMdaifTest& aDriver, RSiemensMidi& aPlayer) 
 	if (aAudio.Exchange(KStart, KStarted) != KErrNone)
 		return 4;
 	TUint32 start = 0;
-	for (TInt i = 0; i < 24; ++i) {
-		if (i == 4)
+	const TInt primeWrites = 6;
+	for (TInt i = 0; i < primeWrites + 20; ++i) {
+		if (i == primeWrites)
 			start = User::NTickCount();
 		if (aAudio.Exchange(KWrite, KDone) != KErrNone)
 			return 7;

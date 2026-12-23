@@ -6,10 +6,24 @@ SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+#ifndef STOCK_JTAB_TARGET
+macro DSP_JTAB_MODULES
+userinclude ../../../pmb8876/specific
+sourcepath ../modules
+source equalizer.teak.asm
+#endif
 sourcepath .
+#ifdef SPATIAL_TARGET
+source spatial.cpp
+#elif defined(HISTORY_TARGET)
+source history.cpp
+sourcepath ../../../drivers/isi
+source equalizer.cpp
+#else
 source eq_test.cpp
 sourcepath ../../../drivers/isi
 source equalizer.cpp split_eq.cpp
+#endif
 sourcepath ..
 source user_rom.cpp audio.cpp audio_script.cpp midi.cpp midi_channel.cpp
 sourcepath ../../../pmb8876/specific

@@ -10,21 +10,16 @@ public:
 	}
 
 	TInt Reopen(TInt aRate, TDfc& aReady) {
-		TInt r = Pmb8876Dsp::CheckPlaybackProcessed(1);
-		if (r == KErrInUse) {
-			if (iRetries == 3)
-				return KErrTimedOut;
+		TInt r = Pmb8876Dsp::ChangeSecondaryRate(aRate);
+		if (r == KErrInUse && iRetries < 3) {
 			++iRetries;
 			r = iTimer.OneShot(1, aReady);
 			return r == KErrNone ? KRequestPending : r;
 		}
 		iRetries = 0;
-		if (r != KErrNone)
-			return r;
-		r = Pmb8876Dsp::ClosePlayback(1);
-		if (r != KErrNone)
-			return r;
-		return Pmb8876Dsp::OpenPlayback(1, aRate);
+		if (r == KRequestPending)
+			Pmb8876Dsp::NotifyPlayback(1, &aReady);
+		return r == KErrInUse ? KErrTimedOut : r;
 	}
 
 	void Cancel() {

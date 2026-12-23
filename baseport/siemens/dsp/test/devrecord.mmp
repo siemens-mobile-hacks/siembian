@@ -1,0 +1,8 @@
+target devrecord.exe
+targettype exe
+sourcepath .
+source devrecord.cpp
+library euser.lib
+capability UserEnvironment
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

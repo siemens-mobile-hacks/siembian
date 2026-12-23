@@ -1,0 +1,8 @@
+target devtone.exe
+targettype exe
+sourcepath .
+source devtone.cpp
+library euser.lib
+capability NONE
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

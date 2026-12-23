@@ -1,0 +1,5 @@
+EXPORTS
+	_ZN18CMMFDevSoundServer11StartThreadEPv @ 1 NONAME
+	_ZN18CMMFDevSoundServer4NewLEP15CMMFAudioServerR10TProcessId @ 2 NONAME
+	_ZTI18CMMFDevSoundServer @ 3 NONAME
+	_ZTV18CMMFDevSoundServer @ 4 NONAME

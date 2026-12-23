@@ -9,6 +9,10 @@ SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+macro DSP_JTAB_MODULES
+userinclude ../pmb8876/specific
+sourcepath dsp/modules
+source equalizer.teak.asm
 sourcepath			dsp
 source				user_rom.cpp
 source				audio.cpp audio_script.cpp sound_hal.cpp

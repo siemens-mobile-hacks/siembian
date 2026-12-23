@@ -1,3 +1,4 @@
+#include <kernel/kern_priv.h>
 #include "isi.h"
 
 // The ISI router of the modem model: requests from the ISC channels go to the kernel server of their resource, to
@@ -241,6 +242,7 @@ TInt DIsiRouter::Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame) {
 		return KErrNotReady;
 	}
 	frame->iSenderSession = sender->iSession;
+	frame->iSenderProcess = Kern::CurrentProcess().iId;
 	frame->iData[EIsiSenderObject] = sender->iObject;
 	NKern::FMWait(&iQueueLock);
 	if (iRequestTail != NULL)
@@ -449,11 +451,16 @@ DECLARE_STANDARD_EXTENSION() {
 	if (r == KErrNone)
 		r = LightsStart();
 	if (r == KErrNone)
-		r = AccessoryStart();
-	if (r == KErrNone)
 		r = AudioStart();
 	if (r == KErrNone)
 		r = MdaifStart();
+#ifdef SPEECH_ROUTE_TEST
+	extern TInt SpeechTestStart();
+	if (r == KErrNone)
+		r = SpeechTestStart();
+#endif
+	if (r == KErrNone)
+		r = AccessoryStart();
 	if (r == KErrNone)
 		r = SimStart();
 	if (r == KErrNone)

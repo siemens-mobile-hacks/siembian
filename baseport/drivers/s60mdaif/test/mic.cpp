@@ -28,14 +28,14 @@ static TInt RecordAmr(RIscTest& aIsc, RIscTest& aOther, TInt aPeriod) {
 	if (aIsc.ReceiveFrame(queued) != KErrNone || queued.Left(KData().Length()) != KData || queued[17] != 4)
 		return 19;
 	User::After(300000);
-	if (aIsc.Send(KStop) != KErrNone)
-		return 20;
 	for (TInt i = 0; i < 8; ++i) {
 		if (aIsc.ReceiveFrame(queued) != KErrNone || queued.Left(KData().Length()) != KData)
 			return 21;
 	}
 	if (aIsc.Receive(KStopped) != KErrNone)
 		return 22;
+	if (aIsc.Exchange(KStop, KStopped) != KErrNone)
+		return 20;
 	for (TInt mode = 0; mode < 8; ++mode) {
 		TBuf8<16> start(KStart);
 		start[11] += mode;
@@ -113,6 +113,40 @@ static TInt Record(RMdaifTest& aDriver, RIscTest& aIsc, RIscTest& aOther) {
 		return r;
 	_LIT8(KForeignRead, "\x00\x6c\x00\xf3\x0a\x00\x24\x00\x00\xf0\x01\x36\x00\x00\x00\x00");
 	_LIT8(KForeignStop, "\x00\x6c\x00\xf3\x0a\x00\x24\x00\x01\x33\x00\x03\x00\x01\x00\x02");
+	TBuf8<20> pcmRoute(KRoute);
+	pcmRoute[11] = 11;
+	if (aIsc.Exchange(pcmRoute, KRouted) != KErrNone || aIsc.Exchange(KStart, KDone) != KErrNone)
+		return 41;
+	TBuf8<20> input(KRead);
+	input[17] = 12;
+	TBuf8<20> filled(KReady);
+	filled[6] = 36;
+	filled[14] = 10;
+	if (aOther.Exchange(input, filled) != KErrNone)
+		return 42;
+	input[14] = 10;
+	if (aIsc.Exchange(input, KRejected) != KErrNone || aOther.Exchange(stop, KForeignStop) != KErrNone)
+		return 43;
+	if (aOther.Send(input) != KErrNone || aIsc.Exchange(stop, KDone) != KErrNone)
+		return 44;
+	if (aIsc.Exchange(KStart, KDone) != KErrNone)
+		return 46;
+	input[14] = 30;
+	if (aOther.Exchange(input, KForeignRead) != KErrNone)
+		return 47;
+	input[14] = 11;
+	if (aOther.Exchange(input, KForeignRead) != KErrNone)
+		return 48;
+	input[14] = 10;
+	filled[14] = 20;
+	if (aOther.Exchange(input, filled) != KErrNone)
+		return 49;
+	if (aOther.Exchange(input, KForeignRead) != KErrNone || aIsc.Exchange(stop, KDone) != KErrNone)
+		return 50;
+	TBuf8<12> routed(KRouted);
+	routed[6] = 36;
+	if (aOther.Exchange(KRoute, routed) != KErrNone)
+		return 45;
 	for (TInt pass = 0; pass < 2; ++pass) {
 		if (aIsc.Exchange(KStart, KDone) != KErrNone)
 			return 2;

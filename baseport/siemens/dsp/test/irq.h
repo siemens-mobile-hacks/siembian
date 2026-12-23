@@ -5,5 +5,6 @@ enum TAudioIrqTest {
 	EStallMidi,
 	EReleasedPair,
 	ERefilledPair,
-	ERestoreAudio
+	ERestoreAudio,
+	EReadTimeUs
 };

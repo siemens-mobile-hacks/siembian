@@ -3,6 +3,6 @@ targettype exe
 sourcepath .
 source native.cpp
 library euser.lib
-capability MultimediaDD WriteDeviceData ProtServ ReadDeviceData
+capability MultimediaDD WriteDeviceData ProtServ ReadDeviceData ReadUserData
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform

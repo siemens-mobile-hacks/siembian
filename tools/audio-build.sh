@@ -22,3 +22,14 @@ fi
 flock -n 9 || { echo "Audio build in use at $testdir" >&2; exit 1; }
 export SIMBA_AUDIO_TEST_DIR="$testdir"
 export PYTHONDONTWRITEBYTECODE=1
+
+use_stereo_output() {
+	board=${SIMBA_BOARD_CONFIG:-$HOME/dev/sie/pmb887x-emu/hwdb/board/$BOARD.toml}
+	cat > "$testdir/stereo.toml" <<EOF
+[board]
+extends = "$(realpath --relative-to="$testdir" "$board")"
+[peripheral.LOUDSPEAKER]
+port = { IN = "PMIC:STEREO" }
+EOF
+	export SIMBA_BOARD_CONFIG="$testdir/stereo.toml"
+}

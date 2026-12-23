@@ -37,7 +37,13 @@ static TInt Sample(TAny* aData) {
 	RDebug::Print(_L("Sample %u %d %d"), User::NTickCount(), TInt(position.Int64()), rate);
 	if (probe.iSet && ++probe.iCount == 5) {
 		TUint32 before = User::NTickCount();
+#ifdef MUSIC_PLAYER_SEEK
+		probe.iPlayer->Stop();
+#endif
 		probe.iSet(probe.iPlayer, TTimeIntervalMicroSeconds(17000000));
+#ifdef MUSIC_PLAYER_SEEK
+		probe.iPlayer->Play();
+#endif
 		TUint32 after = User::NTickCount();
 		probe.iError = probe.iGet(probe.iPlayer, position);
 		if (probe.iError != KErrNone) {

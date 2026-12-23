@@ -6,7 +6,7 @@
 #include <u32hal.h>
 #include "irq.h"
 
-static TInt CheckMidi(RSiemensMidi& aPlayer, TInt aPeriod) {
+static TInt CheckMidi(RSiemensMidi& aPlayer) {
 	const TMidiEvent notes[] = {
 		{ 0, 0x90, 69, 120, 0 },
 		{ 120, 0x80, 69, 0, 0 },
@@ -26,7 +26,7 @@ static TInt CheckMidi(RSiemensMidi& aPlayer, TInt aPeriod) {
 			return 10;
 		}
 		TInt r = KErrNone;
-		TUint32 start = User::NTickCount();
+		TUint32 start = UserSvr::HalFunction(EHalGroupSound, EReadTimeUs, NULL, NULL);
 		if (i != ENormal) {
 			r = UserSvr::HalFunction(EHalGroupSound, EMaskAudio, NULL, NULL);
 			if (r == KErrNone) {
@@ -44,7 +44,7 @@ static TInt CheckMidi(RSiemensMidi& aPlayer, TInt aPeriod) {
 		if (r != KErrNone)
 			aPlayer.Stop();
 		User::WaitForRequest(play);
-		TInt elapsed = (User::NTickCount() - start) * aPeriod;
+		TInt elapsed = TUint32(UserSvr::HalFunction(EHalGroupSound, EReadTimeUs, NULL, NULL)) - start;
 		RDebug::Print(_L("MIDI IRQ trial %d injection %d status %d after %d us"), i, r, play.Int(), elapsed);
 		if (r != KErrNone || play != expected[i])
 			return 11 + i;
@@ -160,7 +160,7 @@ static TInt Check(RIscTest& aAudio, RMdaifTest& aDriver, RSiemensMidi& aPlayer) 
 		return r;
 	if (play != KErrCancel || aAudio.Exchange(KStop, KStopped) != KErrNone)
 		return 8;
-	return CheckMidi(aPlayer, period);
+	return CheckMidi(aPlayer);
 }
 
 GLDEF_C TInt E32Main() {

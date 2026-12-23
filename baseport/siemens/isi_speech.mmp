@@ -1,0 +1,4 @@
+#include "isi.mmp"
+macro SPEECH_ROUTE_TEST
+sourcepath ../drivers/isi/test
+source speech_route.cpp

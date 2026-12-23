@@ -3,6 +3,9 @@
 #include <pmb8876.h>
 #include <pmb8876_clock_client.h>
 #include <pmb8876_dsp.h>
+#ifdef DSP_JTAB_MODULES
+#include "dsp_module.h"
+#endif
 
 enum TDspBootCommand { EPload, EDload, EBranch };
 const TInt KSharedWords = 0x600;
@@ -154,6 +157,116 @@ static TInt ReadWords(TUint16 aAddress, TUint16* aResult, TInt aWords) {
 		aResult[i] = TheDspShared[KResult + i];
 	return KErrNone;
 }
+
+#ifdef DSP_JTAB_MODULES
+namespace {
+enum TModuleCommand { EWriteData = 32, EWriteProgram = 34, EReadProgram = 35 };
+
+TInt TransferModule(TModuleCommand aCommand, TUint16 aSource, TUint16 aDestination, TInt aWords) {
+	TheDspShared[KPipe] = aCommand;
+	TheDspShared[KPipe + 1] = aSource;
+	TheDspShared[KPipe + 2] = aDestination;
+	TheDspShared[KPipe + 3] = aWords;
+	TInt r = Submit();
+	if (r != KErrNone)
+		return r;
+	return TheDspShared[KPipe] == TUint16(-aCommand) ? KErrNone : KErrGeneral;
+}
+
+TInt UpdateModule(const TDspJTabModule& aModule, TBool aInstall) {
+	if (!TheDspReady)
+		return KErrNotReady;
+	if (TheDspVersion.iMaskRom != 0x0801)
+		return KErrNotSupported;
+
+	const TUint16 KUnused = 0xdafb;
+	TUint16 vector = 0x519d + aModule.iJob;
+	TUint16 current;
+	TInt r = ReadWords(vector, &current, 1);
+	if (r != KErrNone)
+		return r;
+	if (current != (aInstall ? KUnused : aModule.iEntry))
+		return KErrInUse;
+
+	volatile TUint16* buffer = TheDspShared + KResult;
+	r = TransferModule(EReadProgram, aModule.iEntry, KResult, aModule.iWords);
+	if (r != KErrNone)
+		return r;
+	TBool empty = ETrue;
+	TBool matches = ETrue;
+	for (TInt i = 0; i < aModule.iWords; ++i) {
+		if (buffer[i])
+			empty = EFalse;
+		if (buffer[i] != aModule.iProgram[i])
+			matches = EFalse;
+	}
+	if (!matches) {
+		if (!aInstall || !empty)
+			return KErrInUse;
+		for (TInt i = 0; i < aModule.iWords; ++i)
+			buffer[i] = aModule.iProgram[i];
+		r = TransferModule(EWriteProgram, KResult, aModule.iEntry, aModule.iWords);
+		if (r != KErrNone)
+			return r;
+		for (TInt i = 0; i < aModule.iWords; ++i)
+			buffer[i] = 0;
+		r = TransferModule(EReadProgram, aModule.iEntry, KResult, aModule.iWords);
+		if (r != KErrNone)
+			return r;
+		for (TInt i = 0; i < aModule.iWords; ++i)
+			if (buffer[i] != aModule.iProgram[i])
+				return KErrCorrupt;
+	}
+
+	TUint16 entry = aInstall ? aModule.iEntry : KUnused;
+	buffer[0] = entry;
+	r = TransferModule(EWriteData, KResult, vector, 1);
+	if (r != KErrNone)
+		return r;
+	r = ReadWords(vector, &current, 1);
+	if (r != KErrNone)
+		return r;
+	return current == entry ? KErrNone : KErrCorrupt;
+}
+}
+
+TInt TDspJTabModule::WriteData(TUint16 aAddress, const TUint16* aData, TInt aWords) const {
+	if (!aData || aWords <= 0 || aWords > KSharedWords - KResult || aAddress + aWords > 0x10000)
+		return KErrArgument;
+	if (!TheDspLock)
+		return KErrNotReady;
+	NKern::ThreadEnterCS();
+	Kern::MutexWait(*TheDspLock);
+	TInt r = KErrNotReady;
+	if (TheDspReady) {
+		for (TInt i = 0; i < aWords; ++i)
+			TheDspShared[KResult + i] = aData[i];
+		r = TransferModule(EWriteData, KResult, aAddress, aWords);
+		if (r == KErrTimedOut)
+			TheDspReady = EFalse;
+	}
+	Kern::MutexSignal(*TheDspLock);
+	NKern::ThreadLeaveCS();
+	return r;
+}
+
+TInt TDspJTabModule::SetInstalled(TBool aInstall) const {
+	if (iJob >= 0x6a || !iProgram || iWords <= 0 || iWords > KSharedWords - KResult)
+		return KErrArgument;
+	if (iEntry < 0x1a59 || iEntry + iWords > 0x1fc0)
+		return KErrArgument;
+	if (!TheDspLock)
+		return KErrNotReady;
+	NKern::ThreadEnterCS();
+	Kern::MutexWait(*TheDspLock);
+	TInt r = UpdateModule(*this, aInstall);
+	if (r == KErrTimedOut)
+		TheDspReady = EFalse;
+	Kern::MutexSignal(*TheDspLock);
+	NKern::ThreadLeaveCS();
+	return r;
+}
+#endif
 
 EXPORT_C TInt Pmb8876Dsp::GetVersion(TPmb8876DspVersion& aVersion) {
 	if (!TheDspVersion.iMaskRom)

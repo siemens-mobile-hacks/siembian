@@ -1,10 +1,8 @@
 # Wired accessories and audio routing on Siemens SG2
 
-Research snapshot at Simba `87a1f64`, EL71 and E71 v45. Start with
-[internal microphone capture](MICROPHONE.md) for Voice Recorder and Camera.
-Headphone playback can be prototyped independently. Share the eventual route
-owner across input and output so that attaching a headset during recording
-does not make two drivers reconfigure the same DSP and PASIC resources.
+Simba supports wired media playback on EL71 and E71 v45. Voice Recorder
+and Camera use the [internal microphone](MICROPHONE.md). Changing the
+media destination does not select an external microphone.
 
 ## Existing detection
 
@@ -46,8 +44,9 @@ presses under queue load before depending on coalesced state for key delivery.
 [ISI accessory service](baseport/drivers/isi/accessory.cpp) reports mono,
 stereo and music cable as the same 01 01 state, disconnected as FF FF.
 It suppresses an indication when this pair is unchanged and ignores the
-button. A route owner relying on this pair would miss a detected change
-from mono to stereo. E50 NokiaDSY uses resource 1C, request 2D, response
+button. It passes the full accessory identity to MDAIF on the ISI queue
+before filtering repeated indications. This preserves a mono to stereo
+transition. E50 NokiaDSY uses resource 1C, request 2D, response
 2E and indication 2F. Inspect RM-170 dispatch at 0xf81af10a and 0xf81af2c6
 and mode conversion at 0xf81af022. Existing mapping selects modes 2 and 0.
 
@@ -60,8 +59,10 @@ Let the stock policy choose the action. Do not synthesize UI keys in PhyWAS.
 
 ## Playback evidence
 
-[RunScript](baseport/siemens/dsp/audio.cpp) selects PlaySpk unconditionally.
-Changing WiredAcc alone cannot select the wired branch. Clean EL71 v45
+[RunScript](baseport/siemens/dsp/audio.cpp) uses PlayWired for HHS-150
+and HHS-100/110. The DSP driver snapshots the requested output at open
+and keeps it through gain changes and close. A new source cannot join
+an old route after the destination changes. Clean EL71 v45
 at 0xa0512350 and 0xa0512380 gave selector 5 values 7 and 8 for mono and
 stereo. The BSP at `third_party/pmb887x-dev/lib/siemens/audio-route.c`
 implements AUDIO_ROUTE_HEADSET_MEDIA with PlayWired and HsetSt. The
@@ -100,7 +101,35 @@ assigning a selector. The tool shows ExtLSMic suspending for a message
 which external control, completion and cancellation are needed on each board.
 Check path 0 gain deferral for ringer routes before extending playback there.
 
-## Implementation order
+## Wired PCM regression
+
+Run `tools/build-hybrid.sh --rm170-wired-test` with each board and the
+RM-170 donor. The guest uses MMFDevSound.dll and a stereo PCM source.
+QEMU starts with the stereo headset inserted. The harness changes the
+connector during the second stream, then inserts the mono headset after
+speaker playback. The guest queries 1C/2D and checks the 2E response,
+then receives 2F with FF FF and 01 01 in order on channel 24. The host
+checks PASIC writes and 100 ms WAV spectra. A second DevSound client
+observes Stereo Widening changes and checks its update rights. The
+first stream enables and disables the preset while playing. The next
+stream enables it with a +6 dB boost at 1100 Hz. The widening request
+stays enabled through speaker and mono headset playback.
+
+| Route | Stimulus | Result on EL71 and E71 |
+|---|---|---|
+| Stereo 44.1 kHz | 1 and 2 kHz, volume 5 to 7 | Isolated, widened, isolated again with +9 dB gain |
+| Stereo 48 kHz | 1.2 and 2.2 kHz, unplug | Widening plus EQ, KErrDisconnected, no automatic speaker restart |
+| Speaker 48 kHz | 1.4 and 2.4 kHz | Both tones on both channels, path 4 |
+| Mono 44.1 kHz | 1.6 and 2.6 kHz | Both tones on both channels, path 7 gain 0x26 |
+
+The mono path averages signed PCM pairs before publication. The speaker
+EQ module and speaker-specific PCM1 trim stay off the wired outputs.
+Changing the output retires private DevSound streams in secondary then
+primary order. Playback can restart explicitly. These results cover the
+emulated audio ports. Physical gain, external microphone, button policy,
+MIDI hotplug and in-call routing still require separate evidence.
+
+## Further work
 
 1. **Separate route choice from transport.** A service observes PhyWAS and
    combines the physical state with S60 requests and session roles. Keep

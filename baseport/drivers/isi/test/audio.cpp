@@ -93,8 +93,10 @@ static TInt Check(RIscTest& aFirst, RIscTest& aSecond) {
 		return 12;
 	_LIT8(KSet, "\x00\x00\x6c\x0b\x16\x00\x00\x25\x00\x14\x01\x05\x00\x00\x00\x01"
 		"\x03\x08\x05\x00\x00\x80\x00\x00\x00\x00\x00\x00");
-	_LIT8(KSetOther, "\x00\x00\x6c\x0b\x16\x00\x00\x25\x00\x14\x01\x04\x00\x00\x00\x01"
-		"\x03\x08\x02\x00\x00\x05\x00\x00\x00\x00\x00\x00");
+	_LIT8(KToneLevels, "\x00\x00\x6c\x0b\x1e\x00\x00\x25\x00\x14\x01\x04\x00\x00\x00\x02"
+		"\x03\x08\x02\x00\x00\x05\x00\x00\x03\x08\x05\x00\x00\x07\x00\x00\x00\x00\x00\x00");
+	_LIT8(KReadTone, "\x00\x00\x6c\x0b\x06\x00\x00\x24\x54\x11\x04\x05");
+	_LIT8(KToneLevel, "\x00\x6c\x00\x0b\x0e\x00\x24\x00\x54\x12\x04\x01\x02\x08\x05\x00\x00\x07\x00\x00");
 	_LIT8(KReadLevel, "\x00\x00\x6c\x0b\x06\x00\x00\x24\x52\x11\x05\x05");
 	_LIT8(KLevel, "\x00\x6c\x00\x0b\x0e\x00\x24\x00\x52\x12\x05\x01\x02\x08\x05\x00\x00\x80\x00\x00");
 	_LIT8(KReadOther, "\x00\x00\x6c\x0b\x06\x00\x00\x24\x53\x11\x04\x02");
@@ -103,12 +105,14 @@ static TInt Check(RIscTest& aFirst, RIscTest& aSecond) {
 	_LIT8(KResetFail, "\x00\x6c\x00\x0b\x06\x00\x24\x00\x00\x1b\x00\x00");
 	_LIT8(KResetOk, "\x00\x6c\x00\x0b\x06\x00\x25\x00\x00\x1a\x00\x00");
 	_LIT8(KCleared, "\x00\x6c\x00\x0b\x0e\x00\x24\x00\x52\x12\x05\x01\x02\x08\x05\x00\x00\x00\x00\x00");
-	TBuf8<28> tooLoud(KSetOther);
+	TBuf8<36> tooLoud(KToneLevels);
 	tooLoud[21] = 11;
 	if (aSecond.Exchange(tooLoud, KWriteFail) != KErrNone)
 		return 31;
-	if (aSecond.Exchange(KSet, KWritten) != KErrNone || aSecond.Exchange(KSetOther, KWritten) != KErrNone)
+	if (aSecond.Exchange(KSet, KWritten) != KErrNone || aSecond.Exchange(KToneLevels, KWritten) != KErrNone)
 		return 14;
+	if (aFirst.Exchange(KReadTone, KToneLevel) != KErrNone)
+		return 91;
 	if (aFirst.Exchange(KReset, KResetFail) != KErrNone || aFirst.Exchange(KReadLevel, KLevel) != KErrNone)
 		return 15;
 	if (aSecond.Exchange(KReset, KResetOk) != KErrNone || aFirst.Exchange(KReadLevel, KCleared) != KErrNone)
@@ -296,8 +300,11 @@ GLDEF_C TInt E32Main() {
 	RIscTest first;
 	RIscTest second;
 	TInt r = CheckClick();
-	if (r == KErrNone)
+	if (r == KErrNone) {
+		// Allow the cold PASIC wake-up and seven click periods before switching the speaker route.
+		User::After(10000);
 		r = Check(first, second);
+	}
 	second.Close();
 	first.Close();
 	RDebug::Print(_L("ISI audio regression result %d"), r);

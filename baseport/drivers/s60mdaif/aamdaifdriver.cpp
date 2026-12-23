@@ -5,21 +5,6 @@
 
 _LIT(KMdaifName, "MdaifDriver");
 
-const TUint32 KMdaifDirectory = 0x08000000;
-
-enum TMdaifControl {
-	EMdaifMap = 2
-};
-
-struct TMdaifMap {
-	TUint32 iAddress;
-	TUint32 iSize;
-	TLinAddr* iResult;
-	TUint32 iWritable;
-};
-
-__ASSERT_COMPILE(sizeof(TMdaifMap) == 16);
-
 class DMdaifChannel : public DLogicalChannelBase {
 public:
 	~DMdaifChannel() {
@@ -56,7 +41,7 @@ public:
 
 TInt DMdaifChannel::DoCreate(TInt, const TDesC8*, const TVersion& aVersion) {
 	DProcess* process = &Kern::CurrentProcess();
-	if (!Mdaif::CheckAccess(process))
+	if (!Mdaif::CheckAccess(process) && !Mdaif::CheckPlayback(process))
 		return KErrPermissionDenied;
 	if (!iDevice->QueryVersionSupported(aVersion))
 		return KErrNotSupported;
@@ -90,7 +75,7 @@ TInt DMdaifChannel::Request(TInt aFunction, TAny* a1, TAny*) {
 		Kern::RequestComplete(client, status, KErrNotSupported);
 		return KErrNone;
 	}
-	if (aFunction != EMdaifMap)
+	if (aFunction != EMdaifMap && aFunction != EMdaifMapSecondary && aFunction != EMdaifMapPrimary)
 		return KErrNotSupported;
 	if (iBuffers->iUserProcess != &Kern::CurrentProcess())
 		return KErrPermissionDenied;
@@ -99,11 +84,22 @@ TInt DMdaifChannel::Request(TInt aFunction, TAny* a1, TAny*) {
 	TInt r = Kern::ThreadRawRead(client, a1, &map, sizeof(map));
 	if (r != KErrNone)
 		return r;
+	if (aFunction != EMdaifMap) {
+		if (!Mdaif::CheckPlayback(&Kern::CurrentProcess()))
+			return KErrPermissionDenied;
+		if (map.iAddress != KMdaifBufferBase || map.iSize != KMdaifBufferSize || map.iWritable != 1)
+			return KErrArgument;
+		r = Kern::ThreadRawWrite(client, map.iResult, &iBuffers->iUserAddress, sizeof(TLinAddr));
+		TInt slot = aFunction == EMdaifMapSecondary ? KMdaifSecondarySlot : KMdaifPrimarySlot;
+		return r == KErrNone ? Mdaif::Map(slot, iBuffers->iAddress) : r;
+	}
 	if (map.iAddress == KMdaifDirectory && !map.iWritable) {
 		if (map.iSize != sizeof(TMdaifDirectory))
 			return KErrArgument;
 		return Kern::ThreadRawWrite(client, map.iResult, &iDirectory->iUserAddress, sizeof(TLinAddr));
 	}
+	if (!Mdaif::CheckAccess(&Kern::CurrentProcess()))
+		return KErrPermissionDenied;
 	TUint32 offset = map.iAddress - KMdaifBufferBase;
 	if (offset >= KMdaifBufferSize * KMdaifBufferCount || map.iWritable != 1)
 		return KErrNotSupported;

@@ -156,7 +156,12 @@ static TInt CheckEffects(RIscTest& aIsc, TEqProfile aProfile) {
 		effects[358] = 0x40;
 		effects[359] = 0;
 	}
-#ifndef AUDIO_CONTROL
+#ifdef AUDIO_CONTROL
+	else if (aProfile == ECut) {
+		// Install the same JTAB chain with one Q12 step above unity at 60 Hz.
+		effects[312] = 0x08;
+	}
+#else
 	else if (aProfile == ECut) {
 		effects[358] = 0x3e;
 		effects[359] = 0;
