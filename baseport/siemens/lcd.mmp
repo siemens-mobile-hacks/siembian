@@ -13,6 +13,8 @@ sourcepath			../pmb8876/specific
 source				display.cpp dif.cpp
 sourcepath			../drivers/jbt6k71
 source				jbt6k71.cpp
+sourcepath			../drivers/pd161971a
+source				pd161971a.cpp
 sourcepath			specific
 source				board_display.cpp
 

@@ -3,6 +3,7 @@
 #include <pmb8876_display.h>
 #include <siemens_board.h>
 #include <jbt6k71.h>
+#include <pd161971a.h>
 
 const TUint32 KGpioOutput = GPIO_PS_MANUAL | GPIO_DIR_OUT;
 const TUint32 KGpioInput = GPIO_PS_MANUAL | GPIO_DIR_IN;
@@ -18,6 +19,7 @@ enum TPanelType {
 };
 
 static TJbt6k71 ThePanelJbt6k71;
+static TPd161971a ThePanelPd161971a;
 
 // The panels differ in which lines of the DIF connector are bridged to CS1: the firmware drives CD, D0 and D1
 // in turn and reads back CS1
@@ -68,5 +70,12 @@ MDisplayPanel* DisplayBoardPanel() {
 	TInt subvariant;
 	TPanelType panel = DetectPanel(static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid, subvariant);
 	Kern::Printf("LCD: panel type %d, subvariant %d", panel, subvariant);
-	return panel == EPanelJbt6k71 ? &ThePanelJbt6k71 : NULL;
+	switch (panel) {
+		case EPanelJbt6k71:
+			return &ThePanelJbt6k71;
+		case EPanelPd161971a:
+			return &ThePanelPd161971a;
+		default:
+			return NULL;
+	}
 }
