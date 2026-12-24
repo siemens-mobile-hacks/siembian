@@ -7,30 +7,11 @@
 __NAKED__ void Pmb8876LightSleep() {
 	asm("ldr	r0, __KEbuSdrmRef0 ");
 	asm("ldr	r1, __KHwBaseCgu ");
-#ifdef SIMBA_RAM_WARM_CGU
-	asm("mcr	p15, 0, r1, c8, c6, 1 ");
-#endif
-#if defined(SIMBA_RAM_PRELOAD_CGU) || defined(SIMBA_RAM_WARM_CGU) || defined(SIMBA_RAM_COLD_CGU)
-	asm("ldr	r2, [r1, #%a0]" : : "i" ((TLinAddr)&CGU_CON2 - KHwBaseCgu));
-#else
 	asm("mov	r2, #0 ");
-#endif
-#ifdef SIMBA_RAM_COLD_CGU
-	asm("mcr	p15, 0, r1, c8, c6, 1 ");
-#endif
 	asm("mcr	p15, 0, r2, c7, c10, 4 ");
 
-	// Match instruction offsets within each pair of diagnostic builds.
-#ifdef SIMBA_RAM_CGU_ONLY
-	asm(".rept 8\n nop\n .endr");
-#else
-#ifdef SIMBA_RAM_WFI
-	asm("mcr	p15, 0, r2, c7, c0, 4 ");
-	__JUMP(,lr);
-#else
 	asm("ldr	r2, [r0] ");
 	asm("orr	r2, r2, #%a0" : : "i" (EBU_SDRMREF_SELFREN));
-#endif
 	asm("str	r2, [r0] ");
 	asm("1: ");
 	asm("ldr	r2, [r0] ");
@@ -38,29 +19,17 @@ __NAKED__ void Pmb8876LightSleep() {
 	asm("beq	1b ");
 	asm("bic	r2, r2, #%a0" : : "i" (EBU_SDRMREF_SELFREN));
 	asm("str	r2, [r0] ");
-#endif
-#ifdef SIMBA_RAM_REFRESH_ONLY
-	asm(".rept 6\n nop\n .endr");
-#else
 	asm("ldr	r3, [r1, #%a0]" : : "i" ((TLinAddr)&CGU_CON2 - KHwBaseCgu));
 	asm("orr	r2, r3, #%a0" : : "i" (CGU_CON2_CPU_DIV | CGU_CON2_CPU_DIV_EN));
 	asm("str	r2, [r1, #%a0]" : : "i" ((TLinAddr)&CGU_CON2 - KHwBaseCgu));
 	asm("ldr	r12, [r1, #%a0]" : : "i" ((TLinAddr)&CGU_CON1 - KHwBaseCgu));
 	asm("bic	r2, r12, #%a0" : : "i" (CGU_CON1_AHB_CLKSEL));
 	asm("str	r2, [r1, #%a0]" : : "i" ((TLinAddr)&CGU_CON1 - KHwBaseCgu));
-#endif
 	asm("mov	r2, #0 ");
 	asm("mcr	p15, 0, r2, c7, c0, 4 ");
 
-#ifdef SIMBA_RAM_REFRESH_ONLY
-	asm(".rept 2\n nop\n .endr");
-#else
 	asm("str	r12, [r1, #%a0]" : : "i" ((TLinAddr)&CGU_CON1 - KHwBaseCgu));
 	asm("str	r3, [r1, #%a0]" : : "i" ((TLinAddr)&CGU_CON2 - KHwBaseCgu));
-#endif
-#ifdef SIMBA_RAM_CGU_ONLY
-	asm(".rept 8\n nop\n .endr");
-#else
 	asm("ldr	r2, [r0] ");
 	asm("orr	r2, r2, #%a0" : : "i" (EBU_SDRMREF_SELFREX));
 	asm("str	r2, [r0] ");
@@ -70,7 +39,6 @@ __NAKED__ void Pmb8876LightSleep() {
 	asm("beq	2b ");
 	asm("bic	r2, r2, #%a0" : : "i" (EBU_SDRMREF_SELFREX));
 	asm("str	r2, [r0] ");
-#endif
 	__JUMP(,lr);
 
 	asm("__KEbuSdrmRef0: ");

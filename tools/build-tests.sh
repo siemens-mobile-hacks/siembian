@@ -1,0 +1,44 @@
+#!/bin/sh
+# Build the low-level test image: TextShell with every test of tests/ll and the runner that starts them. The image
+# build/rom/tests.img starts from RAM; the fullflash build/simba-tests.bin holds the same image for a start from NOR.
+# Build the bootstrap, the kernel and the user side first.
+set -eu
+cd "$(dirname "$0")/.."
+. tools/board.sh
+if [ "$IMAGE_NAME" != sg2-16m ] || [ "$(cat build/bootstrap/board 2>/dev/null)" != "$IMAGE_NAME" ]; then
+	echo "the test image needs build/bootstrap built for sg2-16m: run tools/build-bootstrap.sh first" >&2
+	exit 1
+fi
+if [ ! -f "${SIMBA_BASE_FULLFLASH:-}" ]; then
+	echo "SIMBA_BASE_FULLFLASH must name the phone's 64 MB fullflash (bootcore, BCORE, EEPROM)" >&2
+	exit 1
+fi
+RELEASE=build/epoc32/release/armv5/urel
+ROM=build/rom
+RAM_ROM_SIZE=0x300000
+mkdir -p "$ROM"
+
+python3 tools/mmpbuild.py build tests/runner/testrunner.mmp tests/ll/*/*.mmp
+printf 'testrunner.exe\r\n' > "$ROM/autoexec.bat"
+: > "$ROM/tests.txt"
+: > "$ROM/tests-files.oby"
+for mmp in tests/ll/*/*.mmp; do
+	name="$(basename "$mmp" .mmp)"
+	echo "$name" >> "$ROM/tests.txt"
+	echo "file= $RELEASE/$name.exe \\sys\\bin\\$name.exe" >> "$ROM/tests-files.oby"
+done
+{
+	sed -e "s|^romname=.*|romname=$ROM/tests.img|" -e "s/^romsize=.*/romsize=$RAM_ROM_SIZE/" \
+		"$VARIANT_DIR/rom/textshell.oby"
+	sed "s|$VARIANT_DIR/rom/estart.txt|tests/rom/estart.txt|" "$VARIANT_DIR/rom/system.oby"
+	cat "$ROM/tests-files.oby"
+	cat <<END
+file= $RELEASE/testrunner.exe \\sys\\bin\\testrunner.exe
+data= $ROM/tests.txt \\tests\\tests.txt
+data= $ROM/autoexec.bat \\autoexec.bat
+END
+} > "$ROM/tests.oby"
+build/hosttools/rombuild -logfile="$ROM/tests.log" "$ROM/tests.oby"
+python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$ROM/tests.img" build/simba-tests.bin --flash-size "$FLASH_SIZE" \
+	--rom-size "$ROM_SIZE"
+echo "built $ROM/tests.img and build/simba-tests.bin"

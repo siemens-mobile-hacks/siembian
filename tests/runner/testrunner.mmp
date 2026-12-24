@@ -1,7 +1,10 @@
-target ramcheck.exe
+target testrunner.exe
 targettype exe
 sourcepath .
-source ramcheck.cpp
+source testrunner.cpp
+sourcepath ../lib
+source tap.cpp
+userinclude ../lib
 library euser.lib efsrv.lib
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform

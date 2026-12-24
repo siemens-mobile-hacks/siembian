@@ -1,0 +1,34 @@
+#include "tap.h"
+#include <e32debug.h>
+
+const TInt KMaxLine = 256;
+
+TInt Tap::iChecks;
+TInt Tap::iFailures;
+
+void Tap::Print(const char* aFormat, ...) {
+	VA_LIST list;
+	VA_START(list, aFormat);
+	TBuf8<KMaxLine> line;
+	line.FormatList(TPtrC8(reinterpret_cast<const TUint8*>(aFormat)), list);
+	VA_END(list);
+	RDebug::RawPrint(line);
+}
+
+void Tap::Check(TBool aPassed, const char* aName) {
+	++iChecks;
+	if (!aPassed)
+		++iFailures;
+	Print("    %sok %d - %s\n", aPassed ? "" : "not ", iChecks, aName);
+}
+
+void Tap::Equal(TInt aActual, TInt aExpected, const char* aName) {
+	Check(aActual == aExpected, aName);
+	if (aActual != aExpected)
+		Print("    # expected %d, received %d\n", aExpected, aActual);
+}
+
+TInt Tap::Finish() {
+	Print("    1..%d\n", iChecks);
+	return iFailures;
+}

@@ -1,0 +1,11 @@
+target t_uart.exe
+targettype exe
+sourcepath .
+source t_uart.cpp
+sourcepath ../../lib
+source tap.cpp
+userinclude ../../lib
+library euser.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+capability CommDD

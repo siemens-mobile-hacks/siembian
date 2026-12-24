@@ -85,6 +85,19 @@ tools/build-user.sh
 tools/build-rom.sh
 ```
 
+### Low-level tests
+
+The test image is TextShell with every test of `tests/ll` and a runner that prints TAP to USART0. C: is a RAM drive, so the tests do not touch the files of the phone.
+
+```sh
+tools/build-tests.sh
+tools/test.sh                           # QEMU, from RAM through preloader89
+tools/test.sh --nor                     # QEMU, from the flash
+tools/test.sh --phone /dev/ttyUSB0      # EL71, from RAM
+```
+
+Build the bootstrap, the kernel and the user side for `siemens-el71` first, with `SIMBA_BASE_FULLFLASH` set. The runner needs Node.js 22.18 or newer and pnpm. To add a test, create `tests/ll/NAME/t_NAME.mmp`.
+
 ### SD replacement
 
 EL71 and E71 route MMCI_CD to DAT3. With the card supply off this pin

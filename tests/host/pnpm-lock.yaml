@@ -1,0 +1,517 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@sie-js/serial':
+        specifier: ^1.12.1
+        version: 1.12.1(debug@4.4.3)
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.3
+        version: 26.6.12
+      typescript:
+        specifier: ^7.0.2
+        version: 7.1.2
+
+packages:
+
+  '@serialport-rs/android-arm64@1.3.0':
+    resolution: {integrity: sha512-C16utr2+giTPCy2XtLFiHt1g89QROjSROq/Jr8sRx7Bv6c9X4Tty1jRopVKBGmZ9krv0nxrK6+mUE/n9RfSkxQ==}
+    cpu: [arm64]
+    os: [android]
+
+  '@serialport-rs/android-arm@1.3.0':
+    resolution: {integrity: sha512-CiAgOo8//MfIPM4ZcKeg4TzGel0qGnWyhPDMyXbcsA3TZ+7tekeJcpxeDwQ5y1LyvgCBb/dLJttJyspHYImt+A==}
+    cpu: [arm]
+    os: [android]
+
+  '@serialport-rs/android-ia32@1.3.0':
+    resolution: {integrity: sha512-rv1wcTsMeloSJ/MCQp6eLs15X2UZKCgUVWTmqkRgjfEw8AWaEKUUaBf1DU8kQtHv4ZwqGE8oMGN2dqCfxyfDOg==}
+    cpu: [ia32]
+    os: [android]
+
+  '@serialport-rs/android-x64@1.3.0':
+    resolution: {integrity: sha512-78RJg7uv6EKUJAJReU5o7VqgdjrDAAbhOL6U6HYQPPWAXHWV9Ba8FPK+mAYPN0SYDTxXtu4P3xUeq315aR6bsA==}
+    cpu: [x64]
+    os: [android]
+
+  '@serialport-rs/darwin-arm64@1.3.0':
+    resolution: {integrity: sha512-f1L9dO5Z5f+4kjU9ee1U0zn8cVYnj9ClECf3cFDi/ZGCR2SWHT3X4qu3o9rQcEcM96FoCC9sl/A29pLO/5D7ug==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@serialport-rs/darwin-x64@1.3.0':
+    resolution: {integrity: sha512-9pL4uCiG8gQuNVfDJcsUrKrbj4B9cg3pg06BwFwdaCLWKAM+RmqFRM5MvuMqjt6csu76nzJ4HqpgUCNwdWhw3g==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@serialport-rs/freebsd-x64@1.3.0':
+    resolution: {integrity: sha512-MDa6+vmTCZjcW+hYB1mjpoTRkWvL0GgpYInZHzQQ4c9RXIaX4ugzIFdqyZuXUE9iWgWeibEjKe5A7yRIg8xVug==}
+    cpu: [x64]
+    os: [freebsd]
+
+  '@serialport-rs/linux-arm-gnu@1.3.0':
+    resolution: {integrity: sha512-O9XHG5GMX1RebRVLPwKoSP35ac6NjubCQNmr8u2p5NeDm5t76SHcZIMHbM9xCD8QmtSc2Hc3mnoF9clrxskX6w==}
+    cpu: [arm]
+    os: [linux]
+    libc: [glibc]
+
+  '@serialport-rs/linux-arm-musl@1.3.0':
+    resolution: {integrity: sha512-BwXcyWzrMK8kFZZ3D3vtjycgyniLvX0XNrmM/qdweWNGUfF6IEd/UPievavxrJMWXh6fJNjPXijkKTIINoktQg==}
+    cpu: [arm]
+    os: [linux]
+    libc: [musl]
+
+  '@serialport-rs/linux-arm64-gnu@1.3.0':
+    resolution: {integrity: sha512-3xyKwFaptwoz3UWCTwDyf4eyEQabHOz39KCiNg7lVr9uHhofXwijY97FF5iz/fMj/rJbi6i02HwbT0CFutZU3w==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@serialport-rs/linux-arm64-musl@1.3.0':
+    resolution: {integrity: sha512-xaYwuxzosv0mT6F/Y6AFPZBE0HfWzTWed0WazFDlMqMR6UNZ/t5EDjRXIXjkTWsPbjBs5WoCMRPXQpqAlEf6OA==}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  '@serialport-rs/linux-ia32-gnu@1.3.0':
+    resolution: {integrity: sha512-cwrbT7dXoCKgygVqB6hxiWPFWUSYpNd7RMgr6PehiLnGsqPBhLSNwpQQqvxVeR+H9r1YHdJgYWG3SWgTW/4p8w==}
+    cpu: [ia32]
+    os: [linux]
+    libc: [glibc]
+
+  '@serialport-rs/linux-ia32-musl@1.3.0':
+    resolution: {integrity: sha512-ZDEMh4FoLbfK978BmKB7x9EhkYiOqugL0smrHw5gUqakOHqI5gc5QjsaTaM+6NKTrXuk5zmTXN8AfqUiMGitLg==}
+    cpu: [ia32]
+    os: [linux]
+    libc: [musl]
+
+  '@serialport-rs/linux-ppc64-gnu@1.3.0':
+    resolution: {integrity: sha512-yypVGlaapKRgbQMN0i3zaGx2y3XPu3jCKCCKPd56NbPHpF6HjY2fk63GzxetTl62Rd65XPumvWWpIjXuI0bJLA==}
+    cpu: [ppc64]
+    os: [linux]
+    libc: [glibc]
+
+  '@serialport-rs/linux-riscv64-gnu@1.3.0':
+    resolution: {integrity: sha512-1FW703AI4jenvsZTdYWTB+k5UVR/yOmsMeseiPuXCN9iNz0D+14d29sVMVdKpkpVEr1HZ7YJrCH4PDaseMM57A==}
+    cpu: [riscv64]
+    os: [linux]
+    libc: [glibc]
+
+  '@serialport-rs/linux-s390x-gnu@1.3.0':
+    resolution: {integrity: sha512-jiGhfB9NfVgk5GW+/9wZGAXRv1wiZi+BYRg22wTp3cSt6Y9K/JnFhY8zYCY0+NP5amkoWYYZIwNc9O42QXEhcg==}
+    cpu: [s390x]
+    os: [linux]
+    libc: [glibc]
+
+  '@serialport-rs/linux-x64-gnu@1.3.0':
+    resolution: {integrity: sha512-XOchrYVI36JFOmJqZ1VrFavijGbGNn6yjSwspO4FMdM92ZrcyRE+IX8FMHG5JH1pvKva9CKUT1ijwdFKR56Cjw==}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@serialport-rs/linux-x64-musl@1.3.0':
+    resolution: {integrity: sha512-Quonpy+fL1GMkeBh77pYYWFXGNbcGYMqcE1Bu5TNRLj5kyJ/k0D/bOCR3+enedgeeWlAuozF4k8kgGNxIkMIXw==}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  '@serialport-rs/sunos-x64@1.3.0':
+    resolution: {integrity: sha512-zsRkmjOrurq4JUE3hzu8uM0lA/8CjBl2XJKEeWQ95lh4FU83xJbM/M7OiZoi1si5RB3hANH1hQ3hyEFJGRDoxA==}
+    cpu: [x64]
+    os: [sunos]
+
+  '@serialport-rs/win32-arm64@1.3.0':
+    resolution: {integrity: sha512-Dvt/fAOzMRW+1p99Dt1BbWn2PpeVQO9O8smcsO1HODTG1juR1ZawdF7dJiR2Wpmi+InHEbmJ/3Bm/5DNH56+Kg==}
+    cpu: [arm64]
+    os: [win32]
+
+  '@serialport-rs/win32-ia32@1.3.0':
+    resolution: {integrity: sha512-hkAjs/P+GrjJfflbn3E9sqGO66zh/bUUlxyADpmF21jUV99E+5qWQ7juajkE/R64xbR6dPOEuJUbXGODWXEpPw==}
+    cpu: [ia32]
+    os: [win32]
+
+  '@serialport-rs/win32-x64@1.3.0':
+    resolution: {integrity: sha512-tx0Gv2aL5KtEo0J/agjXxQvzQxJcq4/iDKu+mH7tfFoR06pVKMzBapojvFIkOwQek4FhKEtjrUkACz9NHMhFsw==}
+    cpu: [x64]
+    os: [win32]
+
+  '@serialport/bindings-interface@1.2.2':
+    resolution: {integrity: sha512-CJaUd5bLvtM9c5dmO9rPBHPXTa9R2UwpkJ0wdh9JCYcbrPWsKz+ErvR0hBLeo7NPeiFdjFO4sonRljiw4d2XiA==}
+    engines: {node: ^12.22 || ^14.13 || >=16}
+
+  '@sie-js/serial@1.12.1':
+    resolution: {integrity: sha512-wSjmYZ/KoNyx9RofidQKGy/F30xvnjHyTBhHY+5bLhcFAtrVWErVGNQBpvtbH4fZ8H6LS3gw7qhgSUMtuzutvw==}
+    peerDependencies:
+      debug: ^4.4.3
+
+  '@types/node@26.6.12':
+    resolution: {integrity: sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==}
+
+  '@typescript/typescript-aix-ppc64@7.1.2':
+    resolution: {integrity: sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [ppc64]
+    os: [aix]
+
+  '@typescript/typescript-android-arm64@7.1.2':
+    resolution: {integrity: sha512-n2PyVOnlJtU4vqVxi2U3DknIcKjuGwGgXBiOjo3UOmF2isK3a14iZGTeNBjUZSGcmaU2t8OBuEXOtq3oPv5Iqw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [android]
+
+  '@typescript/typescript-darwin-arm64@7.1.2':
+    resolution: {integrity: sha512-ROVgh8dtipoZEPF/9iT0KXjmSYYqEvJkE0lZ04hCOXuJM7aaZk/cqorkjTTxTg5flNNmgTkinIMKLso7xsqQAA==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@typescript/typescript-darwin-x64@7.1.2':
+    resolution: {integrity: sha512-M6lYqP/RRk/R7qhC1/1w529Ta9j+xPmPC07VVqJffPRDcSeV6gapFu3z6kpjv8pt5D3ukjjonG7OZ+6laa4A9Q==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [darwin]
+
+  '@typescript/typescript-freebsd-arm64@7.1.2':
+    resolution: {integrity: sha512-HwXqnoIqGZw5Tqkg6rErOfs2LSsvQDJ1+QwoPVVVlS5UI9mUIc0/h+yAO6guvSn4gg9RqfcvxP2kcIIV4CxGGw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [freebsd]
+
+  '@typescript/typescript-freebsd-x64@7.1.2':
+    resolution: {integrity: sha512-rrb0b6dPAgqvLCu6/dz7+urwmnikpWlbo7f75GjZTL1yZzM0KTiDH3o+2uKorWW0U2+EoUHnzDxMKKWOFXB/0A==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [freebsd]
+
+  '@typescript/typescript-linux-arm64@7.1.2':
+    resolution: {integrity: sha512-zq0kYEeJC23DfgGqh8muxOJEAhNxbWpsHpjz1iSex7sO7mX5tGZsLPmIGQO7IkJPQYNLxSQRX4FHpvH094uT1w==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [linux]
+
+  '@typescript/typescript-linux-arm@7.1.2':
+    resolution: {integrity: sha512-FyanH4+/SarhqHEKDgTEObfKxoIWAlyMCwU37gAoZY9S3Fz6IOttqXQzL4QWac2hGZglbLw8RWyNiDcU9gGO0Q==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm]
+    os: [linux]
+
+  '@typescript/typescript-linux-loong64@7.1.2':
+    resolution: {integrity: sha512-0KSGwfqibTsLMvWZ7Y7jqZNeGYLpi8ckcbW9Ucm9/nuyIrbo305TcQcpDw0Cr+Mq5+LNnCLyYBjAsqtOb9q13w==}
+    engines: {node: '>=16.20.0'}
+    cpu: [loong64]
+    os: [linux]
+
+  '@typescript/typescript-linux-mips64el@7.1.2':
+    resolution: {integrity: sha512-XOOBsphHfdsTli6N7YE7NjkEVimdEABnlM1uebgI7nkmPJfJNjWcx9+y90UnKL/vY6w84XriVtClZySTb4VUTQ==}
+    engines: {node: '>=16.20.0'}
+    cpu: [mips64el]
+    os: [linux]
+
+  '@typescript/typescript-linux-ppc64@7.1.2':
+    resolution: {integrity: sha512-39qp4v0NxL4XMmTpFks6IMSgsDmJnXKXCF7X/QQav3saRdETDIqd2CVN+z3zr/h9xywlwSt3/d+Wf7lmcn3Yow==}
+    engines: {node: '>=16.20.0'}
+    cpu: [ppc64]
+    os: [linux]
+
+  '@typescript/typescript-linux-riscv64@7.1.2':
+    resolution: {integrity: sha512-DLoZiLLG20x0PijSJ6dNzxrrzyTNRSzxg5tJQitP1kUp7noNuaZgVR2LGBnv0/wZQzvTNJZZ1JY5Accsu5GLXQ==}
+    engines: {node: '>=16.20.0'}
+    cpu: [riscv64]
+    os: [linux]
+
+  '@typescript/typescript-linux-s390x@7.1.2':
+    resolution: {integrity: sha512-QM2qw0r6ipAknjGP+MAudLz8A6AWOy+Omy0MI7sFGRfP4XqcHOStZLS4IQa24wyfB6IilEo0jBnEcBpmIcRwyQ==}
+    engines: {node: '>=16.20.0'}
+    cpu: [s390x]
+    os: [linux]
+
+  '@typescript/typescript-linux-x64@7.1.2':
+    resolution: {integrity: sha512-LSv/JtN5OWFCbptROBUlqgGaYF1f7oF8jDCvrZiGIUQJZZEfCWI6QPVzV3L/o8at0PavPSzrjVhfUPdpJvg0cg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [linux]
+
+  '@typescript/typescript-netbsd-arm64@7.1.2':
+    resolution: {integrity: sha512-SIdelBM3Ez7gnKRKX7E+G3amRZxOfFOXNBG1+ctQ2o1WwXu1xv9vFUJZMNtEphmAA+X/kn1qMICra3Ere6xnBw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [netbsd]
+
+  '@typescript/typescript-netbsd-x64@7.1.2':
+    resolution: {integrity: sha512-2ARc0RcV2C4ZMk5IGY2F7CwxQG109haDqKhW/ipjcqwcpirBA6Hsco80Fd1BEmEsEZZxRCNRsOTYDmry4hmvjg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [netbsd]
+
+  '@typescript/typescript-openbsd-arm64@7.1.2':
+    resolution: {integrity: sha512-7jGJg4ONS55EDZ1XM9NjAh8KMzs12d8Z5D9fNmXZCENUV9w9DsbTi6+tuJkZz+duv/2qwG4DN/uAjl/Hjld/mw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [openbsd]
+
+  '@typescript/typescript-openbsd-x64@7.1.2':
+    resolution: {integrity: sha512-9eVxgWWbFYKitj1QdWooGuGtkRi9/G0voRkavzDSofnCeKk66fGTRnpl77JoeQvrQURQu2NdbE6W+1giO6Mpnw==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [openbsd]
+
+  '@typescript/typescript-sunos-x64@7.1.2':
+    resolution: {integrity: sha512-o38jupUDH8Q+JE1i8CKZU4Qo54LTmpwXec0zajQ9L/hxSR/C/9NRYWa1oTM5KOBIAiPKThx5zCWNs0UNEfIeLg==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [sunos]
+
+  '@typescript/typescript-win32-arm64@7.1.2':
+    resolution: {integrity: sha512-rX04yghyJ/j+MHeTZ4tF+UEGxJd5ou3vN8/MhEP1HyiGwxDx+di6AWv7jfQppBW5L31d9eIraIgkI64SDwYiFA==}
+    engines: {node: '>=16.20.0'}
+    cpu: [arm64]
+    os: [win32]
+
+  '@typescript/typescript-win32-x64@7.1.2':
+    resolution: {integrity: sha512-SNVdGaIOq1Ju3DwgbFp6ZgO3mLjR2Glav8VZkTVcfl3yrVVnU5XXKHLHzSNuuQzh/eB72A/+ekqeJ3vr8ofvgQ==}
+    engines: {node: '>=16.20.0'}
+    cpu: [x64]
+    os: [win32]
+
+  debug@4.4.3:
+    resolution: {integrity: sha512-RGwwWnwQvkVfavKVt22FGLw+xYSdzARwm0ru6DhTVA3umU5hZc28V3kO4stgYryrTlLpuvgI9GiijltAjNbcqA==}
+    engines: {node: '>=6.0'}
+    peerDependencies:
+      supports-color: '*'
+    peerDependenciesMeta:
+      supports-color:
+        optional: true
+
+  lz4js@0.2.0:
+    resolution: {integrity: sha512-gY2Ia9Lm7Ep8qMiuGRhvUq0Q7qUereeldZPP1PMEJxPtEWHJLqw9pgX68oHajBH0nzJK4MaZEA/YNV3jT8u8Bg==}
+
+  ms@2.1.3:
+    resolution: {integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==}
+
+  serialport-rs@1.3.0:
+    resolution: {integrity: sha512-L1GfXChASXPdlt5TiWg0ZR22BPYgOmzmJfkYI1akzaaGmIYft6iDfBM9f3BLsRi0XvujEKjzwv8S4B71CmmA3w==}
+    engines: {node: '>=22 <27'}
+
+  sprintf-js@1.1.3:
+    resolution: {integrity: sha512-Oo+0REFV59/rz3gfJNKQiBlwfHaSESl1pcGyABQsnnIfWOFt6JNj5gCog2U6MLZ//IGYD+nA8nI+mTShREReaA==}
+
+  typescript@7.1.2:
+    resolution: {integrity: sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog==}
+    engines: {node: '>=16.20.0'}
+    hasBin: true
+
+  undici-types@8.9.0:
+    resolution: {integrity: sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==}
+
+snapshots:
+
+  '@serialport-rs/android-arm64@1.3.0':
+    optional: true
+
+  '@serialport-rs/android-arm@1.3.0':
+    optional: true
+
+  '@serialport-rs/android-ia32@1.3.0':
+    optional: true
+
+  '@serialport-rs/android-x64@1.3.0':
+    optional: true
+
+  '@serialport-rs/darwin-arm64@1.3.0':
+    optional: true
+
+  '@serialport-rs/darwin-x64@1.3.0':
+    optional: true
+
+  '@serialport-rs/freebsd-x64@1.3.0':
+    optional: true
+
+  '@serialport-rs/linux-arm-gnu@1.3.0':
+    optional: true
+
+  '@serialport-rs/linux-arm-musl@1.3.0':
+    optional: true
+
+  '@serialport-rs/linux-arm64-gnu@1.3.0':
+    optional: true
+
+  '@serialport-rs/linux-arm64-musl@1.3.0':
+    optional: true
+
+  '@serialport-rs/linux-ia32-gnu@1.3.0':
+    optional: true
+
+  '@serialport-rs/linux-ia32-musl@1.3.0':
+    optional: true
+
+  '@serialport-rs/linux-ppc64-gnu@1.3.0':
+    optional: true
+
+  '@serialport-rs/linux-riscv64-gnu@1.3.0':
+    optional: true
+
+  '@serialport-rs/linux-s390x-gnu@1.3.0':
+    optional: true
+
+  '@serialport-rs/linux-x64-gnu@1.3.0':
+    optional: true
+
+  '@serialport-rs/linux-x64-musl@1.3.0':
+    optional: true
+
+  '@serialport-rs/sunos-x64@1.3.0':
+    optional: true
+
+  '@serialport-rs/win32-arm64@1.3.0':
+    optional: true
+
+  '@serialport-rs/win32-ia32@1.3.0':
+    optional: true
+
+  '@serialport-rs/win32-x64@1.3.0':
+    optional: true
+
+  '@serialport/bindings-interface@1.2.2': {}
+
+  '@sie-js/serial@1.12.1(debug@4.4.3)':
+    dependencies:
+      '@serialport/bindings-interface': 1.2.2
+      debug: 4.4.3
+      lz4js: 0.2.0
+      serialport-rs: 1.3.0
+      sprintf-js: 1.1.3
+
+  '@types/node@26.6.12':
+    dependencies:
+      undici-types: 8.9.0
+
+  '@typescript/typescript-aix-ppc64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-android-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-darwin-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-darwin-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-freebsd-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-freebsd-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-arm@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-loong64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-mips64el@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-ppc64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-riscv64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-s390x@7.1.2':
+    optional: true
+
+  '@typescript/typescript-linux-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-netbsd-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-netbsd-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-openbsd-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-openbsd-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-sunos-x64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-win32-arm64@7.1.2':
+    optional: true
+
+  '@typescript/typescript-win32-x64@7.1.2':
+    optional: true
+
+  debug@4.4.3:
+    dependencies:
+      ms: 2.1.3
+
+  lz4js@0.2.0: {}
+
+  ms@2.1.3: {}
+
+  serialport-rs@1.3.0:
+    optionalDependencies:
+      '@serialport-rs/android-arm': 1.3.0
+      '@serialport-rs/android-arm64': 1.3.0
+      '@serialport-rs/android-ia32': 1.3.0
+      '@serialport-rs/android-x64': 1.3.0
+      '@serialport-rs/darwin-arm64': 1.3.0
+      '@serialport-rs/darwin-x64': 1.3.0
+      '@serialport-rs/freebsd-x64': 1.3.0
+      '@serialport-rs/linux-arm-gnu': 1.3.0
+      '@serialport-rs/linux-arm-musl': 1.3.0
+      '@serialport-rs/linux-arm64-gnu': 1.3.0
+      '@serialport-rs/linux-arm64-musl': 1.3.0
+      '@serialport-rs/linux-ia32-gnu': 1.3.0
+      '@serialport-rs/linux-ia32-musl': 1.3.0
+      '@serialport-rs/linux-ppc64-gnu': 1.3.0
+      '@serialport-rs/linux-riscv64-gnu': 1.3.0
+      '@serialport-rs/linux-s390x-gnu': 1.3.0
+      '@serialport-rs/linux-x64-gnu': 1.3.0
+      '@serialport-rs/linux-x64-musl': 1.3.0
+      '@serialport-rs/sunos-x64': 1.3.0
+      '@serialport-rs/win32-arm64': 1.3.0
+      '@serialport-rs/win32-ia32': 1.3.0
+      '@serialport-rs/win32-x64': 1.3.0
+
+  sprintf-js@1.1.3: {}
+
+  typescript@7.1.2:
+    optionalDependencies:
+      '@typescript/typescript-aix-ppc64': 7.1.2
+      '@typescript/typescript-android-arm64': 7.1.2
+      '@typescript/typescript-darwin-arm64': 7.1.2
+      '@typescript/typescript-darwin-x64': 7.1.2
+      '@typescript/typescript-freebsd-arm64': 7.1.2
+      '@typescript/typescript-freebsd-x64': 7.1.2
+      '@typescript/typescript-linux-arm': 7.1.2
+      '@typescript/typescript-linux-arm64': 7.1.2
+      '@typescript/typescript-linux-loong64': 7.1.2
+      '@typescript/typescript-linux-mips64el': 7.1.2
+      '@typescript/typescript-linux-ppc64': 7.1.2
+      '@typescript/typescript-linux-riscv64': 7.1.2
+      '@typescript/typescript-linux-s390x': 7.1.2
+      '@typescript/typescript-linux-x64': 7.1.2
+      '@typescript/typescript-netbsd-arm64': 7.1.2
+      '@typescript/typescript-netbsd-x64': 7.1.2
+      '@typescript/typescript-openbsd-arm64': 7.1.2
+      '@typescript/typescript-openbsd-x64': 7.1.2
+      '@typescript/typescript-sunos-x64': 7.1.2
+      '@typescript/typescript-win32-arm64': 7.1.2
+      '@typescript/typescript-win32-x64': 7.1.2
+
+  undici-types@8.9.0: {}

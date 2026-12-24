@@ -2,9 +2,6 @@
 #include <kernel/kernboot.h>
 #include <pmb8876.h>
 #include <siemens_board.h>
-#ifdef SIMBA_RAM_BOOT
-#include "../inc/ramcheck.h"
-#endif
 #include <siemens_eeprom.h>
 
 const TInt KHwDetMobType1 = GPIO_PIPESTAT0;
@@ -20,6 +17,9 @@ const TInt KBandLow = 2;
 
 // EL71 v45 A01A3320 and E71 v45 A01A34DC compare GetAkku(0, 3) strictly against 0xC80.
 const TInt KMinimumStartupMv = 3200;
+
+// preloader89 puts a RAM image at the start of the SDRAM. The NOR flash lies below it.
+const TPhysAddr KRamBase = 0xB0000000;
 
 const TInt KPmWadogPinGpio = GPIO_DSPOUT1;
 const TUint8 KResetRecordType = 1;
@@ -107,10 +107,10 @@ void SiemensBoard::Init3() {
 	SiemensEeprom::Init();
 	TInt voltage = SiemensBatteryInit(iHwid);
 	Kern::Printf("Startup: alarm %d, normal boot requires VBAT > %d mV", iAlarmStartup, KMinimumStartupMv);
-#ifdef SIMBA_RAM_BOOT
-	Kern::Printf("RAM boot");
-	iStartRequested = ETrue;
-#endif
+	if (Epoc::LinearToPhysical(Epoc::RomHeader().iRomBase) >= KRamBase) {
+		Kern::Printf("RAM boot");
+		iStartRequested = ETrue;
+	}
 	if (voltage < 0) {
 		Kern::Printf("Startup cancelled: battery measurement failed (%d)", voltage);
 		iStartRequested = EFalse;
@@ -129,25 +129,6 @@ void SiemensBoard::Init3() {
 
 TInt SiemensBoard::VariantHal(TInt aFunction, TAny* a1, TAny*) {
 	switch (aFunction) {
-#ifdef SIMBA_RAM_BOOT
-		case KRamCheckTable: {
-			const TPhysAddr pool = 0x8c000;
-			const TPhysAddr ram = 0xb0000000;
-			TLinAddr address = reinterpret_cast<TLinAddr>(a1);
-			if (address >= KRamDriveStartAddress)
-				return KErrArgument;
-			const TPde* directory = reinterpret_cast<const TPde*>(KPageDirectoryBase);
-			TPde entry = directory[address >> KChunkShift];
-			if ((entry & KPdeTypeMask) != 1)
-				return KErrNotFound;
-			TPhysAddr table = entry & KPdePageTableAddrMask;
-			if (table >= pool && table < pool + KSramTables * KPageTableSize)
-				return (table - pool) >> KPageTableShift;
-			if (table >= ram && table < ram + 0x1000000)
-				return KSramTables;
-			return KErrCorrupt;
-		}
-#endif
 		case EVariantHalVariantInfo: {
 			TVariantInfoV01Buf infoBuf;
 			TVariantInfoV01& info = infoBuf();

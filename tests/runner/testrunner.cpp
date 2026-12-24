@@ -1,0 +1,109 @@
+#include <e32power.h>
+#include <f32file.h>
+#include "tap.h"
+
+_LIT(KTestList, "z:\\tests\\tests.txt");
+const TInt KMaxTestList = 1024;
+const TInt KTestTimeoutUs = 60000000;
+
+static TInt ReadTestList(TDes8& aList) {
+	RFs fs;
+	TInt r = fs.Connect();
+	if (r != KErrNone)
+		return r;
+	RFile file;
+	r = file.Open(fs, KTestList, EFileRead);
+	if (r == KErrNone) {
+		r = file.Read(aList);
+		if (r == KErrNone && aList.Length() == aList.MaxLength())
+			r = KErrOverflow;
+		file.Close();
+	}
+	fs.Close();
+	return r;
+}
+
+static TInt CountTests(const TDesC8& aList) {
+	TInt count = 0;
+	for (TInt i = 0; i < aList.Length(); ++i) {
+		if (aList[i] == '\n')
+			++count;
+	}
+	return count;
+}
+
+static TBool RunTest(const TDesC& aName) {
+	RProcess process;
+	TInt r = process.Create(aName, KNullDesC);
+	if (r != KErrNone) {
+		Tap::Print("# cannot start the test: %d\n", r);
+		return EFalse;
+	}
+
+	RTimer timer;
+	r = timer.CreateLocal();
+	if (r != KErrNone) {
+		Tap::Print("# cannot create the timeout timer: %d\n", r);
+		process.Kill(r);
+		process.Close();
+		return EFalse;
+	}
+	TRequestStatus exited;
+	TRequestStatus expired;
+	process.Logon(exited);
+	timer.After(expired, KTestTimeoutUs);
+	process.Resume();
+	User::WaitForRequest(exited, expired);
+	TBool timedOut = exited == KRequestPending;
+	if (timedOut) {
+		process.Kill(KErrTimedOut);
+		User::WaitForRequest(exited);
+		Tap::Print("# timed out\n");
+	} else {
+		timer.Cancel();
+		User::WaitForRequest(expired);
+	}
+	timer.Close();
+
+	TBool passed = !timedOut && process.ExitType() == EExitKill && process.ExitReason() == KErrNone;
+	if (process.ExitType() == EExitPanic) {
+		TBuf8<KMaxExitCategoryName> category;
+		category.Copy(process.ExitCategory());
+		Tap::Print("# panic %S %d\n", &category, process.ExitReason());
+	} else if (!passed && !timedOut) {
+		Tap::Print("# exit reason %d\n", process.ExitReason());
+	}
+	process.Close();
+	return passed;
+}
+
+// The last test of the plan is the power off, which only the host can report.
+static void RunTests(const TDesC8& aList) {
+	Tap::Print("TAP version 13\n1..%d\n", CountTests(aList) + 1);
+	TInt number = 0;
+	TPtrC8 rest(aList);
+	for (TInt end = rest.Locate('\n'); end >= 0; end = rest.Locate('\n')) {
+		TPtrC8 name = rest.Left(end);
+		rest.Set(rest.Mid(end + 1));
+		TFileName file;
+		file.Copy(name);
+		Tap::Print("# Subtest: %S\n", &name);
+		TBool passed = RunTest(file);
+		Tap::Print("%sok %d - %S\n", passed ? "" : "not ", ++number, &name);
+	}
+}
+
+GLDEF_C TInt E32Main() {
+	TBuf8<KMaxTestList> list;
+	TInt r = ReadTestList(list);
+	if (r == KErrNone)
+		RunTests(list);
+	else
+		Tap::Print("Bail out! Cannot read the test list: %d\n", r);
+
+	r = Power::EnableWakeupEvents(EPwOff);
+	if (r == KErrNone)
+		r = Power::PowerDown();
+	Tap::Print("Power off returned %d\n", r);
+	return r;
+}

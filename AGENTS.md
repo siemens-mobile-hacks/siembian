@@ -57,6 +57,33 @@ Follow the parent AGENTS.md and CODE_STYLE.md.
   coverage for isolation and for each affected instance. For serial changes,
   exercise USART0 independently and USART1 with and without Bluetooth.
 
+## Tests
+
+- Test Simba code: the contract of a driver, a service or a kernel change.
+  Never test the hardware or QEMU. A test that could be written without
+  Symbian belongs in the emulator's `bsp`. If a failure turns out to be a
+  hardware or emulator problem, reproduce it there first.
+- Tests run only inside Symbian, on a phone or in QEMU. No host builds of
+  target code, no gdb scripts, no Unicorn or other instruction emulation.
+- Low-level tests cover our drivers, services and kernel changes. Each test
+  is an `.exe`. One test image contains all of them and a runner that
+  starts them in turn and prints TAP to USART0. Never build an image per
+  test or per variant.
+- The same image starts from RAM through preloader89 and from NOR. A phone
+  only runs it from RAM. Starting it from NOR is checked in QEMU.
+- A test that needs an outside partner prints a `HOST-CMD` line and the
+  runner in `tests/host` performs it.
+- The test infrastructure is Simba's own. Never import anything from the
+  emulator's `bsp`. Only the built emulator is run, through `tools/run.sh`.
+- High-level tests need the donor's binaries. They run inside the full
+  image with the same runner and output.
+- End-to-end tests drive the firmware from outside: keys, USART, USB, sound.
+  Wait for a condition, never for a fixed time.
+- A failed check prints what was expected and what was received. No bare
+  step codes.
+- Name the regression a test catches. Do not keep experiments as tests.
+- Mark tests that enter wrong PINs, erase data or inject faults as QEMU only.
+
 ## Bug tracking
 
 - Record each discovered bug in `.memory/bugs/` in a separate Markdown file.

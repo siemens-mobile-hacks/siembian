@@ -36,8 +36,9 @@ CopyBootstrap
 		mcr		p15, 0, r2, c7, c10, 4
 		mcr		p15, 0, r2, c7, c5, 0
 		ldr		r1, =BoardInitialiseHardware
-		add		r0, r0, r1
-		blx		r0
+		add		r3, r0, r1
+		mov		r0, r4
+		blx		r3
 		ldr		r1, =KHwItcm + 0x11
 		mcr		p15, 0, r1, c9, c1, 1
 		ldr		r1, =KHwDtcm + 0x11
