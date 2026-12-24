@@ -5,7 +5,7 @@ source testrunner.cpp
 sourcepath ../lib
 source tap.cpp
 userinclude ../lib
-library euser.lib efsrv.lib
+library euser.lib efsrv.lib hal.lib
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform
-capability PowerMgmt
+capability PowerMgmt WriteDeviceData

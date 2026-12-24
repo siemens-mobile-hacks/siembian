@@ -1,10 +1,21 @@
 #include <e32power.h>
 #include <f32file.h>
+#include <hal.h>
 #include "tap.h"
 
 _LIT(KTestList, "z:\\tests\\tests.txt");
 const TInt KMaxTestList = 1024;
 const TInt KTestTimeoutUs = 60000000;
+const TInt KBacklightPercent = 5;
+
+static void DimBacklight() {
+	TInt brightest;
+	TInt r = HAL::Get(HAL::EDisplayBrightnessMax, brightest);
+	if (r == KErrNone)
+		r = HAL::Set(HAL::EDisplayBrightness, (brightest * KBacklightPercent + 99) / 100);
+	if (r != KErrNone)
+		Tap::Print("# cannot dim the backlight: %d\n", r);
+}
 
 static TInt ReadTestList(TDes8& aList) {
 	RFs fs;
@@ -94,6 +105,7 @@ static void RunTests(const TDesC8& aList) {
 }
 
 GLDEF_C TInt E32Main() {
+	DimBacklight();
 	TBuf8<KMaxTestList> list;
 	TInt r = ReadTestList(list);
 	if (r == KErrNone)
