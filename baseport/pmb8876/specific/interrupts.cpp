@@ -1,8 +1,12 @@
 #include "pmb8876_priv.h"
+#include <kernel/cache.h>
 
 __ASSERT_COMPILE(sizeof(SInterruptHandler) == 8);	// Pmb8876Interrupt::IrqDispatch indexes the table
 
-SInterruptHandler Pmb8876Interrupt::Handlers[VIC_IRQ_COUNT];
+__ASSERT_COMPILE(VIC_IRQ_COUNT * sizeof(SInterruptHandler) <= KHwLinSeparation / 2);
+SInterruptHandler* const Pmb8876Interrupt::Handlers = reinterpret_cast<SInterruptHandler*>(KIrqHandlers);
+extern "C" const TUint8 FiqDispatch[];
+extern "C" const TUint8 IrqDispatchEnd[];
 
 static TBool IsValidInterrupt(TInt aId) {
 	return aId >= 0 && aId < VIC_IRQ_COUNT;
@@ -14,8 +18,14 @@ void Pmb8876Interrupt::Init1() {
 		Handlers[id].iIsr = Spurious;
 		VIC_CON(id) = 0;
 	}
-	Arm::SetIrqHandler((TLinAddr)IrqDispatch);
-	Arm::SetFiqHandler((TLinAddr)FiqDispatch);
+	const TUint8* code = reinterpret_cast<const TUint8*>(&IrqDispatch);
+	TInt size = IrqDispatchEnd - code;
+	if (size <= 0 || TUint(size) > KIrqHandlers - KHwIrqPage)
+		Kern::Fault("IrqCode", size);
+	memcpy(reinterpret_cast<TAny*>(KHwIrqPage), code, size);
+	Cache::IMB_Range(KHwIrqPage, size);
+	Arm::SetIrqHandler(KHwIrqPage);
+	Arm::SetFiqHandler(KHwIrqPage + (FiqDispatch - code));
 }
 
 void Pmb8876Interrupt::Spurious(TAny* aId) {

@@ -33,6 +33,8 @@ const TUint KHwBaseUsart1 = USART1;
 static TUint Registers[256][128];
 static TUint& Register(TUint aAddress) {
 	TUint& value = Registers[(aAddress >> 20) & 255][(aAddress & 511) / 4];
+	if (aAddress == STM_BASE + 0x10)
+		++value;
 	if (aAddress == 0xf4400040 || aAddress == 0xf4400044)
 		value |= 0x10;
 	return value;
@@ -49,6 +51,7 @@ namespace NKern {
 	}
 }
 
+typedef void (*TClockWrite)(volatile TUint32&, TUint32);
 typedef void (*TNanoWaitHandler)(TUint);
 const TInt KMsTickPeriod = 4615;
 namespace Kern {

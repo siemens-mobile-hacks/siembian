@@ -19,11 +19,12 @@ __NAKED__ void Pmb8876Interrupt::IrqDispatch() {
 	asm("__KHwBaseVic: ");
 	asm(".word	%a0" : : "i" (KHwBaseVic));
 	asm("__KHandlers: ");
-	asm(".word	%a0" : : "i" (&Handlers[0]));
-}
-
-__NAKED__ void Pmb8876Interrupt::FiqDispatch() {
+	asm(".word	%a0" : : "i" (KIrqHandlers));
+	asm(".global FiqDispatch ");
+	asm("FiqDispatch: ");
 	__JUMP(,lr);
+	asm(".global IrqDispatchEnd ");
+	asm("IrqDispatchEnd: ");
 }
 
 // ARM926EJ-S wait for interrupt: wakes on a pending interrupt even while the CPSR masks it

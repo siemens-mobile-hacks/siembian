@@ -21,6 +21,7 @@ EXPORT_C void Pmb8876Assp::Init1() {
 	RTC_CLC = KRtcClcRmc << MOD_CLC_RMC_SHIFT;
 	Kern::SetInitialTimeHandler(Pmb8876RtcInitialTime);
 	Pmb8876ClockInit();
+	Pmb8876SleepInit();
 
 	TInt r = Interrupt::Bind(VIC_TPU_INT0_IRQ, MsTimerTick, this);
 	if (r != KErrNone)

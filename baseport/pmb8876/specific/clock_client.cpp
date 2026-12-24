@@ -149,18 +149,18 @@ const TUint KPhase1 = CGU_OSC_PHASE1_POWER_UP | CGU_OSC_PHASE1_BYPASS_N;
 
 static void ReleasePhase4() {
 	if (!Users[EClkUsb] && !Users[EClkOut2])
-		CGU_OSC = (CGU_OSC & ~KPhase4) | BootPhase4;
+		WriteClock(CGU_OSC, (CGU_OSC & ~KPhase4) | BootPhase4);
 }
 
 static TInt StartPhase(TUint aMask) {
 	TUint before = CGU_OSC;
 	if ((before & aMask) != aMask) {
-		CGU_OSC = before | aMask;
+		WriteClock(CGU_OSC, before | aMask);
 		Kern::NanoWait(1000);
 	}
 	if ((CGU_STAT & CGU_STAT_LOCK) && (CGU_OSC & aMask) == aMask)
 		return KErrNone;
-	CGU_OSC = before;
+	WriteClock(CGU_OSC, before);
 	return KErrTimedOut;
 }
 
@@ -175,27 +175,27 @@ static TInt Connect(TPmb8876ClockId aId, TUint aHz) {
 	switch (aId) {
 		case EClkOut2: {
 			TUint div = aHz == 12000000 ? 3 : aHz == 24000000 ? 2 : aHz == 48000000 ? 1 : 0;
-			CGU_CON3 &= ~CGU_CON3_CLKOUT2_EN;
-			CGU_CON3 = (CGU_CON3 & ~CGU_CON3_CLKOUT2_CLKDIV) |
-				(div << CGU_CON3_CLKOUT2_CLKDIV_SHIFT) | CGU_CON3_CLKOUT2_EN;
+			WriteClock(CGU_CON3, CGU_CON3 & ~CGU_CON3_CLKOUT2_EN);
+			WriteClock(CGU_CON3, (CGU_CON3 & ~CGU_CON3_CLKOUT2_CLKDIV) |
+				(div << CGU_CON3_CLKOUT2_CLKDIV_SHIFT) | CGU_CON3_CLKOUT2_EN);
 			OutputHz = aHz;
 			break;
 		}
 		case EClkUsb:
-			CGU_CON3 = (CGU_CON3 & ~CGU_CON3_CLK48M_CLKDIV) | CGU_CON3_CLK48M_CLKDIV_DIV2;
-			CGU_CON2 = (CGU_CON2 & ~CGU_CON2_CLK48M_CLKSEL) | CGU_CON2_CLK48M_CLKSEL_PHASE4;
+			WriteClock(CGU_CON3, (CGU_CON3 & ~CGU_CON3_CLK48M_CLKDIV) | CGU_CON3_CLK48M_CLKDIV_DIV2);
+			WriteClock(CGU_CON2, (CGU_CON2 & ~CGU_CON2_CLK48M_CLKSEL) | CGU_CON2_CLK48M_CLKSEL_PHASE4);
 			break;
 		case EClk32K:
 			Boot32K = (CGU_CON2 & CGU_CON2_CLK32K_EN) != 0;
-			CGU_CON2 |= CGU_CON2_CLK32K_EN;
+			WriteClock(CGU_CON2, CGU_CON2 | CGU_CON2_CLK32K_EN);
 			break;
 		case EClkDsp: {
 			BootPhase1 = CGU_OSC & KPhase1;
 			TInt r = StartPhase(KPhase1);
 			if (r != KErrNone)
 				return r;
-			CGU_CON2 = (CGU_CON2 & ~(CGU_CON2_DSP_CLKSEL | CGU_CON2_MS_CLKSEL)) |
-				CGU_CON2_DSP_CLKSEL_PHASE1 | CGU_CON2_MS_CLKSEL_PLL;
+			WriteClock(CGU_CON2, (CGU_CON2 & ~(CGU_CON2_DSP_CLKSEL | CGU_CON2_MS_CLKSEL)) |
+				CGU_CON2_DSP_CLKSEL_PHASE1 | CGU_CON2_MS_CLKSEL_PLL);
 			break;
 		}
 		default:
@@ -207,22 +207,22 @@ static TInt Connect(TPmb8876ClockId aId, TUint aHz) {
 static void Disconnect(TPmb8876ClockId aId) {
 	switch (aId) {
 		case EClkOut2:
-			CGU_CON3 &= ~(CGU_CON3_CLKOUT2_EN | CGU_CON3_CLKOUT2_CLKDIV);
+			WriteClock(CGU_CON3, CGU_CON3 & ~(CGU_CON3_CLKOUT2_EN | CGU_CON3_CLKOUT2_CLKDIV));
 			OutputHz = 0;
 			ReleasePhase4();
 			break;
 		case EClkUsb:
-			CGU_CON2 = (CGU_CON2 & ~CGU_CON2_CLK48M_CLKSEL) | CGU_CON2_CLK48M_CLKSEL_DISABLE;
+			WriteClock(CGU_CON2, (CGU_CON2 & ~CGU_CON2_CLK48M_CLKSEL) | CGU_CON2_CLK48M_CLKSEL_DISABLE);
 			ReleasePhase4();
 			break;
 		case EClk32K:
 			if (!Boot32K)
-				CGU_CON2 &= ~CGU_CON2_CLK32K_EN;
+				WriteClock(CGU_CON2, CGU_CON2 & ~CGU_CON2_CLK32K_EN);
 			break;
 		case EClkDsp:
-			CGU_CON2 = (CGU_CON2 & ~(CGU_CON2_DSP_CLKSEL | CGU_CON2_MS_CLKSEL)) |
-				CGU_CON2_DSP_CLKSEL_DISABLE | CGU_CON2_MS_CLKSEL_DISABLE_01;
-			CGU_OSC = (CGU_OSC & ~KPhase1) | BootPhase1;
+			WriteClock(CGU_CON2, (CGU_CON2 & ~(CGU_CON2_DSP_CLKSEL | CGU_CON2_MS_CLKSEL)) |
+				CGU_CON2_DSP_CLKSEL_DISABLE | CGU_CON2_MS_CLKSEL_DISABLE_01);
+			WriteClock(CGU_OSC, (CGU_OSC & ~KPhase1) | BootPhase1);
 			break;
 		default:
 			break;

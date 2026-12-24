@@ -12,6 +12,12 @@ ASSP="$PWD/baseport/pmb8876"
 PMB887X_DEV="$PWD/third_party/pmb887x-dev/lib"
 OUT="${OUT:-$PWD/build/bootstrap}"
 MEMMODEL=moving
+image=bootstrap
+flags=
+if [ "${1:-}" = --ram ]; then
+	image=bootstrap-ram
+	flags=-DSIMBA_RAM_BOOT
+fi
 mkdir -p "$OUT"
 
 for header in "$EKA/include/e32rom.h" "$EKA/include/kernel/kernboot.h" "$EKA/include/kernel/arm/bootdefs.h" \
@@ -38,13 +44,15 @@ for source in "$ASSP/bootstrap/pmb8876_init.cpp" "$BOOTSTRAP/$VARIANT"_init.cpp 
 	name="$(basename "$source" .cpp)"
 	arm-none-eabi-g++ -mcpu=arm926ej-s -marm -O2 -std=c++17 -Wall -Wextra -Werror -ffreestanding -fpic \
 		-fno-exceptions -fno-rtti -fno-builtin -I"$ASSP/bootstrap" -I"$ASSP/inc" -I"$PMB887X_DEV" -I"$PMB887X_DEV/gen" \
-		-DBOARD_HEADER="\"$PWD/$BOARD_CONFIG\"" -c -o "$OUT/$name.o" "$source"
+		$flags -DBOARD_HEADER="\"$PWD/$BOARD_CONFIG\"" -c -o "$OUT/$name.o" "$source"
 	objects="$objects $OUT/$name.o"
 done
 
 # shellcheck disable=SC2086
-arm-none-eabi-ld -T "$BOOTSTRAP/bootstrap.ld" -Map "$OUT/bootstrap.map" -o "$OUT/bootstrap.elf" $objects \
+arm-none-eabi-ld -T "$BOOTSTRAP/bootstrap.ld" -Map "$OUT/$image.map" -o "$OUT/$image.elf" $objects \
 	"$(arm-none-eabi-gcc -mcpu=arm926ej-s -marm -print-libgcc-file-name)"
-arm-none-eabi-objcopy -O binary "$OUT/bootstrap.elf" "$OUT/bootstrap.bin"
-echo "$IMAGE_NAME" > "$OUT/board"
-echo "built $OUT/bootstrap.bin ($(wc -c < "$OUT/bootstrap.bin") bytes)"
+arm-none-eabi-objcopy -O binary "$OUT/$image.elf" "$OUT/$image.bin"
+if [ "$image" = bootstrap ]; then
+	echo "$IMAGE_NAME" > "$OUT/board"
+fi
+echo "built $OUT/$image.bin ($(wc -c < "$OUT/$image.bin") bytes)"

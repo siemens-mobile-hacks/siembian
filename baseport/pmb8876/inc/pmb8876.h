@@ -37,6 +37,9 @@ const TLinAddr KHwBaseSram = KPrimaryIOBase + 44 * KHwLinSeparation;		// First t
 
 const TLinAddr KHwBaseSccu = KPrimaryIOBase + 47 * KHwLinSeparation;
 const TLinAddr KHwSleepPage = KPrimaryIOBase + 48 * KHwLinSeparation;
+const TLinAddr KHwNorPage = KPrimaryIOBase + 49 * KHwLinSeparation;
+const TLinAddr KHwIrqPage = KPrimaryIOBase + 51 * KHwLinSeparation;
+const TLinAddr KHwClockPage = KPrimaryIOBase + 52 * KHwLinSeparation;
 
 #undef SCCU_BASE
 #define SCCU_BASE	KHwBaseSccu

@@ -3,7 +3,13 @@
 KHwRomBaseAddr		EQU	0xA0080000		; the bootcore, BCORE and EELITE keep the first 512 KB of the NOR flash
 KHwRomSize			EQU	0x01F80000		; up to the drive C: area at 0xA2000000
 KHwSramBase			EQU	0x00080000
+KHwItcm				EQU	0x00010000
+KHwDtcm				EQU	0x00012000
+KHwBootCopy			EQU	0x00084000
+KHwPageDirectory	EQU	0x00088000
+KHwPageTables		EQU	KHwPageDirectory + 0x4000
 KHwSleepPage		EQU	0x00082000
+KHwNorPage		EQU	0x00083000
 KHwBaseSccu			EQU	0xF4600000
 KHwRestartPage		EQU	0x00096000
 KHwSramSize			EQU	0x00018000
@@ -37,6 +43,8 @@ KHwLinBaseGpio		EQU	KPrimaryIOBase + 3*KHwLinSeparation
 KHwLinBaseScu		EQU	KPrimaryIOBase + 4*KHwLinSeparation
 KHwLinBaseCgu		EQU	KPrimaryIOBase + 31*KHwLinSeparation
 KHwLinBaseEbu		EQU	KPrimaryIOBase + 32*KHwLinSeparation
+KHwLinItcm			EQU	KPrimaryIOBase + 50*KHwLinSeparation
+KNextTablePage		EQU	8	; bootstrap cursor follows TSiemensBootData
 KHwLinRestartPage	EQU	KPrimaryIOBase + 46*KHwLinSeparation
 
 ; Registers used by RestartEntry

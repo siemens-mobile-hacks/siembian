@@ -8,6 +8,9 @@ enum TSleepState {
 	ESleepReady
 };
 
+extern "C" const TUint8 LightSleepEnd[];
+static void (*LightSleep)() = Pmb8876WaitForInterrupt;
+
 static TUint32 ActiveClocks;
 static TSleepState SleepState;
 static TInt CalibrationFailures;
@@ -34,13 +37,24 @@ static void StartCalibration() {
 	SleepState = ESleepCalibrating;
 }
 
-EXPORT_C void Pmb8876Assp::InitSleep() {
+void Pmb8876SleepInit() {
 	TInt size = SccuSleepEnd - reinterpret_cast<const TUint8*>(&SccuSleep);
 	if (size <= 0 || TUint(size) > KHwLinSeparation)
 		Kern::Fault("SccuCode", size);
 	memcpy(reinterpret_cast<TAny*>(KHwSleepPage), reinterpret_cast<const TAny*>(&SccuSleep), size);
 	Cache::IMB_Range(KHwSleepPage, size);
 
+	const TUint8* code = reinterpret_cast<const TUint8*>(&Pmb8876LightSleep);
+	TInt length = LightSleepEnd - code;
+	if (length <= 0 || TUint(size + length) > KHwLinSeparation)
+		Kern::Fault("LightCode", length);
+	TLinAddr address = KHwSleepPage + size;
+	memcpy(reinterpret_cast<TAny*>(address), code, length);
+	Cache::IMB_Range(address, length);
+	LightSleep = reinterpret_cast<void (*)()>(address);
+}
+
+EXPORT_C void Pmb8876Assp::InitSleep() {
 	SetClockActive(EClockL1, ETrue);
 	SCU_CLC = 2 << MOD_CLC_RMC_SHIFT;
 	SCCU_SLPCTRL = SCCU_SLPCTRL_HWACTDI;
@@ -79,7 +93,7 @@ static void CheckCalibration() {
 static TInt SleepFrames(TInt aRequest) {
 	TUint32 int1 = TPU_SRC(1) & MOD_SRC_SRE;
 	TPU_SRC(1) &= ~MOD_SRC_SRE;
-	Pmb8876LightSleep();
+	LightSleep();
 	TInt frames = 0;
 	if ((TPU_SRC(0) & MOD_SRC_SRR) && (VIC_IRQ_CON & VIC_IRQ_CON_NUM) == VIC_TPU_INT0_IRQ) {
 		TPU_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
@@ -106,9 +120,9 @@ EXPORT_C void Pmb8876Assp::Idle() {
 	} else if (SleepState != ESleepReady) {
 		if (SleepState == ESleepCalibrating)
 			CheckCalibration();
-		Pmb8876LightSleep();
+		LightSleep();
 	} else if (depth == EClockLight || (clocks & KDeepSleepMask) || Pmb8876Usart0Active() || (VIC_IRQ_CON & VIC_IRQ_CON_PRIORITY)) {
-		Pmb8876LightSleep();
+		LightSleep();
 	} else {
 		TUint32 elapsed = 0;
 		TInt watchdog = WatchdogSleepLimit(elapsed);
@@ -123,7 +137,7 @@ EXPORT_C void Pmb8876Assp::Idle() {
 				CorrectWatchdog(elapsed, frames);
 			}
 		} else {
-			Pmb8876LightSleep();
+			LightSleep();
 		}
 	}
 	Pmb8876ClockIdle(STM_TIM0 - start, frames);

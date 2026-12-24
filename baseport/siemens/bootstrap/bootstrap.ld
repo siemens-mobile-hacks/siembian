@@ -5,6 +5,7 @@ SECTIONS {
 	.text ALIGN(0x40) : {
 		*(.text) *(.text.*) *(.rdata) *(.rodata) *(.rodata.*)
 	}
+	BootstrapSize = ALIGN(4);
 	.data : { *(.data) *(.data.*) *(.bss) *(.bss.*) *(COMMON) *(.got) *(.got.*) }
 	.firmware 0xFC00 (READONLY) : {
 		. = 0x50;
@@ -27,3 +28,5 @@ SECTIONS {
 }
 ASSERT(SIZEOF(.data) == 0, "the bootstrap must not have writable data")
 ASSERT(get_bkey >= ResetEntry && get_bkey < ADDR(.firmware) && (get_bkey & 3) == 0, "invalid bootcore read service")
+
+ASSERT(BootstrapSize <= 0x4000, "bootstrap exceeds SRAM copy area")

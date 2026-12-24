@@ -1,5 +1,8 @@
 #include "pmb8876_priv.h"
 #include "governor.h"
+#ifdef __arm__
+#include <kernel/cache.h>
+#endif
 
 // The CPU profiles of the phone firmware: only the ARM and AHB clocks and the EBU clock source change, so no other
 // module needs to be reprogrammed. The EBU must be told when its clock is not the AHB clock (SCU_EBUCLC2) and runs
@@ -20,49 +23,48 @@ static const TUint KCpuLevelHz[] = {52000000, 104000000, 208000000};
 static volatile TPmb8876CpuLevel CpuLevel = ECpu104MHz;
 static TCpuGovernor Governor;
 static cpu_load CpuLoad;
-static TBool EbuClockAsync;
 static TNanoWaitHandler KernelNanoWait;
 
-static void SetEbuClockAsync(TBool aAsync) {
-	if (aAsync == EbuClockAsync)
-		return;
-	if (aAsync)
+static inline __attribute__((always_inline)) void SetEbuClockAsync(TBool aAsync) {
+	if (aAsync) {
 		SCU_EBUCLC2 |= KScuEbuClcRequest;
-	else
+	} else {
 		SCU_EBUCLC2 &= ~KScuEbuClcRequest;
+	}
 	while ((SCU_EBUCLC2 & SCU_EBUCLC2_READY) == 0)
 		;
-	EbuClockAsync = aAsync;
 }
 
-static void SetSdramClockMode(TBool aSelect) {
+static inline __attribute__((always_inline)) void SetSdramClockMode(TBool aSelect) {
 	SCU_EBUCLC1 |= KScuEbuClcRequest;
 	while ((SCU_EBUCLC1 & SCU_EBUCLC1_READY) == 0)
 		;
-	if (aSelect)
+	if (aSelect) {
 		EBU_CON |= EBU_CON_SDCMSEL;
-	else
+	} else {
 		EBU_CON &= ~EBU_CON_SDCMSEL;
+	}
 	SCU_EBUCLC1 = 0;
 }
 
-static void SetAhbSource(TUint32 aSource) {
+static inline __attribute__((always_inline)) void SetAhbSource(TUint32 aSource) {
 	CGU_CON1 = (CGU_CON1 & ~CGU_CON1_AHB_CLKSEL) | aSource;
 }
 
-static void SetCpuPath(TUint32 aPath) {
+static inline __attribute__((always_inline)) void SetCpuPath(TUint32 aPath) {
 	CGU_CON2 = (CGU_CON2 & ~KCguCon2CpuPath) | aPath;
 }
 
-static void SelectCpu52MHz() {
+static inline __attribute__((always_inline)) void SelectCpu52MHz(TBool aWasAsync) {
 	SetCpuPath(CGU_CON2_CPU_DIV_EN | KCguCpuDivideBy2 | CGU_CON2_EBU_CLKSEL_PLL);
-	SetEbuClockAsync(ETrue);
+	if (!aWasAsync)
+		SetEbuClockAsync(ETrue);
 	SetAhbSource(CGU_CON1_AHB_CLKSEL_PLL);
 	CGU_OSC &= ~KCguPhase2;
 	SetSdramClockMode(ETrue);
 }
 
-static void SelectCpu104MHz() {
+static inline __attribute__((always_inline)) void SelectCpu104MHz() {
 	SetAhbSource(CGU_CON1_AHB_CLKSEL_PLL);
 	SetEbuClockAsync(EFalse);
 	SetCpuPath(CGU_CON2_EBU_CLKSEL_AHB);
@@ -84,21 +86,61 @@ static void NanoWait(TUint32 aInterval) {
 }
 
 // The phase shifter output needs about a microsecond after power-up
-static void SelectCpu208MHz() {
+static inline __attribute__((always_inline)) void SelectCpu208MHz(TBool aWasAsync) {
 	if ((CGU_OSC & KCguPhase2) != KCguPhase2) {
 		CGU_OSC |= KCguPhase2;
-		NanoWait(1000);
+		TUint32 start = STM_TIM0;
+		while (STM_TIM0 - start <= 1)
+			;
 	}
 	SetCpuPath(KCguCpuDivideBy2 | CGU_CON2_EBU_CLKSEL_PLL);
-	SetEbuClockAsync(ETrue);
+	if (!aWasAsync)
+		SetEbuClockAsync(ETrue);
 	SetAhbSource(CGU_CON1_AHB_CLKSEL_PHASE2);
 	SetSdramClockMode(EFalse);
 }
 
+// Keep the switch, its literal pools and the peripheral clock writer together.
+__attribute__((section(".text.clock"), no_reorder, noinline))
+static void SwitchCpuClock(TPmb8876CpuLevel aLevel, TBool aWasAsync) {
+	switch (aLevel) {
+		case ECpu52MHz:
+			SelectCpu52MHz(aWasAsync);
+			break;
+		case ECpu104MHz:
+			SelectCpu104MHz();
+			break;
+		case ECpu208MHz:
+			SelectCpu208MHz(aWasAsync);
+			break;
+	}
+}
+
+__attribute__((section(".text.clock"), no_reorder, noinline))
+static void WriteClockRegister(volatile TUint32& aRegister, TUint32 aValue) {
+	aRegister = aValue;
+}
+
+typedef void (*TClockSwitch)(TPmb8876CpuLevel aLevel, TBool aWasAsync);
+static TClockSwitch SwitchClock = SwitchCpuClock;
+TClockWrite WriteClock = WriteClockRegister;
+
+__attribute__((section(".text.clock"), no_reorder))
 void Pmb8876ClockInit() {
-	CGU_CON0 = KCguPhaseConfig;
+#ifdef __arm__
+	const TUint8* code = reinterpret_cast<const TUint8*>(&SwitchCpuClock);
+	TInt size = reinterpret_cast<const TUint8*>(&Pmb8876ClockInit) - code;
+	TInt writer = reinterpret_cast<const TUint8*>(&WriteClockRegister) - code;
+	if (size <= 0 || TUint(size) > KHwLinSeparation || writer <= 0 || writer >= size)
+		Kern::Fault("ClockCode", size);
+	memcpy(reinterpret_cast<TAny*>(KHwClockPage), code, size);
+	Cache::IMB_Range(KHwClockPage, size);
+	SwitchClock = reinterpret_cast<TClockSwitch>(KHwClockPage);
+	WriteClock = reinterpret_cast<TClockWrite>(KHwClockPage + writer);
+#endif
+	WriteClock(CGU_CON0, KCguPhaseConfig);
 	// EL71 v45 A054E9E4 selects the 26 MHz oscillator. SCCU uses FPI2 / 2 for its 13 MHz reference.
-	CGU_CON1 &= ~(CGU_CON1_FPI2_OSC_DISABLE | CGU_CON1_FPI2_CLKSEL | CGU_CON1_FPI2_CLKDIV);
+	WriteClock(CGU_CON1, CGU_CON1 & ~(CGU_CON1_FPI2_OSC_DISABLE | CGU_CON1_FPI2_CLKSEL | CGU_CON1_FPI2_CLKDIV));
 	KernelNanoWait = Kern::SetNanoWaitHandler(NanoWait);
 	CpuLoad.last_tick_us = STM_TIM0;
 }
@@ -112,19 +154,10 @@ static TPmb8876CpuLevel LoadTarget = ECpu104MHz;
 
 static void ApplyCpuLevel() {
 	TPmb8876CpuLevel level = CpuFloor > LoadTarget ? CpuFloor : LoadTarget;
-	if (level == CpuLevel)
+	TPmb8876CpuLevel previous = CpuLevel;
+	if (level == previous)
 		return;
-	switch (level) {
-		case ECpu52MHz:
-			SelectCpu52MHz();
-			break;
-		case ECpu104MHz:
-			SelectCpu104MHz();
-			break;
-		case ECpu208MHz:
-			SelectCpu208MHz();
-			break;
-	}
+	SwitchClock(level, previous != ECpu104MHz);
 	CpuLevel = level;
 	Governor = TCpuGovernor();
 	CpuLoad.last_tick_us = STM_TIM0;

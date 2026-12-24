@@ -4,6 +4,11 @@
 #include <pmb8876_assp.h>
 #include "siemens_wadog.h"
 
+struct TSiemensBootData {
+	TUint32 iWatchdogTime;
+	TUint32 iFlashSize;
+};
+
 // Where the PMIC enables the boost converter of the lights: a phone firmware build constant
 enum TVboostTopology {
 	EVboostLightControl = 1,

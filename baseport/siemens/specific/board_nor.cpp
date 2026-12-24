@@ -2,12 +2,10 @@
 #include <platform.h>
 #include <pmb8876.h>
 #include <pmb8876_nor.h>
-#include <pmb8876_assp.h>
+#include <kernel/kernboot.h>
+#include <siemens_board.h>
 
-// M58PR512J and M18: 64 MiB on CS0 with 256 KiB blocks; the bootcore starts the ROM at 0xA0080000 and EEFULL and
-// EXIT end the 64 MiB. C: takes the banks after the ROM up to EEFULL, or, on a larger flash (the bootstrap widens the
-// chip select to it), all of the flash above the first 64 MiB. The ROM build keeps to it (ROM_SIZE in
-// tools/board.sh).
+// Phones share CS0 between XIP and C:. The 32 MiB emulator board puts C: on a second NOR on CS2.
 const TInt KFlashBlockSize = 0x40000;
 const TUint32 KFlashBase = 0xA0000000;
 const TUint32 KPhoneFlashSize = 0x4000000;
@@ -17,7 +15,7 @@ const TUint32 KLargeRomDriveBase = 0xA3700000;
 const TUint32 KDriveEnd = 0xA3F40000;
 
 TInt NorBoardArea(TNorArea& aArea) {
-	TUint32 flashSize = Pmb8876Assp::NorFlashSize();
+	TUint32 flashSize = reinterpret_cast<const TSiemensBootData*>(Kern::SuperPage().iMachineData)->iFlashSize;
 	TUint32 romEnd = KRomBase + Epoc::RomHeader().iRomSize;
 	TUint32 driveBase = romEnd > KDriveBase ? KLargeRomDriveBase : KDriveBase;
 	if (flashSize > KPhoneFlashSize)
@@ -27,6 +25,7 @@ TInt NorBoardArea(TNorArea& aArea) {
 		Kern::Printf("NOR: the ROM ends at %08X, inside C: at %08X", romEnd, driveBase);
 		return KErrCorrupt;
 	}
+	aArea.iChipSelect = flashSize > KPhoneFlashSize ? 2 : 0;
 	aArea.iBase = driveBase;
 	aArea.iSize = driveEnd - driveBase;
 	aArea.iBlockSize = KFlashBlockSize;

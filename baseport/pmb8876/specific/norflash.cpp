@@ -3,17 +3,13 @@
 
 typedef TUint16 (*TNorFlashRun)(TNorCommand* aCommand);
 
-// NorFlashRun runs from RAM: nothing it executes may be in a flash bank that is busy
-static TNorFlashRun NorRun;
-
 void Pmb8876NorInit() {
-	TInt size = NorFlashRunEnd - reinterpret_cast<const TUint8*>(&NorFlashRun);
-	TAny* run = Kern::Alloc(size);
-	if (run == NULL)
-		Kern::Fault("NorInit", KErrNoMemory);
-	memcpy(run, reinterpret_cast<const TAny*>(&NorFlashRun), size);
-	Cache::IMB_Range(reinterpret_cast<TLinAddr>(run), size);
-	NorRun = reinterpret_cast<TNorFlashRun>(run);
+	const TUint8* code = reinterpret_cast<const TUint8*>(&NorFlashRun);
+	TInt size = NorFlashRunEnd - code;
+	if (size <= 0 || TUint(size) > KHwLinSeparation)
+		Kern::Fault("NorCode", size);
+	memcpy(reinterpret_cast<TAny*>(KHwNorPage), code, size);
+	Cache::IMB_Range(KHwNorPage, size);
 }
 
 // The size of the EBU CS0 window over the NOR flash, as the bootstrap set it to the flash
@@ -23,5 +19,6 @@ EXPORT_C TUint32 Pmb8876Assp::NorFlashSize() {
 }
 
 EXPORT_C TUint16 Pmb8876Assp::RunNorCommand(TNorCommand& aCommand) {
-	return NorRun(&aCommand);
+	TNorFlashRun run = reinterpret_cast<TNorFlashRun>(KHwNorPage);
+	return run(&aCommand);
 }

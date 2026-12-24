@@ -3,7 +3,7 @@
 
 #include <e32def.h>
 
-// One command to an Intel or ST NOR flash, run by NorFlashRun from RAM: iSetup at iAddress, then for a buffer
+// One command to an Intel or ST NOR flash, run by NorFlashRun from SRAM: iSetup at iAddress, then for a buffer
 // program the word count and iWords words of iData from iAddress on, then iConfirm; for a CFI query (iConfirm 0)
 // iWords words read from iAddress on into iData
 struct TNorCommand {
@@ -27,7 +27,7 @@ enum TNorFlashCommand {
 const TUint16 KNorStatusReady = 0x80;
 const TUint16 KNorStatusErrors = 0x3A;
 
-// Pmb8876Assp::RunNorCommand runs a command from RAM with the flash write-enabled in the EBU and interrupts masked,
+// Pmb8876Assp::RunNorCommand runs a command from SRAM with the flash write-enabled in the EBU and interrupts masked,
 // and waits in WFI while the flash is busy; before interrupts run, the program or erase is suspended, so any code may
 // read the flash meanwhile, its own bank too. It returns the flash status.
 

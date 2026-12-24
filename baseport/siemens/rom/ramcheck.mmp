@@ -1,0 +1,8 @@
+target ramcheck.exe
+targettype exe
+sourcepath .
+source ramcheck.cpp
+library euser.lib efsrv.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+capability PowerMgmt

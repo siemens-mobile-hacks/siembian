@@ -22,18 +22,20 @@ const TInt KMsTickPeriod = NK_TICK_NUMERATOR_US / NK_TICK_DENOMINATOR;
 __ASSERT_COMPILE(KTpuFrameCounts * KTpuGsmClkL * 6 * NK_TICK_DENOMINATOR ==
 	(KHwFsysHz / 1000000) * NK_TICK_NUMERATOR_US);
 
+const TLinAddr KIrqHandlers = KHwIrqPage + KHwLinSeparation / 2;
+
 class Pmb8876Interrupt : public Interrupt {
 public:
 	static void Init1();
 	static void IrqDispatch();
-	static void FiqDispatch();
 	static void Spurious(TAny* aId);
 public:
-	static SInterruptHandler Handlers[VIC_IRQ_COUNT];
+	static SInterruptHandler* const Handlers;
 };
 
 void Pmb8876WaitForInterrupt();
 void Pmb8876LightSleep();
+void Pmb8876SleepInit();
 TBool Pmb8876Usart0Active();
 extern "C" TInt SccuSleep(TInt aTimer);
 extern "C" const TUint8 SccuSleepEnd[];
@@ -42,6 +44,8 @@ void Pmb8876AdcInit();
 extern "C" TUint16 NorFlashRun(TNorCommand* aCommand);
 extern "C" const TUint8 NorFlashRunEnd[];
 extern const TUint32 KCguPhaseConfig;
+typedef void (*TClockWrite)(volatile TUint32& aRegister, TUint32 aValue);
+extern TClockWrite WriteClock;
 void Pmb8876ClockInit();
 void Pmb8876CpuFloor(TInt aLevel);
 TClockSleepDepth Pmb8876ClockSleepDepth();
