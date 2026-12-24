@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { AsyncSerialPort, Preloader89, Preloader89Error } from "@sie-js/serial";
 
 import { Emulator } from "./Emulator.ts";
-import { runHostCommand } from "./hostCommands.ts";
+import { HostCommands } from "./HostCommands.ts";
 import { ROOT } from "./paths.ts";
 import { TapReport } from "./TapReport.ts";
 
@@ -107,6 +107,7 @@ async function connectPreloader(preloader: Preloader89) {
 
 async function runTests(port: AsyncSerialPort) {
 	const report = new TapReport();
+	const commands = new HostCommands(port);
 	let pending = "";
 	while (report.remaining != 1) {
 		const data = await port.readNextChunk(stop);
@@ -121,9 +122,11 @@ async function runTests(port: AsyncSerialPort) {
 			report.addLine(line);
 			if (report.isAborted)
 				return report.failure;
-			const problem = await runHostCommand(port, line);
-			if (problem)
+			const problem = await commands.run(line);
+			if (problem) {
 				console.log(`# host: ${problem}`);
+				report.addHostProblem(problem);
+			}
 		}
 	}
 

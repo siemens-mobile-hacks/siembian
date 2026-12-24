@@ -1,0 +1,10 @@
+target t_timer.exe
+targettype exe
+sourcepath .
+source t_timer.cpp
+sourcepath ../../lib
+source tap.cpp
+userinclude ../../lib
+library euser.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

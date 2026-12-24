@@ -25,6 +25,11 @@ export class TapReport {
 		}
 	}
 
+	/** A failure that only the host sees, such as a wrong interval. */
+	addHostProblem(problem: string) {
+		this.#failed.push(`${this.#current} (${problem})`);
+	}
+
 	/** The tests gave up, or a second plan showed that the phone crashed and the image started again. */
 	get isAborted() {
 		return this.#abortReason !== undefined;

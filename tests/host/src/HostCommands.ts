@@ -4,30 +4,57 @@ const PREFIX = "# HOST-CMD: ";
 const HANDSHAKE_MS = 50;
 const HANDSHAKE_TRIES = 100;
 const TRANSFER_TIMEOUT_MS = 5000;
+const INTERVAL_TOLERANCE = 0.02;
 const REQUEST = "?";
 const ANSWER = "!";
 const READY = "R";
 const ACCEPTED = "K";
 const REJECTED = "N";
 
-/** Runs the command of a test output line. Returns a description of the problem if the exchange failed. */
-export async function runHostCommand(port: AsyncSerialPort, line: string) {
-	if (!line.startsWith(PREFIX))
-		return undefined;
-	const [name, ...args] = line.slice(PREFIX.length).split(" ");
-	const numbers = args.map(Number);
-	if (numbers.some(Number.isNaN))
-		throw new Error(`invalid arguments: ${line}`);
-	switch (name) {
-		case "UART_EXCHANGE": {
-			const [baudRate, size, seed] = numbers;
-			if (baudRate === undefined || size === undefined || seed === undefined)
-				throw new Error(`UART_EXCHANGE needs a baud rate, a size and a seed: ${line}`);
-			return exchange(port, baudRate, generatePayload(size, seed));
-		}
-		default:
-			throw new Error(`unknown host command: ${line}`);
+/** Performs the commands that the tests print. */
+export class HostCommands {
+	readonly #port: AsyncSerialPort;
+	#intervalStart: number | undefined;
+
+	constructor(port: AsyncSerialPort) {
+		this.#port = port;
 	}
+
+	/** Runs the command of an output line, if it has one. Returns a description of the problem if it failed. */
+	async run(line: string) {
+		const receivedAt = performance.now();
+		if (!line.startsWith(PREFIX))
+			return undefined;
+		const [name, ...args] = line.slice(PREFIX.length).split(" ");
+		const numbers = args.map(Number);
+		if (numbers.some(Number.isNaN))
+			throw new Error(`invalid arguments: ${line}`);
+		switch (name) {
+			case "UART_EXCHANGE": {
+				const [baudRate, size, seed] = numbers;
+				if (baudRate === undefined || size === undefined || seed === undefined)
+					throw new Error(`UART_EXCHANGE needs a baud rate, a size and a seed: ${line}`);
+				return exchange(this.#port, baudRate, generatePayload(size, seed));
+			}
+			case "INTERVAL_START":
+				this.#intervalStart = receivedAt;
+				return undefined;
+			case "INTERVAL_END": {
+				const [expectedMs] = numbers;
+				if (expectedMs === undefined || this.#intervalStart === undefined)
+					throw new Error(`INTERVAL_END needs INTERVAL_START and the expected milliseconds: ${line}`);
+				return checkInterval(receivedAt - this.#intervalStart, expectedMs);
+			}
+			default:
+				throw new Error(`unknown host command: ${line}`);
+		}
+	}
+}
+
+function checkInterval(measuredMs: number, expectedMs: number) {
+	if (Math.abs(measuredMs - expectedMs) <= expectedMs * INTERVAL_TOLERANCE)
+		return undefined;
+	return `the interval took ${measuredMs.toFixed(0)} ms instead of ${expectedMs} ms`;
 }
 
 /** Sends the payload at the given rate and expects the same data back. */
