@@ -1,2 +1,0 @@
-#define AUDIO_CONTROL_TARGET
-#include "oscillators.mmp"

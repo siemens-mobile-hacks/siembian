@@ -1,8 +1,0 @@
-target isisimpintest.exe
-targettype exe
-sourcepath .
-source simpin.cpp
-library euser.lib
-capability MultimediaDD ReadDeviceData ReadUserData WriteDeviceData
-systeminclude /epoc32/include
-systeminclude /epoc32/include/platform

@@ -454,11 +454,6 @@ DECLARE_STANDARD_EXTENSION() {
 		r = AudioStart();
 	if (r == KErrNone)
 		r = MdaifStart();
-#ifdef SPEECH_ROUTE_TEST
-	extern TInt SpeechTestStart();
-	if (r == KErrNone)
-		r = SpeechTestStart();
-#endif
 	if (r == KErrNone)
 		r = AccessoryStart();
 	if (r == KErrNone)

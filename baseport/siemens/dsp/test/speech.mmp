@@ -1,8 +1,0 @@
-target speech.exe
-targettype exe
-sourcepath .
-source speech.cpp
-library euser.lib
-capability MultimediaDD
-systeminclude /epoc32/include
-systeminclude /epoc32/include/platform

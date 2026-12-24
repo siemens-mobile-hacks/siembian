@@ -1,2 +1,0 @@
-#define SHORT_DRAIN_TARGET
-#include "drain.mmp"

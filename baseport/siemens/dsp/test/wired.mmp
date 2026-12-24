@@ -1,8 +1,0 @@
-target wired.exe
-targettype exe
-sourcepath .
-source wired.cpp
-library euser.lib
-capability MultimediaDD
-systeminclude /epoc32/include
-systeminclude /epoc32/include/platform
