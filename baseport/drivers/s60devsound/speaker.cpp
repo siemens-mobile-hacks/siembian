@@ -30,6 +30,10 @@ TBool CSpeaker::CanAddStream() const {
 	return IsActive() && !iStopping && iState == EWrite && iRate == ERate48000;
 }
 
+TBool CSpeaker::IsStopping() const {
+	return IsActive() && iStopping;
+}
+
 void CSpeaker::StartL(TInt aRate) {
 	if (IsActive()) {
 		if (iRate != aRate)

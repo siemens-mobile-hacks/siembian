@@ -31,7 +31,7 @@ public:
 	void EffectL(CSource* aSource, const RMessage2& aMessage);
 	void RenderL(CSpeaker& aSpeaker, TInt32* aOutput, TUint32 aPosition);
 	TUint32 Position(CSource* aSource) const;
-	void ReserveToneL(CSource* aSource, TBool aFinite);
+	void ReserveToneL(CSource* aSource, const RMessage2& aMessage);
 	void ReserveCaptureL(CSource* aSource, const RMessage2& aMessage);
 	void Stopped();
 	void Failed(CSpeaker& aSpeaker, TInt aError);
@@ -43,6 +43,7 @@ private:
 		TMediaEffect iState;
 	};
 	void PublishEffect(TEffect& aEffect, const TMediaEffect& aState);
+	void AdmitTone();
 	TEffect iEffects[EEffectCount];
 	CReverb* iRoom;
 	TBool iRoomDirty;
@@ -207,8 +208,7 @@ void CSource::ServiceL(const RMessage2& aMessage) {
 		return;
 	}
 	if (aMessage.Function() == EReserveTone) {
-		iMixer.ReserveToneL(this, aMessage.Int0());
-		aMessage.Complete(KErrNone);
+		iMixer.ReserveToneL(this, aMessage);
 		return;
 	}
 	if (aMessage.Function() == EReserveCapture) {
@@ -370,11 +370,21 @@ CSession2* CMixer::NewSessionL(const TVersion&, const RMessage2& aMessage) const
 	return source;
 }
 
-void CMixer::ReserveToneL(CSource* aSource, TBool aFinite) {
+// The driver cuts a tone when the playback under it closes. So a tone keeps the speaker open and waits for one
+// that is closing already.
+void CMixer::ReserveToneL(CSource* aSource, const RMessage2& aMessage) {
 	if (iTone || iCapture || aSource->iPacketBytes)
 		User::Leave(KErrInUse);
 	iTone = aSource;
-	iFiniteTone = aFinite;
+	iFiniteTone = aMessage.Int0();
+	iTone->iRequest = aMessage;
+	if (!iSpeaker->IsStopping())
+		AdmitTone();
+}
+
+void CMixer::AdmitTone() {
+	if (iTone && !iTone->iRequest.IsNull())
+		iTone->iRequest.Complete(KErrNone);
 }
 
 void CMixer::ReserveCaptureL(CSource* aSource, const RMessage2& aMessage) {
@@ -391,6 +401,8 @@ void CMixer::ReserveCaptureL(CSource* aSource, const RMessage2& aMessage) {
 }
 
 void CMixer::Stopped() {
+	if (!iSpeaker->IsActive())
+		AdmitTone();
 	if (!iTone && iCapture && !iCapture->iRequest.IsNull() && !iSpeaker->IsActive() && !iSecondary->IsActive())
 		iCapture->iRequest.Complete(KErrNone);
 }
@@ -545,6 +557,8 @@ void CMixer::Remove(CSource* aSource) {
 	}
 	if (aSource == iTone) {
 		iTone = NULL;
+		if (!iSources.Count())
+			iSpeaker->Stop();
 		Stopped();
 	}
 	if (aSource == iCapture)
@@ -557,7 +571,7 @@ void CMixer::Remove(CSource* aSource) {
 			iSecondSource = NULL;
 			iSecondary->Stop();
 		}
-		if (!iSources.Count())
+		if (!iSources.Count() && !iTone)
 			iSpeaker->Stop();
 		if (!aSource->iConvert && aSource->iPacketBytes == KMonoBytes && !--iMonoCount)
 			Mem::FillZ(iHistory, sizeof(iHistory));
@@ -613,6 +627,8 @@ void CMixer::ConfigureL(CSource* aSource, TInt aRate) {
 }
 
 void CMixer::UpdateVolume() {
+	if (!iSources.Count())
+		return;
 	TInt peak = 0;
 	for (TInt i = 0; i < iSources.Count(); ++i)
 		if (iSources[i]->iQueued)
@@ -674,6 +690,7 @@ void CMixer::RenderL(CSpeaker& aSpeaker, TInt32* aOutput, TUint32 aPosition) {
 		iSecondSource->Direct(aOutput);
 		return;
 	}
+	AdmitTone();
 	for (TInt i = 0; i < 5; ++i)
 		aSpeaker.iGains[i] = iGains[i];
 	aSpeaker.iWidening = iEffects[EWidening].iState.iEnabled && iEffects[EWidening].iState.iWidth;

@@ -20,6 +20,7 @@ class CSpeaker : public CActive {
 public:
 	CSpeaker(MRenderer& aRenderer, TBool aSecondary);
 	TBool CanAddStream() const;
+	TBool IsStopping() const;
 	~CSpeaker();
 	void StartL(TInt aRate);
 	void Stop();
