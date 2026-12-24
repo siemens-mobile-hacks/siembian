@@ -41,6 +41,7 @@ public:
 	virtual TInt Init();
 private:
 	virtual void MachineInfo(TMMCMachineInfo& aMachineInfo);
+	virtual void MachineInfo(TDes8& aMachineInfo);
 	virtual void GetBufferInfo(TUint8** aMDBuf, TInt* aMDBufLen);
 	virtual void SetBusConfigDefaults(TMMCBusConfig& aConfig, TUint aClock);
 	virtual void InitClockOff();
@@ -192,6 +193,13 @@ void DPmb8876MciStack::MachineInfo(TMMCMachineInfo& aMachineInfo) {
 	aMachineInfo.iSPIMode = EFalse;
 	aMachineInfo.iBaseBusNumber = 0;
 	aMachineInfo.iFlags = TMMCMachineInfo::ESupportsR7 | KMciBoardFlags;
+}
+
+void DPmb8876MciStack::MachineInfo(TDes8& aMachineInfo) {
+	TMMCMachineInfoV44& info = static_cast<TMMCMachineInfoV44Pckg&>(aMachineInfo)();
+	MachineInfo(info);
+	info.iVersion = TMMCMachineInfoV4::EVersion4;
+	info.iMaxBusWidth = EBusWidth1;
 }
 
 void DPmb8876MciStack::GetBufferInfo(TUint8** aMDBuf, TInt* aMDBufLen) {
