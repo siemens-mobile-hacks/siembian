@@ -98,17 +98,11 @@ tools/test.sh --phone /dev/ttyUSB0      # EL71, from RAM
 
 Build the bootstrap, the kernel and the user side for `siemens-el71` first, with `SIMBA_BASE_FULLFLASH` set. The runner needs Node.js 22.18 or newer and pnpm. To add a test, create `tests/ll/NAME/t_NAME.mmp`.
 
-### SD replacement
+### SD card slot
 
-EL71 and E71 route MMCI_CD to DAT3. With the card supply off this pin
-cannot distinguish an empty slot from an inserted card. The next access
-to E: powers the slot and identifies the card. After idle power-down
-the media driver compares the CID and sector zero before resuming I/O.
-If both match, a swap without an observed empty interval can go undetected.
+EL71 and E71 have no hot plug, and MMCI_CD is wired to DAT3, which is low while the card supply is off. So the first access to E: powers the slot and identifies the card. A slot without a card stays empty until the phone restarts.
 
-The `[DriveE]` section of `estart.txt` sets `RetryMountNotReady ON`.
-This keeps an empty slot from exhausting F32's mount retries. Other
-drives retain their default retry limit.
+A board with a card detect line returns its own `DMMCMediaChange` from `MciBoardNewMediaChange()` and reports the insertion and the removal through it.
 
 ### Recovering an interrupted RFs::Replace
 

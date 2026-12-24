@@ -192,7 +192,7 @@ void DPmb8876MciStack::MachineInfo(TMMCMachineInfo& aMachineInfo) {
 	aMachineInfo.iTotalPrimarySupplies = 1;
 	aMachineInfo.iSPIMode = EFalse;
 	aMachineInfo.iBaseBusNumber = 0;
-	aMachineInfo.iFlags = TMMCMachineInfo::ESupportsR7 | KMciBoardFlags;
+	aMachineInfo.iFlags = TMMCMachineInfo::ESupportsR7;
 }
 
 void DPmb8876MciStack::MachineInfo(TDes8& aMachineInfo) {

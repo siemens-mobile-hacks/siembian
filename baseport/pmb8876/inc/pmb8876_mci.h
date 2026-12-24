@@ -5,7 +5,6 @@
 
 class DMMCMediaChange;
 
-extern const TUint32 KMciBoardFlags;
 void MciBoardSetPower(TBool aOn);
 DMMCMediaChange* MciBoardNewMediaChange(TInt aMcId);
 
