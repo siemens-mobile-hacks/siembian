@@ -35,8 +35,7 @@ static TInt Convert(const TAdcStep& aStep) {
 	Kern::NanoWait(KAdcSettleNs);
 	ADC_CTRL |= ADC_CTRL_START;
 	for (TInt i = 0; i < KAdcPollLimit; ++i) {
-		TUint32 status = ADC_STAT;
-		if (!(status & ADC_STAT_BUSY)) {
+		if (ADC_STAT & ADC_STAT_READY) {
 			*aStep.iSample = ADC_DATA(0) & KAdcSampleMask;
 			return KErrNone;
 		}
