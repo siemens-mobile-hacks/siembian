@@ -352,6 +352,7 @@ private:
 	void ServiceL(const RMessage2& aMessage);
 	void InitializeL(const RMessage2& aMessage);
 	void PlayL(const RMessage2& aMessage);
+	void ReleaseFinishedPlayback();
 	TDtmfLengths iLengths;
 	TInt iRepeats;
 	TInt64 iSilence;
@@ -749,6 +750,13 @@ void CDevSoundSession::PlaybackComplete(TInt aError) {
 	}
 }
 
+void CDevSoundSession::ReleaseFinishedPlayback() {
+	if (iPlayback && iPlayback->iState == CPlaybackRequest::EFinished && !iPlayError) {
+		delete iPlayback;
+		iPlayback = NULL;
+	}
+}
+
 void CDevSoundSession::PlayL(const RMessage2& aMessage) {
 	if (!iInitialized || iRecording || iToneMode != (aMessage.Function() != EPlayInit))
 		User::Leave(KErrNotReady);
@@ -758,12 +766,9 @@ void CDevSoundSession::PlayL(const RMessage2& aMessage) {
 		PlaybackComplete(KErrNone);
 		return;
 	}
-	if (iPlayback) {
-		if (iPlayback->iState != CPlaybackRequest::EFinished || iPlayError)
-			User::Leave(KErrInUse);
-		delete iPlayback;
-		iPlayback = NULL;
-	}
+	ReleaseFinishedPlayback();
+	if (iPlayback)
+		User::Leave(KErrInUse);
 	CPlaybackRequest* request = new (ELeave) CPlaybackRequest(*this);
 	CleanupStack::PushL(request);
 	if (iToneMode) {
@@ -823,6 +828,7 @@ void CDevSoundSession::InitializeL(const RMessage2& aMessage) {
 		User::Leave(KErrNotSupported);
 	if (codec != KPcm16 && (tone || (codec != KAmr && (record || codec != KMp3))))
 		User::Leave(KErrNotSupported);
+	ReleaseFinishedPlayback();
 	if (iPlayback || iCapture)
 		User::Leave(KErrInUse);
 	if (codec != KMp3)
@@ -1114,6 +1120,7 @@ void CDevSoundSession::ServiceL(const RMessage2& aMessage) {
 		case ESetConfig: {
 			if (!iInitialized)
 				User::Leave(KErrNotReady);
+			ReleaseFinishedPlayback();
 			if (iPlayback || iCapture)
 				User::Leave(KErrInUse);
 			TPckgBuf<TDevSoundSettings> settings;
