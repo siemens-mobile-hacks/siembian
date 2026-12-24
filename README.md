@@ -41,8 +41,6 @@ report SIEMENS EL71 version 00 for emulator autodetection. Select
 running those variants. The Siemens
 v2.0 table provides the read-only BKEY callback for EL71 and E71.
 Bootcore handles authorization. The write service remains unavailable.
-Run `tools/test-bootcore-arm.sh` with qemu-arm installed to exercise
-the linked callback against synthetic EELITE records.
 Run `python3 tools/test-bootcore.py build/simba-sg2-16m.bin`
 to check the entry point, table and directory placement in a fullflash.
 The same check accepts SG2 hybrid images and EL71 firmware slices

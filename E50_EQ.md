@@ -222,11 +222,9 @@ three separate E50 effects was identified.
 
 ### 3DSet1 measured on E71
 
-Run `BOARD=siemens-e71 tools/test-audio.sh spatial` with
-`SIMBA_BASE_FULLFLASH` set to the E71 v45 fullflash. This test runs
-the original 0801/e101 DSP code in QEMU LLE. The [guest](baseport/siemens/dsp/test/spatial.cpp)
-opens wired stereo PCM0 and replaces group 3 for the test. Its Audio
-Script reproduces the dormant stereo setup at 0x11ac with bank 1,
+The experiment ran the original 0801/e101 DSP code in QEMU LLE.
+The guest opened wired stereo PCM0 and replaced group 3. Its Audio
+Script reproduced the dormant stereo setup at 0x11ac with bank 1,
 jobs 5B, 02, 53, 02 and the PCM output job 06. Only the last parameter
 of job 53 changes between the two runs at each rate. Both use preset 1
 and player 0. No custom DSP module is loaded. Capture taps PMIC stereo
@@ -234,7 +232,7 @@ directly. The normal wired filter chain and hotplug are outside this test.
 
 Each input received a separate impulse of 24576 followed by deterministic
 broadband noise on the left, right, both in phase and both in antiphase.
-The [checker](tools/check-audio.py) groups output samples above four
+The analysis grouped output samples above four
 PCM units, separating reflections by gaps over 40 input frames.
 Times below are relative to the first response, not end-to-end latency.
 The 48 kHz WAV includes output resampling in the 44.1 kHz trials.

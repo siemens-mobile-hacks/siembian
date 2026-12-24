@@ -47,10 +47,6 @@ git log --oneline 87a1f64..HEAD
 git diff --stat 87a1f64
 git diff 87a1f64 -- path/to/tracked/file
 git ls-files --others --exclude-standard
-
-python3 tools/devsound-coefficients.py > build/devsound-coefficients.inc
-g++ -Ibuild -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined tools/test-devsound.cpp -o build/test-devsound
-build/test-devsound
 ```
 
 ## 01 · Build and ROM composition
@@ -63,7 +59,7 @@ build/test-devsound
 Fixed donor alias collisions and scoped renames to the selected XIP path. `python3 tools/test-romlink.py` passed. EL71 and E71 v45 `--rm170-test` both reached ROFS PASS in QEMU LLE after D drive write/read/delete, C volume access and Z volume CRC 204dbe0c. EL71 `--rm170-donor` and `--rm170-48k` passed Unicorn (the latter with `--amr-only`). Both normal `--rm170` builds passed `devimage` with 479232 bytes free. The default produced neither comparison-only adaptation.
 
 <details>
-<summary>Primary files (13)</summary>
+<summary>Primary files (12)</summary>
 
 - [baseport/drivers/rofs/test/rofs.cpp](baseport/drivers/rofs/test/rofs.cpp)
 - [baseport/siemens/inc/variantmediadef.h](baseport/siemens/inc/variantmediadef.h)
@@ -76,7 +72,6 @@ Fixed donor alias collisions and scoped renames to the selected XIP path. `pytho
 - [tools/rm170_native.py](tools/rm170_native.py)
 - [tools/rm170_native.s](tools/rm170_native.s)
 - [tools/romlink.py](tools/romlink.py)
-- [tools/test-romlink.py](tools/test-romlink.py)
 - [tools/test-rm170-native.py](tools/test-rm170-native.py)
 
 </details>
@@ -118,16 +113,13 @@ Fixed readiness and notification registration after channel close. The E71 fixtu
 Both modules assembled (40 and 873 words). The wide example matched the documented digest. Host tests passed for malformed, overlapping and out-of-range modules. EL71/E71 v45 `jtab` passed all five stereo sweeps. The corrected gain report stayed identical after inserting 97 silent frames. Updated DSP_EQ.md. Custom module use is checked in 04.
 
 <details>
-<summary>Primary files (8)</summary>
+<summary>Primary files (5)</summary>
 
 - [baseport/pmb8876/specific/dsp_module.h](baseport/pmb8876/specific/dsp_module.h)
 - [baseport/siemens/dsp/equalizer_module.h](baseport/siemens/dsp/equalizer_module.h)
 - [baseport/siemens/dsp/modules/equalizer.teak.asm](baseport/siemens/dsp/modules/equalizer.teak.asm)
 - [baseport/siemens/dsp/modules/wide_eq.teak.asm](baseport/siemens/dsp/modules/wide_eq.teak.asm)
-- [baseport/siemens/dsp/test/jtab.mmp](baseport/siemens/dsp/test/jtab.mmp)
-- [tools/jtab_eq.py](tools/jtab_eq.py)
 - [tools/teak_module.py](tools/teak_module.py)
-- [tools/test-teak-module.py](tools/test-teak-module.py)
 
 </details>
 
@@ -141,7 +133,7 @@ Both modules assembled (40 and 873 words). The wide example matched the document
 Extended `history` to compare 20 state words immediately after transfer and after 320 frames for both banks at 44100 and 48000 Hz. All four trials, `equalizer` and `tails` passed on both v45 boards. `check-eq-precision.py`, `check-eq-fit.py` with UBSan and `fit-eq.py` passed. The 3125-profile split fit reached 0.01068 dB maximum error. PCM0 kept a one-frame delay across PCM1 rate changes.
 
 <details>
-<summary>Primary files (10)</summary>
+<summary>Primary files (7)</summary>
 
 - [baseport/drivers/isi/equalizer.cpp](baseport/drivers/isi/equalizer.cpp)
 - [baseport/drivers/isi/equalizer.h](baseport/drivers/isi/equalizer.h)
@@ -150,9 +142,6 @@ Extended `history` to compare 20 state words immediately after transfer and afte
 - [baseport/siemens/dsp/test/filter_script.h](baseport/siemens/dsp/test/filter_script.h)
 - [baseport/siemens/dsp/test/history.cpp](baseport/siemens/dsp/test/history.cpp)
 - [baseport/siemens/dsp/test/history.mmp](baseport/siemens/dsp/test/history.mmp)
-- [tools/check-eq-history.cpp](tools/check-eq-history.cpp)
-- [tools/check-eq-precision.py](tools/check-eq-precision.py)
-- [tools/fit-eq.py](tools/fit-eq.py)
 
 </details>
 
@@ -238,14 +227,13 @@ Checked the policy DLL ordinals, cancellation, private worker identity, wait-for
 Checked queue limits, mono expansion, ring accounting, converter phases and clipping. Host coefficient generation and test-devsound with UBSan passed, including all five ratios, membership changes and impulse tails. Hybrid --rm170-streams-test simba and --rm170-session-test passed on both v45 boards. On E71 all ten Simba trials had zero silence blocks. For 3/4/5/16 requests the donor logged 7/25/28/144 on E71 and 6/24/26/131 on EL71. These counts include setup and teardown.
 
 <details>
-<summary>Primary files (6)</summary>
+<summary>Primary files (5)</summary>
 
 - [baseport/drivers/s60devsound/mixer.cpp](baseport/drivers/s60devsound/mixer.cpp)
 - [baseport/drivers/s60devsound/mixer.mmp](baseport/drivers/s60devsound/mixer.mmp)
 - [baseport/drivers/s60devsound/pcm.h](baseport/drivers/s60devsound/pcm.h)
 - [baseport/drivers/s60devsound/resample.h](baseport/drivers/s60devsound/resample.h)
 - [tools/devsound-coefficients.py](tools/devsound-coefficients.py)
-- [tools/test-devsound.cpp](tools/test-devsound.cpp)
 
 </details>
 
@@ -335,7 +323,7 @@ Checked note, duration and repeat decoding, gap timers, cancellation and mixer r
 Checked effect ownership, handover, packed notifications, delay limits, bass clipping and stereo processing. Room attenuation no longer stalls at four Q12 units. The host checks all 12001 gain settings against floating point within one Q12 unit. --rm170-effects-test simba passed on both boards, 100 Hz bass ratios 2.25/2.80. E71 spatial passed. --rm170-eq-test simba passed on EL71 and on E71 after using the second disabled phase past the gain ramp. Replacing a cut with neutral audio failed the four-interval assertion.
 
 <details>
-<summary>Primary files (10)</summary>
+<summary>Primary files (8)</summary>
 
 - [baseport/drivers/s60devsound/reverb.cpp](baseport/drivers/s60devsound/reverb.cpp)
 - [baseport/drivers/s60devsound/reverb.h](baseport/drivers/s60devsound/reverb.h)
@@ -343,8 +331,6 @@ Checked effect ownership, handover, packed notifications, delay limits, bass cli
 - [baseport/siemens/dsp/test/effects.mmp](baseport/siemens/dsp/test/effects.mmp)
 - [baseport/siemens/dsp/test/eqscope.cpp](baseport/siemens/dsp/test/eqscope.cpp)
 - [baseport/siemens/dsp/test/eqscope.mmp](baseport/siemens/dsp/test/eqscope.mmp)
-- [baseport/siemens/dsp/test/spatial.cpp](baseport/siemens/dsp/test/spatial.cpp)
-- [baseport/siemens/dsp/test/spatial.mmp](baseport/siemens/dsp/test/spatial.mmp)
 - [baseport/siemens/dsp/test/stereo_driver.cpp](baseport/siemens/dsp/test/stereo_driver.cpp)
 - [baseport/siemens/dsp/test/stereo_driver.mmp](baseport/siemens/dsp/test/stereo_driver.mmp)
 

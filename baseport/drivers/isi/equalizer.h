@@ -13,7 +13,6 @@ public:
 	void SetGains(const TInt (&aGainQ12)[5]);
 	void GetGains(TInt (&aGainQ12)[5]) const;
 	void Process(TUint16* aBuffer, TInt aWords, TBool aRate44 = EFalse, TBool aMedia = EFalse);
-	void ProcessResidual(TUint16* aBuffer, TInt aWords, const TInt* aPass, const TInt* aLow, TBool aHalf);
 private:
 	struct TBand {
 		TInt Advance(TInt aIndex, TInt aChannel, TInt aInput);

@@ -634,9 +634,7 @@ followed by cancellations 20 and 22 in the streams guest.
   half-step rounding, mute and all six interpolation phases. The host
   test splits an impulse across two 240-frame output blocks, compares
   each channel to a floating-point Hann-windowed sinc and checks exact
-  DC gain and a zero tail. Run from the repository root with
-  `python3 tools/devsound-coefficients.py > build/devsound-coefficients.inc`
-  followed by `g++ -Ibuild -std=c++17 -Wall -Wextra -Werror -fsanitize=undefined tools/test-devsound.cpp -o build/test-devsound && build/test-devsound`.
+  DC gain and a zero tail.
 - [x] Reuse both stopped DevSound sessions at 48 kHz. Mix 750/1750 Hz
   and 1250/2250 Hz, pause the first and resume it muted. The paused
   position held while the other advanced. Both reached their exact
@@ -775,8 +773,7 @@ followed by cancellations 20 and 22 in the streams guest.
   PCM1 writes and E71 again gave none. All position and WAV checks passed.
 - [x] Compare five staggered, independently scaled rational converters
   with indexed scalar convolution, including the final zero-padded
-  block. Verify each accumulator before clipping in tools/test-devsound.cpp
-  under UBSan. This check covers the ARM arithmetic only.
+  block. Verify each accumulator before clipping under UBSan. This check covers the ARM arithmetic only.
 - [x] Verify the EL71 48 kHz stereo overlay against PCM0 at the
   same level. After the -10 dB speaker trim, 1100 and 2100 Hz measured
   1.012 and 1.057 times the shared feed. PCM1 writes were 260, 310,

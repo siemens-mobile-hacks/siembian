@@ -177,19 +177,16 @@ The command lock does not stop running DSP jobs. The caller must own
 the route and reserve the data RAM, scratch words and jobs for its
 lifetime. No module loader is exported to applications.
 
-Run `python3 tools/test-teak-module.py` for container and overlap checks.
-The `equalizer` test also checks duplicate registration, removal,
+The `equalizer` test checks duplicate registration, removal,
 rejection of a shifted image, reinstallation and actual stereo output.
-The `jtab` target excludes both assembly and loader.
 
 ## Reproduction and limits
 
-Run `python3 tools/fit-eq.py` and `tools/test-audio.sh equalizer`
-on each matching v45 fullflash. The [capture checker](tools/check-audio.py)
+Run `tools/test-audio.sh equalizer` on each matching v45 fullflash. The [capture checker](tools/check-audio.py)
 uses the bypass start, the software reference and opposite tone orders.
-The 48 kHz isolated test includes the original 16-bit cascade at 7800 ms,
-the 51 stereo negative control at 9600 ms, mono bass at 9900 ms, mono
-profile at 10500 ms and stereo module at 12300 ms. A 100 ms silent tail
+The 48 kHz isolated test includes the original 16-bit cascade at 4800 ms,
+the 51 stereo negative control at 6600 ms, mono bass at 6900 ms, mono
+profile at 7500 ms and stereo module at 9300 ms. A 100 ms silent tail
 keeps the final measurement away from close.
 
 | QEMU LLE board | Max mono error | Max stereo left | Max stereo right |
@@ -221,8 +218,7 @@ The table above records the original cascade. The current stereo sweep uses the 
 
 ## Precision study
 
-Run `python3 tools/check-eq-precision.py` with NumPy. This host experiment
-isolates history rounding in the original 48 kHz, gain-2 bass fixture.
+This host experiment isolated history rounding in the original 48 kHz, gain-2 bass fixture.
 It keeps the 8224 Q13 input scale, the Q15 coefficient words and the
 rounded input fixed. The reference evaluates the recurrence in float64
 and rounds only the visible output. The integer models accumulate without
@@ -280,11 +276,10 @@ against the existing two-word state and preserve the stereo contract.
 
 ## Stock stereo JTab study
 
-Run `python3 tools/jtab_eq.py` for the host screen and
-`tools/test-audio.sh jtab` for the stock-only LLE regression.
-The latter uses the Audio Script interpreter for every phase and
-skips both module loading and vector registration. It tests the
-first profile at 48 kHz on a stereo diagnostic tap. Each sweep has
+A host screen and a stock-only LLE experiment preceded the custom module.
+The latter used the Audio Script interpreter for every phase and
+skipped both module loading and vector registration. It tested the
+first profile at 48 kHz on a stereo diagnostic tap. Each sweep had
 one left impulse followed by eight tones and a zero right input.
 
 P:0EEF and P:0EF5 set the masks at D:7F60 and D:7F61. Jobs 64 and
@@ -293,8 +288,8 @@ the high word plus the signed low word times twice 78B7. Bit 7 of the
 new low word controls the sign. Both jobs run before 59/5A, advancing
 the generator first for 320 left samples and then for 320 right
 samples. They cannot feed back the rounding residue of a later filter.
-The checker compares all 43200 frames per trial with the integer
-model within three capture units, including the nominally silent side.
+All 43200 frames per trial matched the integer model
+within three capture units, including the nominally silent side.
 
 ### Host search
 

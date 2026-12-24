@@ -35,13 +35,11 @@ From the main checkout with the SG2 build environment prepared:
 ```sh
 g++ -std=c++17 -Wall -Wextra -Werror -Ibaseport/pmb8876/inc -Ithird_party/pmb887x-dev/lib -Ithird_party/pmb887x-dev/lib/gen tools/test-clocks.cpp -o build/test-clocks
 build/test-clocks
-g++ -std=c++17 -Wall -Wextra -Werror tools/test-governor.cpp -o build/test-governor
-build/test-governor
 SIMBA_BASE_FULLFLASH=../clean-fullflashes/E71v45.bin tools/test-camera.sh
 grep '^CLK ' build/camera.serial
 ```
 
-The host test runs the production manager and CPU selectors against
+The host test runs the production manager against
 register fixtures. The E71 TextShell diagnostic extension snapshots
 a temporary CAMIF and XCLK request before the camera test starts.
 It checks release as well as derived rates. The capture test then

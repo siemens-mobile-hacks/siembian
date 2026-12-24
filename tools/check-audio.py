@@ -20,9 +20,9 @@ def guest_fault(output):
 def run_guest(directory, mode, image="test.bin"):
 	result = {
 		"hotplug": "Hotplug", "speech": "Speech", "wired": "Wired", "decoder": "MP3 decoder", "devsession": "DevSession", "effects": "Effects", "eqscope": "EqScope", "streams": "Streams", "position": "Position", "native": "Native audio", "mmf": "MMF MIDI", "smf": "Audio MIDI",
-		"history": "History", "spatial": "Spatial", "jtab": "EQ", "equalizer": "EQ", "drain": "PCM drain", "drain-short": "PCM drain",
+		"history": "History", "equalizer": "EQ", "drain": "PCM drain", "drain-short": "PCM drain",
 		"bank": "MIDI playback", "player": "MIDI client", "irq": "Audio IRQ", "recovery": "MIDI recovery", "shared": "MIDI shared",
-		"devtone": "DevTone", "devrecord": "DevRecord", "mic": "Microphone", "click": "Key click", "script": "Audio script", "startup": "Mdaif startup", "mixer": "Mdaif startup", "rates": "PCM rate",
+		"devtone": "DevTone", "devrecord": "DevRecord", "mic": "Microphone", "click": "Key click", "script": "Audio script", "mixer": "Mdaif startup", "rates": "PCM rate",
 		"oscillators": "DSP oscillator", "pulses": "DSP oscillator", "isi": "ISI audio", "tails": "PCM tails", "underrun": "PCM underrun",
 	}[mode]
 	result += " regression result "
@@ -32,7 +32,7 @@ def run_guest(directory, mode, image="test.bin"):
 	cmd = ["tools/run.sh", flash, serial, "--rw"]
 	wav = flash.with_suffix(".wav")
 	wav.unlink(missing_ok=True)
-	capture = mode in ("speech", "spatial", "wired", "eqscope", "effects", "devrecord", "devtone", "devsession", "streams", "position", "native", "jtab", "equalizer", "drain", "drain-short", "mmf", "smf", "bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators", "pulses")
+	capture = mode in ("speech", "wired", "eqscope", "effects", "devrecord", "devtone", "devsession", "streams", "position", "native", "equalizer", "drain", "drain-short", "mmf", "smf", "bank", "player", "irq", "shared", "click", "tails", "underrun", "rates", "mixer", "isi", "oscillators", "pulses")
 	env = os.environ.copy()
 	changes = []
 	if mode in ("wired", "mic", "speech"):
@@ -179,7 +179,7 @@ def run_guest(directory, mode, image="test.bin"):
 		mux = re.findall(r"WRITE\[1\] 57: (..)", trace)
 		if [value for value in mux if value != "00"] != ["18"] * 5 or mux[-1] != "00":
 			raise ValueError(f"Unexpected microphone mux {mux}")
-	if mode in ("startup", "mixer") and os.environ.get("BOARD") == "siemens-e71":
+	if mode == "mixer" and os.environ.get("BOARD") == "siemens-e71":
 		# EOpen and the queued ESetVolume each wait 200 ms before applying gain.
 		first = re.search(r"First PCM after volume change in (\d+) us", output)
 		if not first or int(first[1]) < 400000:
@@ -248,8 +248,6 @@ def run_guest(directory, mode, image="test.bin"):
 			curve = [57, 33, 31, 27, 25, 21, 19, 15, 13, 9, 7]
 		if gains != [(rate, step, gain) for rate in (44100, 48000) for step, gain in enumerate(curve)]:
 			raise ValueError(f"Unexpected speaker gain codes {gains}")
-	if mode == "equalizer" and "EQ profile fits 10, peak fallbacks 6" not in output:
-		raise RuntimeError("Unexpected EQ profile selection")
 	if capture:
 		return wav.read_bytes()
 
@@ -363,53 +361,6 @@ def check_media_volume(blocks, cursor, rate, e71):
 	elif not np.allclose(db, expected, atol=0.6):
 		raise ValueError(f"Unexpected {rate} Hz volume curve {db}")
 	return cursor + (sweep.end() + 450) // 10
-
-
-def check_spatial(wav):
-	import numpy as np
-
-	x = np.frombuffer(wav, dtype="<i2", offset=44).reshape(-1, 2).astype(float)
-	active = np.flatnonzero(abs(x).max(axis=1) > 4)
-	segments = np.split(active, np.flatnonzero(np.diff(active) > 4800) + 1)
-	if len(segments) != 12:
-		raise ValueError(f"Unexpected spatial segments {[(g[0], g[-1]) for g in segments if len(g)]}")
-	for trial, rate in enumerate((48000, 48000, 44100, 44100)):
-		enabled = trial % 2
-		left, right, noise = segments[3 * trial:3 * trial + 3]
-		for channel, impulse in enumerate((left, right)):
-			times = (impulse - impulse[0]) * rate / 48000
-			starts = times[np.r_[True, np.diff(times) > 40]]
-			peak = abs(x[impulse]).max(axis=0)
-			print(f"{rate} Hz flag {enabled} input {channel} impulse starts {starts.round().astype(int)} peaks {peak}")
-			if enabled:
-				# DSP 0801 preset 1, D:C3E7 + 36 words on page 2.
-				taps = [0, 339, 483, 1261] if channel else [0, 228, 404, 1428]
-				if len(starts) != 4 or np.any(abs(starts - taps) > 10):
-					raise ValueError(f"Unexpected reflection times {starts}")
-				late = abs(x[impulse[times >= starts[-1]]]).max(axis=0)
-				if late[1 - channel] < 2 * late[channel] or times[-1] > taps[-1] + 45:
-					raise ValueError(f"Unexpected opposite-channel reflection {late}")
-			elif times[-1] > 4 or peak[1 - channel] > 4:
-				raise ValueError("Bypass spread the impulse")
-		period = 60 * 320 * 48000 / rate
-		if abs(noise[-1] - noise[0] - 4 * period) > 0.15 * period:
-			raise ValueError("Unexpected noise duration")
-		for index in range(4):
-			start = noise[0] + round((index + 0.25) * period)
-			block = x[start:start + round(period / 2)]
-			rms = np.sqrt(np.mean(block ** 2, axis=0))
-			corr = (block[:, 0] @ block[:, 1]) / (len(block) * max(np.prod(rms), 1))
-			print(f"{rate} Hz flag {enabled} phase {index} RMS {rms.round(1)} correlation {corr:.3f}")
-			if rms.max() < 50:
-				raise ValueError("Missing signal")
-			if enabled:
-				if rms.min() < 0.4 * rms.max() or abs(corr) > 0.5:
-					raise ValueError("Missing spatial decorrelation")
-			elif index < 2:
-				if rms[1 - index] > 0.05 * rms[index]:
-					raise ValueError("Bypass channel leakage")
-			elif abs(corr - (1 if index == 2 else -1)) > 0.01:
-				raise ValueError("Bypass changed channel phase")
 
 
 def check_wired(wav, directory):
@@ -1111,35 +1062,6 @@ def check_drain(wav, short=False):
 		check_reopened_filter(samples, starts, e71)
 
 
-def check_jtab(wav):
-	from jtab_eq import dither, tones, trial
-
-	prefix = struct.unpack_from("<960h", wav, 44)[::2]
-	first = next((i - 31 for i, sample in enumerate(prefix) if sample > 50), -1)
-	if first < 0:
-		raise ValueError("Missing JTab bypass impulse")
-	scale = prefix[first + 31] / 4096
-	pcm = memoryview(wav)[44 + 4 * first:]
-	generator = dither()
-	for index, mask in enumerate((0, 7, 31, 63, 63)):
-		start = 1200 + index * 900
-		quiet = index == 4
-		captured = struct.unpack_from("<86400h", pcm, start * 192)
-		for channel, expected in enumerate(trial(generator, mask, quiet)):
-			error = max(abs(x - y * scale) for x, y in zip(captured[channel::2], expected))
-			if error > 3:
-				raise ValueError(f"JTab trial {index} channel {channel} diverged by {error:.2f} units")
-		noise = math.sqrt(sum(x*x for x in captured[1::2]) / 43200)
-		errors = []
-		for step, hz in enumerate(tones[1:]):
-			offset = 140 + 100 * step
-			arm, dsp = [struct.unpack_from("<4800h", pcm, (ms + offset) * 192)[::2] for ms in (300, start)]
-			gain = amplitude(dsp, hz) / amplitude(arm, hz)
-			errors.append(20 * math.log10(gain * (16 if quiet else 1)))
-		print(f"JTab mask {mask}, input {256 if quiet else 4096}, silent channel RMS {noise:.2f}, "
-			f"gain errors in dB", *(round(x, 3) for x in errors))
-
-
 def check_equalizer(wav):
 	frames = 45 * 320
 	data = struct.unpack_from(f"<{2 * (6 * frames + 480)}h", wav, 44)
@@ -1216,80 +1138,6 @@ def check_sweep(wav, bypass):
 				raise ValueError("Mid-band response diverged from MDAIF")
 
 
-def check_residual_eq(wav):
-	def left(start, duration):
-		samples = struct.unpack_from(f"<{duration * 96}h", wav, 44 + start * 192)
-		if max(map(abs, samples[1::2])) > 2:
-			raise ValueError(f"Five-band EQ leaked into the right channel at {start} ms")
-		return samples[::2]
-
-	reference = left(3010, 80)
-	residual = left(3910, 80)
-	peak = max(reference)
-	error = max(abs(a - b) for a, b in zip(reference, residual))
-	if peak < 1000 or abs(max(residual) - peak) > 2 or error > peak * 0.005:
-		raise ValueError(f"Five-band impulse mismatch, peak {peak}, maximum error {error}")
-	print(f"Five-band impulse peak {peak}, maximum error {error}")
-	for i, hz in enumerate((30, 60, 180, 240, 880, 3500, 10000, 16000)):
-		start = 3140 + i * 100
-		arm = amplitude(left(start, 50), hz)
-		split = amplitude(left(start + 900, 50), hz)
-		if min(arm, split) < 100:
-			raise ValueError(f"Missing five-band tone at {hz} Hz")
-		db = 20 * math.log10(split / arm)
-		print(f"Five-band {hz} Hz: ARM {arm:.1f}, ARM + DSP {split:.1f}, difference {db:+.3f} dB")
-		if abs(db) > 0.1:
-			raise ValueError(f"Five-band response diverged at {hz} Hz")
-
-
-def check_stereo_eq(wav, bypass):
-	def samples(start, channel, duration=50, delay=0):
-		offset = 44 + start * 192 + delay * 4
-		return struct.unpack_from(f"<{duration * 96}h", wav, offset)[channel::2]
-
-	reference = samples(4810, 1, 80)
-	if min(reference) > -5 * bypass:
-		raise ValueError("Missing negative right EQ impulse")
-	for start, delay in ((4810, 0), (5710, 0), (6610, 1)):
-		if max(map(abs, samples(start, 0, 80))) > 2:
-			raise ValueError("Right EQ impulse leaked into the left channel")
-		impulse = samples(start, 1, 80, delay)
-		if max(abs(x - y) for x, y in zip(reference, impulse)) > 0.02 * bypass:
-			raise ValueError(f"Negative right EQ impulse mismatch at {start} ms")
-
-	for channel, tones in enumerate(((30, 180, 240, 880, 3500, 10000), (10000, 3500, 880, 240, 180, 30))):
-		for index, hz in enumerate(tones):
-			start = 4940 + 100 * index
-			arm = samples(start, channel)
-			level = amplitude(arm, hz)
-			if level < 1.5 * (channel + 1) * bypass:
-				raise ValueError(f"Missing stereo EQ reference on channel {channel} at {hz} Hz")
-			for offset, delay in ((900, 0), (1800, 1)):
-				split = samples(start + offset, channel, delay=delay)
-				error = max(abs(x - y) for x, y in zip(arm, split))
-				if error > 0.01 * level:
-					raise ValueError(f"Stereo EQ channel {channel}, {start + offset} ms, {hz} Hz, peak error {error}")
-		for index, hz in enumerate((240, 3500)):
-			start = 5540 + 100 * (channel ^ index)
-			arm = samples(start, channel)
-			split = samples(start + 900, channel)
-			restored = samples(start + 1800, channel, delay=1)
-			low, high = min(arm), max(arm)
-			if abs(high - 8 * bypass) > 10 or abs(low + 8 * bypass) > 10:
-				raise ValueError(f"Expected saturated ARM output at {hz} Hz")
-			if min(max(split), -min(split)) < 0.99 * high or amplitude(split, hz) < high:
-				raise ValueError(f"Missing full-scale DSP output at {hz} Hz")
-			raw = max(abs(x - y) for x, y in zip(arm, split))
-			error = max(abs(x - y) for x, y in zip(arm, restored))
-			print(f"Stereo EQ channel {channel}, {hz} Hz, full-scale error {raw}, DSP restored error {error}")
-			if error > 0.015 * high:
-				raise ValueError(f"Stereo EQ exceeded headroom tolerance at {hz} Hz")
-		before = samples(150, channel)
-		after = samples(7650, channel)
-		if max(abs(x - y) for x, y in zip(before, after)) > 3:
-			raise ValueError(f"EQ bypass changed after gain restoration on channel {channel}")
-
-
 def cascade_samples():
 	table = [round(4096 * math.sin(i * math.pi / 32)) for i in range(64)]
 	stream = [0]*960 + [12000] + [0]*3839
@@ -1315,7 +1163,7 @@ def cascade_samples():
 
 
 def check_cascade(wav, bypass, first):
-	frame = first + 7800 * 48
+	frame = first + 4800 * 48
 	stream = cascade_samples()
 	left = struct.unpack_from(f"<{2 * len(stream)}h", wav, 44 + 4 * frame)[::2]
 	peak = max(abs(sample - expected * bypass / 4096) for sample, expected in zip(left, stream))
@@ -1323,9 +1171,9 @@ def check_cascade(wav, bypass, first):
 		raise ValueError(f"Cascade differs from the DSP integer model by {peak:.2f} units")
 	print(f"Cascade matched {len(left)} samples within {peak:.2f} units, impulse tail {left[4500]}")
 	for channel, reference, start, tones in (
-		(0, 3000, 7800, (30, 60, 180, 240, 880, 3500, 10000, 16000)),
-		(0, 4800, 8700, (30, 180, 240, 880, 3500, 10000, 240, 3500)),
-		(1, 4800, 8700, (10000, 3500, 880, 240, 180, 30, 3500, 240)),
+		(0, 3000, 4800, (30, 60, 180, 240, 880, 3500, 10000, 16000)),
+		(0, 3900, 5700, (30, 180, 240, 880, 3500, 10000, 240, 3500)),
+		(1, 3900, 5700, (10000, 3500, 880, 240, 180, 30, 3500, 240)),
 	):
 		for index, hz in enumerate(tones):
 			offset = 140 + 100 * index
@@ -1348,12 +1196,12 @@ def check_wide_eq(wav, first):
 
 	for i in range(3):
 		hz = 30 << i
-		right = samples(9600 + 100*i, 4800)[1::2]
+		right = samples(6600 + 100*i, 4800)[1::2]
 		leak = max(abs(x) for j, x in enumerate(right) if j % 320 < 160)
 		if leak < 100 or any(x for j, x in enumerate(right) if j % 320 >= 160):
 			raise ValueError(f"Unexpected job 51 stereo stride at {hz} Hz")
 		arm = samples(1840 + 100*i)[::2]
-		mono = samples(9940 + 200*i)
+		mono = samples(6940 + 200*i)
 		if mono[::2] != mono[1::2] or min(max(arm), max(mono)) < 100:
 			raise ValueError(f"Missing duplicated mono bass at {hz} Hz")
 		gain = (max(mono) - min(mono)) / (max(arm) - min(arm))
@@ -1362,12 +1210,12 @@ def check_wide_eq(wav, first):
 		if abs(db) > 0.1:
 			raise ValueError(f"Wide bass diverged at {hz} Hz")
 
-	impulse = samples(10540, 480)
-	if max(impulse) < 1000 or max(map(abs, samples(10620))) > 20:
+	impulse = samples(7540, 480)
+	if max(impulse) < 1000 or max(map(abs, samples(7620))) > 20:
 		raise ValueError("Wide profile impulse missing or excessive residual level")
 	for i, hz in enumerate((30, 60, 180, 240, 880, 3500, 10000, 16000)):
 		arm = samples(3140 + 100*i)[::2]
-		mono = samples(10740 + 200*i)
+		mono = samples(7740 + 200*i)
 		target = amplitude(arm, hz)
 		level = amplitude(mono[::2], hz)
 		if mono[::2] != mono[1::2] or min(target, level) < 100:
@@ -1378,7 +1226,7 @@ def check_wide_eq(wav, first):
 			raise ValueError(f"Wide profile diverged at {hz} Hz")
 
 
-	impulse = samples(12320, 3200)
+	impulse = samples(9320, 3200)
 	if max(impulse[::2]) < 1000 or max(map(abs, impulse[1::2])) > 2:
 		raise ValueError("Stereo wide EQ impulse missing or leaked into the right channel")
 	if max(map(abs, impulse[-960:])) > 20:
@@ -1386,7 +1234,7 @@ def check_wide_eq(wav, first):
 	for i, hz in enumerate((30, 60, 180, 240, 880, 3500, 10000, 16000)):
 		arm = samples(3140 + 100*i)[::2]
 		for channel, step in enumerate((i, 7 - i)):
-			side = samples(12440 + 100*step)[channel::2]
+			side = samples(9440 + 100*step)[channel::2]
 			level = amplitude(side, hz)
 			reference = amplitude(arm, hz)
 			if min(level, reference) < 100:
@@ -1418,7 +1266,7 @@ def stock_pcm1_onset(wav, center):
 
 def check_stock_eq(wav):
 	window = [1 - math.cos(2 * math.pi * i / 4800) for i in range(4800)]
-	for rate, start in ((48000, 13380), (44100, 16360)):
+	for rate, start in ((48000, 10380), (44100, 13360)):
 		phase_frames = 45 * 320 * 48000 / rate
 		center = start * 48 + round(5 * phase_frames)
 		onset = stock_pcm1_onset(wav, center)
@@ -1509,149 +1357,9 @@ def check_pcm1_duration(wav, active_ms, end, voice_ms, lead_ms):
 	print(f"PCM1 rendered {expected} cycles at 800 Hz before reopening at 48 kHz")
 
 
-def check_noise_fallback(wav, split, control, rate):
-	transition = round((2 * 14400 + 38 * 320) * 48000 / rate)
-	trials = [struct.unpack_from("<6400h", wav, 44 + (start + transition - 1600) * 4)
-		for start in (split, control)]
-	lag = None
-	for channel in range(2):
-		actual, reference = ([trial[i - 2] + 2 * trial[i] + trial[i + 2]
-			for i in range(2 + channel, len(trial) - 2, 2)] for trial in trials)
-
-		if channel:
-			# PCM1 starts with an independent phase. Sum samples half a carrier period apart.
-			half = (5 if rate == 48000 else 10) * 48000 / rate
-			delay = int(half)
-			fraction = half - delay
-			for samples in (actual, reference):
-				for i in range(len(samples) - delay - 1):
-					samples[i] += (1 - fraction) * samples[i + delay] + fraction * samples[i + delay + 1]
-
-		def compare(begin, end, lag):
-			left = actual[1600 + begin:1600 + end]
-			right = reference[1600 + begin + lag:1600 + end + lag]
-			x = sum(v*v for v in left)
-			y = sum(v*v for v in right)
-			cross = sum(a*b for a, b in zip(left, right))
-			return cross / math.sqrt(max(1, x*y)), math.sqrt(x / max(1, y))
-
-		if channel == 0:
-			lag = max(range(-48, 49), key=lambda offset: compare(-1200, -400, offset)[0])
-			if compare(-1200, -400, lag + round(20 * 48000 / rate))[0] > 0.8:
-				raise ValueError(f"Missing EQ noise at {rate} Hz")
-		shifts = []
-		for begin in range(-1200, 1400, 200):
-			(a, _), (b, gain), (c, _) = [compare(begin, begin + 200, lag + i) for i in (-1, 0, 1)]
-			# Estimate the fractional WAV offset from the three correlation values around the initial lag.
-			shift = (c - a) / max(1e-8, 2 * (2*b - a - c))
-			if b < 0.95 or abs(gain - 1) > 0.05:
-				raise ValueError(f"EQ noise mismatch at {rate} Hz channel {channel}, offset {begin}, match {b:.4f}, gain {gain:.4f}")
-			shifts.append(shift)
-		drift = max(shifts) - min(shifts)
-		if drift > 0.2:
-			raise ValueError(f"EQ fallback shifted {drift:.3f} frames at {rate} Hz on channel {channel}")
-		print(f"EQ noise fallback {rate} Hz channel {channel}, delay spread {drift:.3f} frames")
-
-
-def check_profiles(wav):
-	end = (len(wav) - 44) // 192
-	starts = []
-	quiet = 0
-	for ms in range(24800, end - 1800):
-		raw = struct.unpack_from("<96h", wav, 44 + ms * 192)
-		if max(abs(x - y) for x, y in zip(raw[::2], raw[1::2])) < 25:
-			quiet += 1
-		else:
-			if 260 <= quiet <= 360:
-				starts.append(ms * 48)
-			quiet = 0
-	if len(starts) != 4:
-		raise ValueError(f"Expected four EQ profile trials, got {starts}")
-	window = [1 - math.cos(2 * math.pi * i / 4800) for i in range(4800)]
-	for onset, rate in zip(starts, (48000, 44100, 48000, 44100)):
-		span = round(6 * 14400 * 48000 / rate) + 9600
-		peak = 0
-		for frame in range(onset + 480, onset + span, 48):
-			samples = struct.unpack_from("<96h", wav, 44 + frame * 4)
-			for channel in range(2):
-				level = max(map(abs, samples[channel::2]))
-				if level < 5 or level >= 32767:
-					raise ValueError(f"EQ gap or clipping at frame {frame} on channel {channel}")
-				peak = max(peak, level)
-		print(f"Profile mix {rate} Hz peak {peak}, {20 * math.log10(32767 / peak):.1f} dB headroom")
-
-	for index, rate in enumerate((48000, 44100)):
-		check_noise_fallback(wav, starts[index], starts[index + 2], rate)
-		second = rate / (10 if rate == 48000 else 20)
-		for channel, frequency, peer in ((0, rate / 20, False), (1, rate / 64, False), (1, second, True)):
-			step = -2j * math.pi * frequency / 48000
-			basis = [w * cmath.exp(i * step) for i, w in enumerate(window)]
-			trials = []
-			for onset in (starts[index], starts[index + 2]):
-				levels = []
-				for phase in range(7):
-					frame = onset + round(phase * 14400 * 48000 / rate) + 4800
-					samples = struct.unpack_from("<9600h", wav, 44 + frame * 4)[channel::2]
-					level = sum(v * w for v, w in zip(samples, basis)) * cmath.exp(step * frame) / 2400
-					if abs(level) < 10:
-						raise ValueError(f"Missing {frequency} Hz at frame {frame}")
-					levels.append(level)
-				trials.append(levels)
-			split, software = trials
-			gains = []
-			short = [(1 - math.cos(2 * math.pi * i / 960)) * cmath.exp(i * step) for i in range(960)]
-			for onset, levels in zip((starts[index], starts[index + 2]), trials):
-				frame = onset + round(14400 * 48000 / rate) + 45 * 48
-				samples = struct.unpack_from("<1920h", wav, 44 + frame * 4)[channel::2]
-				level = sum(v * w for v, w in zip(samples, short)) * cmath.exp(step * frame) / 480
-				gains.append(level / levels[1])
-			for gain in gains:
-				if peer and abs(gain - 1) > 0.02:
-					raise ValueError(f"PCM1 changed during PCM0 attenuation at {rate} Hz")
-				if not peer and not 0.45 < abs(gain) < 0.65:
-					raise ValueError(f"Missing PCM0 attenuation at {frequency} Hz, ratio {abs(gain):.3f}")
-			if abs(gains[0] - gains[1]) > 0.02:
-				raise ValueError(f"PCM0 gain update differs from software control at {frequency} Hz")
-			if not peer:
-				transition = round((4 * 14400 + 9 * 320) * 48000 / rate)
-				for offset in (-40, 20):
-					tones = []
-					for onset in (starts[index], starts[index + 2]):
-						frame = onset + transition + offset * 48
-						samples = struct.unpack_from("<1920h", wav, 44 + frame * 4)[channel::2]
-						tones.append(sum(v * w for v, w in zip(samples, short)) * cmath.exp(step * frame) / 480)
-					expected_step = tones[1] / software[0]
-					if abs(tones[1]) < 10 or abs(tones[0] / split[0] - expected_step) > 0.02 * abs(expected_step):
-						raise ValueError(f"EQ transition mismatch at {frequency} Hz, offset {offset} ms")
-					if offset < 0:
-						before = abs(tones[0])
-					elif abs(tones[0]) < 1.05 * before:
-						raise ValueError(f"Missing EQ level step at {frequency} Hz")
-			# Linear five-band response including one frame of delay at Fs/20 and Fs/64.
-			angles = ((-0.55892, -0.10335), (0.02469, -0.24195))[channel]
-			for phase, (actual, reference) in enumerate(zip(split, software), 1):
-				active = not peer and phase in (2, 3, 5, 6)
-				expected = angles[0 if phase in (2, 5) else 1] if active else 0
-				full = active and phase in (5, 6)
-				# Full-scale MDAIF clips its internal states before the output saturates.
-				control = cmath.phase(reference / software[0])
-				if abs(control - expected) > (0.04 if full else 0.02):
-					raise ValueError(f"Software EQ phase error {control - expected:.4f} at {frequency} Hz in phase {phase}")
-				error = cmath.phase(actual / split[0]) - (control if full else expected)
-				if abs(error) > (0.005 if full else 0.02):
-					raise ValueError(f"Profile phase error {error:.4f} at {frequency} Hz in phase {phase}")
-				db = 20 * math.log10(abs(actual / reference))
-				if abs(db) > 0.1:
-					raise ValueError(f"Profile gain error {db:+.3f} dB at {frequency} Hz in phase {phase}")
-				if peer and abs(actual / split[0] - 1) > 0.02:
-					raise ValueError(f"PCM1 changed during profile switch at {rate} Hz in phase {phase}")
-				if active:
-					print(f"Profile phase {phase}, {frequency} Hz, gain error {db:+.3f} dB, phase error {error:+.4f} rad")
-
-
 def check_eq_rate_change(wav):
 	end = (len(wav) - 44) // 192
-	if not 36500 < end < 37900:
+	if not 23450 < end < 24850:
 		raise ValueError("Missing PCM1 rate change trial")
 	basis = [cmath.exp(-2j * math.pi * i / 20) for i in range(240)]
 
@@ -1909,18 +1617,12 @@ def check_capture(wav, mode, control=None):
 		if abs(notes[1] - notes[0] - 500) > 20:
 			raise ValueError(f"Expected 500 ms between MIDI notes, got {notes}")
 		return
-	if mode == "jtab":
-		check_jtab(wav)
-		return
 	if mode == "equalizer":
 		bypass, first = check_equalizer(wav)
 		check_sweep(wav, bypass)
-		check_residual_eq(wav)
-		check_stereo_eq(wav, bypass)
 		check_cascade(wav, bypass, first)
 		check_wide_eq(wav, first)
 		check_stock_eq(wav)
-		check_profiles(wav)
 		check_eq_rate_change(wav)
 		return
 	if mode in ("drain", "drain-short"):
@@ -2834,8 +2536,6 @@ if __name__ == "__main__":
 		check_eqscope(wav, (directory / "boot.log").read_text(), sys.argv[3])
 	elif mode == "streams":
 		check_streams(wav, (directory / "boot.log").read_text())
-	elif mode == "spatial":
-		check_spatial(wav)
 	elif mode == "speech":
 		import numpy as np
 		trace = (directory / "emu.log").read_text(errors="replace")

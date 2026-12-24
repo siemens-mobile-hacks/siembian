@@ -29,7 +29,7 @@ use_stereo_output() {
 [board]
 extends = "$(realpath --relative-to="$testdir" "$board")"
 [peripheral.LOUDSPEAKER]
-port = { IN = "PMIC:STEREO" }
+pins = { A = "PMIC:STEREO1_OUT", B = "PMIC:STEREO2_OUT" }
 EOF
 	export SIMBA_BOARD_CONFIG="$testdir/stereo.toml"
 }

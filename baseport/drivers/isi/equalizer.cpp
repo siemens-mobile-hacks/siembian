@@ -135,27 +135,3 @@ void TMdaifEqualizer::Process(TUint16* aBuffer, TInt aWords, TBool aRate44, TBoo
 		aBuffer[i] = Clip(output);
 	}
 }
-
-void TMdaifEqualizer::ProcessResidual(
-	TUint16* aBuffer,
-	TInt aWords,
-	const TInt* aPass,
-	const TInt* aLow,
-	TBool aHalf
-) {
-	for (TInt i = 0; i < aWords; ++i) {
-		TInt input = TInt16(aBuffer[i]);
-		TInt channel = i & 1;
-		TInt correction = 0;
-		for (TInt j = 0; j < 2; ++j) {
-			TBand& band = iBands[j];
-			if (!aPass[j] && !aLow[j])
-				continue;
-			TInt low = band.iLowPass[channel];
-			TInt pass = band.Advance(j, channel, input);
-			correction += aPass[j] * pass + aLow[j] * low;
-		}
-		TInt output = input + ((correction + 8192) >> 14);
-		aBuffer[i] = Clip(aHalf ? output >> 1 : output);
-	}
-}
