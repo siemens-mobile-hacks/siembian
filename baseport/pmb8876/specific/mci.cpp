@@ -125,6 +125,7 @@ TInt DPmb8876MciStack::Init() {
 	TInt r = iClock.Open(EClkMmc);
 	if (r != KErrNone)
 		return r;
+	MMCI_CLC = 1 << MOD_CLC_RMC_SHIFT;
 	r = Epoc::AllocPhysicalRam(KMciBufferSize, iBufferPhys);
 	if (r != KErrNone)
 		return r;
@@ -282,7 +283,6 @@ TMMCErr DPmb8876MciStack::DoPowerUpSM() {
 		EStEnd
 	};
 	SMF_BEGIN
-		MMCI_CLC = 1 << MOD_CLC_RMC_SHIFT;
 		MCI_SELECT = MCI_SELECT_SDCARD;
 		StopHardware();
 		MCI_POWER = MCI_POWER_CTRL_POWER_OFF;
