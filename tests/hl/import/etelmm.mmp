@@ -1,0 +1,5 @@
+target etelmm.lib
+targettype implib
+deffile ./etelmm.def
+uid 0x1000008d 0
+linkas etelmm.dll

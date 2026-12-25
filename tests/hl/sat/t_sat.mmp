@@ -1,0 +1,11 @@
+target t_sat.exe
+targettype exe
+sourcepath .
+source t_sat.cpp
+sourcepath ../../lib
+source tap.cpp isichannel.cpp
+userinclude ../../lib
+library simba_drtaeabi.lib simba_scppnwdl.lib euser.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+capability NetworkServices WriteDeviceData ReadUserData

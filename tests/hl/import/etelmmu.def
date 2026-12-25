@@ -1,0 +1,16 @@
+EXPORTS
+	_ZN12RMobilePhoneC1Ev @ 124 NONAME
+	_ZN15RMobileSmsStore20TMobileGsmSmsEntryV1C1Ev @ 152 NONAME
+	_ZN15RMobileSmsStore4OpenER19RMobileSmsMessagingRK7TDesC16 @ 156 NONAME
+	_ZN15RMobileSmsStore5CloseEv @ 157 NONAME
+	_ZN15RMobileSmsStoreC1Ev @ 158 NONAME
+	_ZN17RMobilePhoneStore23TMobilePhoneStoreInfoV1C1Ev @ 182 NONAME
+	_ZN19RMobileSmsMessaging4OpenER12RMobilePhone @ 220 NONAME
+	_ZN19RMobileSmsMessaging5CloseEv @ 221 NONAME
+	_ZN19RMobileSmsMessagingC1Ev @ 223 NONAME
+	_ZNK12RMobilePhone15GetSubscriberIdER14TRequestStatusR4TBufILi15EE @ 462 NONAME
+	_ZNK12RMobilePhone28GetNetworkRegistrationStatusER14TRequestStatusRNS_30TMobilePhoneRegistrationStatusE @ 557 NONAME
+	_ZNK17RMobilePhoneStore4ReadER14TRequestStatusR5TDes8 @ 583 NONAME
+	_ZNK17RMobilePhoneStore5WriteER14TRequestStatusR5TDes8 @ 584 NONAME
+	_ZNK17RMobilePhoneStore6DeleteER14TRequestStatusi @ 585 NONAME
+	_ZNK19RMobileSmsMessaging19GetMessageStoreInfoER14TRequestStatusiR5TDes8 @ 598 NONAME

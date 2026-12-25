@@ -1,0 +1,5 @@
+target etel.lib
+targettype implib
+deffile ./etel.def
+uid 0x1000008d 0
+linkas etel.dll
