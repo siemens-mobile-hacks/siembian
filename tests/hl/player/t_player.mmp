@@ -1,0 +1,12 @@
+target t_player.exe
+targettype exe
+sourcepath .
+source t_player.cpp
+sourcepath ../../lib
+source tap.cpp
+userinclude ../../lib
+userinclude ../inc
+library simba_drtaeabi.lib simba_scppnwdl.lib euser.lib mediaclientaudio.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+capability MultimediaDD

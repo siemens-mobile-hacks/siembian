@@ -1,0 +1,5 @@
+target mediaclientaudio.lib
+targettype implib
+deffile ./mediaclientaudio.def
+uid 0x1000008d 0
+linkas mediaclientaudio.dll

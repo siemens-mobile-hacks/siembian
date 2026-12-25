@@ -1,0 +1,12 @@
+target t_devsound.exe
+targettype exe
+sourcepath .
+source t_devsound.cpp
+sourcepath ../../lib
+source tap.cpp
+userinclude ../../lib
+userinclude ../inc
+library simba_drtaeabi.lib simba_scppnwdl.lib euser.lib mmfdevsound.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+capability UserEnvironment

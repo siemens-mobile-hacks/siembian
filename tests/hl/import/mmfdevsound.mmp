@@ -1,0 +1,5 @@
+target mmfdevsound.lib
+targettype implib
+deffile ./mmfdevsound.def
+uid 0x1000008d 0
+linkas mmfdevsound.dll
