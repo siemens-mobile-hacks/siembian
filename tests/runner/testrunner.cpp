@@ -1,10 +1,12 @@
 #include <e32power.h>
 #include <f32file.h>
 #include <hal.h>
+#include "hostlink.h"
 #include "tap.h"
 
 _LIT(KTestList, "z:\\tests\\tests.txt");
 const TInt KMaxTestList = 1024;
+const TInt KMaxTestName = 32;
 const TInt KTestTimeoutUs = 60000000;
 const TInt KBacklightPercent = 5;
 
@@ -76,7 +78,7 @@ static TBool RunTest(const TDesC& aName) {
 	}
 	timer.Close();
 
-	TBool passed = !timedOut && process.ExitType() == EExitKill && process.ExitReason() == KErrNone;
+	TBool passed = !timedOut && process.ExitType() == EExitKill && process.ExitReason() == KTestPassed;
 	if (process.ExitType() == EExitPanic) {
 		TBuf8<KMaxExitCategoryName> category;
 		category.Copy(process.ExitCategory());
@@ -88,6 +90,13 @@ static TBool RunTest(const TDesC& aName) {
 	return passed;
 }
 
+// Without an answer from the host every test runs.
+static TBool IsSelected(const TDesC8& aName) {
+	TBuf8<sizeof("RUN ") + KMaxTestName> command(_L8("RUN "));
+	command.Append(aName);
+	return HostLink::Run(reinterpret_cast<const char*>(command.PtrZ())) != KErrNotSupported;
+}
+
 // The last test of the plan is the power off, which only the host can report.
 static void RunTests(const TDesC8& aList) {
 	Tap::Print("TAP version 13\n1..%d\n", CountTests(aList) + 1);
@@ -96,11 +105,16 @@ static void RunTests(const TDesC8& aList) {
 	for (TInt end = rest.Locate('\n'); end >= 0; end = rest.Locate('\n')) {
 		TPtrC8 name = rest.Left(end);
 		rest.Set(rest.Mid(end + 1));
+		++number;
+		if (!IsSelected(name)) {
+			Tap::Print("ok %d - %S # SKIP not selected\n", number, &name);
+			continue;
+		}
 		TFileName file;
 		file.Copy(name);
 		Tap::Print("# Subtest: %S\n", &name);
 		TBool passed = RunTest(file);
-		Tap::Print("%sok %d - %S\n", passed ? "" : "not ", ++number, &name);
+		Tap::Print("%sok %d - %S\n", passed ? "" : "not ", number, &name);
 	}
 }
 

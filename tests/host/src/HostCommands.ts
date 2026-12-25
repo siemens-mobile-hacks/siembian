@@ -1,5 +1,7 @@
 import type { AsyncSerialPort } from "@sie-js/serial";
 
+import type { Emulator } from "./Emulator.ts";
+
 const PREFIX = "# HOST-CMD: ";
 const HANDSHAKE_MS = 50;
 const HANDSHAKE_TRIES = 100;
@@ -14,10 +16,21 @@ const REJECTED = "N";
 /** Performs the commands that the tests print. */
 export class HostCommands {
 	readonly #port: AsyncSerialPort;
+	readonly #emulator: Emulator | undefined;
+	readonly #selectedTests: string[];
+	readonly #offeredTests = new Set<string>();
 	#intervalStart: number | undefined;
 
-	constructor(port: AsyncSerialPort) {
+	/** Without an emulator the port belongs to a phone. An empty selection means every test. */
+	constructor(port: AsyncSerialPort, emulator: Emulator | undefined, selectedTests: string[]) {
 		this.#port = port;
+		this.#emulator = emulator;
+		this.#selectedTests = selectedTests;
+	}
+
+	/** The selected tests that the image has not offered to run. */
+	get missingTests() {
+		return this.#selectedTests.filter(test => !this.#offeredTests.has(test));
 	}
 
 	/** Runs the command of an output line, if it has one. Returns a description of the problem if it failed. */
@@ -26,28 +39,81 @@ export class HostCommands {
 		if (!line.startsWith(PREFIX))
 			return undefined;
 		const [name, ...args] = line.slice(PREFIX.length).split(" ");
-		const numbers = args.map(Number);
-		if (numbers.some(Number.isNaN))
-			throw new Error(`invalid arguments: ${line}`);
+		const text = (index: number) => {
+			const value = args[index];
+			if (!value)
+				throw new Error(`argument ${index + 1} is missing: ${line}`);
+			return value;
+		};
+		const number = (index: number) => {
+			const value = Number(text(index));
+			if (Number.isNaN(value))
+				throw new Error(`argument ${index + 1} is not a number: ${line}`);
+			return value;
+		};
+
 		switch (name) {
-			case "UART_EXCHANGE": {
-				const [baudRate, size, seed] = numbers;
-				if (baudRate === undefined || size === undefined || seed === undefined)
-					throw new Error(`UART_EXCHANGE needs a baud rate, a size and a seed: ${line}`);
-				return exchange(this.#port, baudRate, generatePayload(size, seed));
+			case "RUN": {
+				const test = text(0);
+				this.#offeredTests.add(test);
+				return this.#answer(this.#selectedTests.length == 0 || this.#selectedTests.includes(test));
 			}
+			case "IS_EMULATOR":
+				return this.#control(async () => {});
+			case "SIM_ATR":
+				return this.#control(emulator => emulator.setSimAnswer(text(0)));
+			case "KEY_PRESS":
+				return this.#control(emulator => emulator.pressKey(text(0)));
+			case "KEY_DOWN":
+				return this.#control(emulator => emulator.setKeyDown(text(0), true));
+			case "KEY_UP":
+				return this.#control(emulator => emulator.setKeyDown(text(0), false));
+			case "SLIDER": {
+				const state = text(0);
+				if (state != "open" && state != "closed")
+					throw new Error(`SLIDER needs open or closed: ${line}`);
+				return this.#control(emulator => emulator.setSliderOpen(state == "open"));
+			}
+			case "ACCESSORY": {
+				/* The answer goes first, because the serial line is dead without the cable. */
+				const problem = await this.#control(async () => {});
+				if (!problem)
+					await this.#emulator?.replaceCable(text(0), number(1));
+				return problem;
+			}
+			case "SCREEN_COLOR": {
+				const color = Number(`0x${text(0)}`);
+				const rectangle = { left: number(1), top: number(2), right: number(3), bottom: number(4) };
+				const isShown = await this.#emulator?.waitForColor(color, rectangle);
+				return this.#answer(isShown ?? false);
+			}
+			case "UART_EXCHANGE":
+				return exchange(this.#port, number(0), generatePayload(number(1), number(2)));
 			case "INTERVAL_START":
 				this.#intervalStart = receivedAt;
 				return undefined;
-			case "INTERVAL_END": {
-				const [expectedMs] = numbers;
-				if (expectedMs === undefined || this.#intervalStart === undefined)
-					throw new Error(`INTERVAL_END needs INTERVAL_START and the expected milliseconds: ${line}`);
-				return checkInterval(receivedAt - this.#intervalStart, expectedMs);
-			}
+			case "INTERVAL_END":
+				if (this.#intervalStart === undefined)
+					throw new Error("INTERVAL_END needs INTERVAL_START");
+				return checkInterval(receivedAt - this.#intervalStart, number(0));
 			default:
 				throw new Error(`unknown host command: ${line}`);
 		}
+	}
+
+	/** Runs an action that only the emulator can do. A phone gets a refusal. */
+	async #control(action: (emulator: Emulator) => Promise<void>) {
+		if (this.#emulator)
+			await action(this.#emulator);
+		return this.#answer(this.#emulator !== undefined);
+	}
+
+	async #answer(isAccepted: boolean) {
+		if (!await connect(this.#port))
+			return "the test did not open its port";
+		await this.#port.write(isAccepted ? ACCEPTED : REJECTED);
+		await this.#port.drain();
+		return undefined;
 	}
 }
 

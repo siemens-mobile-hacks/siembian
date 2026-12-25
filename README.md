@@ -94,9 +94,10 @@ tools/build-tests.sh
 tools/test.sh                           # QEMU, from RAM through preloader89
 tools/test.sh --nor                     # QEMU, from the flash
 tools/test.sh --phone /dev/ttyUSB0      # EL71, from RAM
+tools/test.sh --nor t_sd t_uart         # only these tests
 ```
 
-Build the bootstrap, the kernel and the user side for `siemens-el71` first, with `SIMBA_BASE_FULLFLASH` set. The runner needs Node.js 22.18 or newer and pnpm. To add a test, create `tests/ll/NAME/t_NAME.mmp`.
+Build the bootstrap, the kernel and the user side for `siemens-el71` first, with `SIMBA_BASE_FULLFLASH` set. The runner needs Node.js 22.18 or newer and pnpm. To add a test, create `tests/ll/NAME/t_NAME.mmp`. Tests that write to the SD card or the flash, or change the SIM, run only in QEMU and are skipped on a phone.
 
 ### SD card slot
 

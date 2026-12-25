@@ -18,11 +18,20 @@ ROM=build/rom
 RAM_ROM_SIZE=0x300000
 mkdir -p "$ROM"
 
-python3 tools/mmpbuild.py build tests/runner/testrunner.mmp tests/ll/*/*.mmp
+python3 tools/brf6150.py "$SIMBA_BASE_FULLFLASH" build/epoc32/include/brf6150.inc
+python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/btpower.mmp" baseport/drivers/bt/hci.mmp \
+	baseport/drivers/camera/ecam.mmp
+python3 tools/mmpbuild.py build -I "$VARIANT_DIR" tests/runner/testrunner.mmp tests/ll/*/*.mmp
 printf 'testrunner.exe\r\n' > "$ROM/autoexec.bat"
 : > "$ROM/tests.txt"
-: > "$ROM/tests-files.oby"
-for mmp in tests/ll/*/*.mmp; do
+{
+	echo "extension[0x09880001]= $RELEASE/_sg2_isi.dll \\sys\\bin\\isi.dll"
+	echo "device[0x09880001]= $RELEASE/aamdaifdriver.ldd \\sys\\bin\\AAMdaifDriver.ldd"
+	echo "device[0x09880001]= $RELEASE/btpower.ldd \\sys\\bin\\btpower.ldd"
+	echo "file= $RELEASE/hci.dll \\sys\\bin\\hci.dll"
+	echo "file= $RELEASE/ecam.dll \\sys\\bin\\ecam.dll"
+} > "$ROM/tests-files.oby"
+for mmp in tests/ll/*/t_*.mmp; do
 	name="$(basename "$mmp" .mmp)"
 	echo "$name" >> "$ROM/tests.txt"
 	echo "file= $RELEASE/$name.exe \\sys\\bin\\$name.exe" >> "$ROM/tests-files.oby"

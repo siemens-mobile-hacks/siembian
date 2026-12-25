@@ -8,25 +8,35 @@ import { Emulator } from "./Emulator.ts";
 import { HostCommands } from "./HostCommands.ts";
 import { ROOT } from "./paths.ts";
 import { TapReport } from "./TapReport.ts";
+import { createSimStorage } from "./simStorage.ts";
 
 const RAM_IMAGE = join(ROOT, "build/rom/tests.img");
 const NOR_IMAGE = join(ROOT, "build/simba-tests.bin");
+const HYBRID_IMAGE = join(ROOT, "build/simba-hybrid-rm170-tests-sg2-16m.bin");
+const CAMERA_PICTURE = `image:${join(ROOT, "build/hybrid-rm170-tests/camera.png")}`;
+const SIM_STORAGE = join(ROOT, "build/tests-hl-sim.json");
+const LOCKED_SIM = ["--sim-pin1", "1234", "--sim-puk1", "12345678"];
 const RAM_ADDRESS = 0xB0000000;
 const NOR_SPEED = 115200;
 const RAM_SPEED = 1625000;
 const POWER_OFF_MS = 3000;
-const DEFAULT_TIMEOUT_S = 120;
+const DEFAULT_TIMEOUT_S = 900;
 
-const USAGE = `Run the low-level test image of tools/build-tests.sh.
-usage: test.sh [--nor | --phone SERIAL] [--timeout SECONDS]
+const USAGE = `Run the low-level test image of tools/build-tests.sh
+or the high-level one of tools/build-hybrid.sh --rm170-tests.
+usage: test.sh [--nor | --hl | --phone SERIAL] [--timeout SECONDS] [TEST...]
   By default the image starts in QEMU from RAM, loaded through preloader89.
+  TEST               run only these tests, for example t_sd
   --nor              start the same image in QEMU from the flash
+  --hl               start the high-level tests in QEMU from the flash
   --phone SERIAL     start the image from RAM on the phone behind this serial port
   --timeout SECONDS  limit for the whole run (${DEFAULT_TIMEOUT_S})`;
 
-const { values: options } = parseArgs({
+const { values: options, positionals: selectedTests } = parseArgs({
+	allowPositionals: true,
 	options: {
 		nor: { type: "boolean", default: false },
+		hl: { type: "boolean", default: false },
 		phone: { type: "string" },
 		timeout: { type: "string", default: String(DEFAULT_TIMEOUT_S) },
 		help: { type: "boolean", short: "h", default: false },
@@ -37,7 +47,8 @@ if (options.help) {
 	console.log(USAGE);
 	process.exit(0);
 }
-if ((options.nor && options.phone) || !(timeoutS > 0)) {
+const modes = [options.nor, options.hl, options.phone !== undefined].filter(Boolean);
+if (modes.length > 1 || !(timeoutS > 0)) {
 	console.error(USAGE);
 	process.exit(2);
 }
@@ -47,11 +58,19 @@ process.once("SIGINT", () => interrupt.abort());
 process.once("SIGTERM", () => interrupt.abort());
 const stop = AbortSignal.any([interrupt.signal, AbortSignal.timeout(timeoutS * 1000)]);
 
-const emulator = options.phone ? undefined : await Emulator.start(
-	NOR_IMAGE,
-	join(ROOT, "build", options.nor ? "tests-nor.log" : "tests-ram.log"),
-	options.nor ? [] : ["--wait-for-serial"]
-);
+if (options.hl)
+	createSimStorage(SIM_STORAGE);
+const startsFromFlash = options.nor || options.hl;
+const emulator = options.phone ? undefined : await Emulator.start({
+	fullflash: options.hl ? HYBRID_IMAGE : NOR_IMAGE,
+	runPath: join(ROOT, "build", options.hl ? "tests-hl" : options.nor ? "tests-nor" : "tests-ram"),
+	hasCard: !options.hl,
+	args: [
+		...(options.hl ? ["--camera", CAMERA_PICTURE, "--sim-storage", SIM_STORAGE] : LOCKED_SIM),
+		...(startsFromFlash ? [] : ["--wait-for-serial"]),
+	],
+	simAnswer: options.hl ? "default" : "none",
+});
 let failure: string | undefined;
 try {
 	const path = options.phone ?? emulator!.serialPath;
@@ -59,10 +78,10 @@ try {
 	await port.open();
 	try {
 		await port.setSignals({ dtr: false, rts: false, brk: false });
-		if (options.nor || await startFromRam(port)) {
+		if (startsFromFlash || await startFromRam(port)) {
 			failure = await runTests(port);
 		} else {
-			failure = "the phone did not answer";
+			failure = "the image did not start";
 		}
 	} finally {
 		await port.close();
@@ -84,7 +103,9 @@ async function startFromRam(port: AsyncSerialPort) {
 		return false;
 	console.error(`Loading ${image.length} bytes`);
 	await preloader.setSpeed(RAM_SPEED);
-	await preloader.writeMemory(RAM_ADDRESS, image);
+	const { canceled } = await preloader.writeMemory(RAM_ADDRESS, image, { signal: stop });
+	if (canceled)
+		return false;
 	await preloader.execute(RAM_ADDRESS, RAM_ADDRESS, image);
 	return true;
 }
@@ -107,10 +128,10 @@ async function connectPreloader(preloader: Preloader89) {
 
 async function runTests(port: AsyncSerialPort) {
 	const report = new TapReport();
-	const commands = new HostCommands(port);
+	const commands = new HostCommands(port, emulator, selectedTests);
 	let pending = "";
 	while (report.remaining != 1) {
-		const data = await port.readNextChunk(stop);
+		const data = await readChunk(port, stop);
 		if (!data)
 			return report.failure;
 		pending += data.toString();
@@ -137,19 +158,26 @@ async function runTests(port: AsyncSerialPort) {
 	const result = `${output ? "not " : ""}ok ${report.nextNumber} - power off`;
 	console.log(result);
 	report.addLine(result);
+	if (commands.missingTests.length)
+		return `the image has no ${commands.missingTests.join(", ")}`;
 	return report.failure;
 }
 
 async function readUntilPowerOff(port: AsyncSerialPort) {
 	const timeout = AbortSignal.timeout(POWER_OFF_MS);
 	let output = "";
-	try {
-		for (let data = await port.readNextChunk(timeout); data; data = await port.readNextChunk(timeout))
-			output += data.toString();
-	} catch (error) {
-		/* QEMU exits and closes the port when the phone powers off. */
-		if (!(error instanceof Error && "disconnected" in error && error.disconnected))
-			throw error;
-	}
+	for (let data = await readChunk(port, timeout); data; data = await readChunk(port, timeout))
+		output += data.toString();
 	return output;
+}
+
+/** Returns nothing after the signal or when QEMU exits, which closes the port. */
+async function readChunk(port: AsyncSerialPort, signal: AbortSignal) {
+	try {
+		return await port.readNextChunk(signal);
+	} catch (error) {
+		if (error instanceof Error && "disconnected" in error && error.disconnected)
+			return undefined;
+		throw error;
+	}
 }

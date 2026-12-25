@@ -1,1 +1,3 @@
 C: 3 ELOCAL FAT 0 FS_FORMAT_COLD,FS_SYNC_DRIVE
+E: 1 ELOCAL FAT 0 FS_NO_MOUNT      # The card belongs to the user, so only a test in the emulator mounts it
+F: 0 SIEFFS SieFfs 0 FS_NO_MOUNT   # The flash belongs to the phone's firmware

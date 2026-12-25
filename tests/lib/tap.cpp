@@ -28,7 +28,11 @@ void Tap::Equal(TInt aActual, TInt aExpected, const char* aName) {
 		Print("    # expected %d, received %d\n", aExpected, aActual);
 }
 
+void Tap::Skip(const char* aName, const char* aReason) {
+	Print("    ok %d - %s # SKIP %s\n", ++iChecks, aName, aReason);
+}
+
 TInt Tap::Finish() {
 	Print("    1..%d\n", iChecks);
-	return iFailures;
+	return iFailures ? KErrGeneral : KTestPassed;
 }
