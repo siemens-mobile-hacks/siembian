@@ -145,8 +145,9 @@ TBool AppendIsiSms(const TDesC8& aRecord, TDes8& aReply) {
 }
 
 TBool DecodeIsiSms(TUint8 aStatus, const TDesC8& aBlock, TDes8& aRecord) {
-	if (aBlock.Length() < 12 || ((aBlock[2] << 8) | aBlock[3]) != aBlock.Length())
+	if (aBlock.Length() < 12)
 		return EFalse;
+	TInt declared = (aBlock[2] << 8) | aBlock[3];
 	TInt type = (aBlock[0] << 8) | aBlock[1];
 	TInt mti = aBlock[4] & 3;
 	TInt header;
@@ -173,6 +174,7 @@ TBool DecodeIsiSms(TUint8 aStatus, const TDesC8& aBlock, TDes8& aRecord) {
 	TPtrC8 validity;
 	TInt units = 0;
 	TInt offset = header;
+	TInt total = header;
 	for (TInt i = 0; i < aBlock[header - 1]; ++i) {
 		if (aBlock.Length() - offset < 8)
 			return EFalse;
@@ -180,7 +182,7 @@ TBool DecodeIsiSms(TUint8 aStatus, const TDesC8& aBlock, TDes8& aRecord) {
 		TInt id = (block[0] << 8) | block[1];
 		TInt size = (block[2] << 8) | block[3];
 		TInt length = block[7];
-		if (size != ((8 + length + 3) & ~3) || size > block.Length())
+		if (size != ((8 + length + 3) & ~3) || 8 + length > block.Length())
 			return EFalse;
 		TPtrC8 value = block.Mid(8, length);
 		if (!length) {
@@ -208,9 +210,14 @@ TBool DecodeIsiSms(TUint8 aStatus, const TDesC8& aBlock, TDes8& aRecord) {
 		} else {
 			return EFalse;
 		}
-		offset += size;
+		total += size;
+		// Nokia's TSY counts the padding of an SMS-SUBMIT in the sizes, but does not send it.
+		TInt end = Min(offset + size, aBlock.Length());
+		offset += 8 + length;
+		while (offset < end && !aBlock[offset])
+			++offset;
 	}
-	if (offset != aBlock.Length() || !address.Length() || !sca.Length())
+	if (total != declared || offset != aBlock.Length() || !address.Length() || !sca.Length())
 		return EFalse;
 	if (type == ESmsSubmit && validity.Length() != ValidityLength(aBlock[4]))
 		return EFalse;
