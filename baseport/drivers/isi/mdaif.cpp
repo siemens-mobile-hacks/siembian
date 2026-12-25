@@ -134,7 +134,7 @@ private:
 };
 
 static NFastMutex TheMapLock;
-static TLinAddr TheBuffers[KMdaifPrimarySlot + 1];
+static TLinAddr TheBuffers[KMdaifSlotCount];
 static TMdaifMapping* TheDirectories;
 static TUint32 TheMediaPosition;
 
@@ -163,6 +163,7 @@ private:
 	TLinAddr iBase;
 	TBool iPending;
 	TBool iAvailable;
+	TInt iSlot;
 	TUint iPosition;
 	TInt16 iSamples[KDspCaptureSamples];
 	TIsiFrame iReader;
@@ -245,13 +246,13 @@ EXPORT_C TInt Mdaif::MapDirectory(TMdaifMapping& aMapping) {
 EXPORT_C TInt Mdaif::Map(TInt aSlot, TLinAddr aBase) {
 	if (!TheMdaifServer)
 		return KErrNotReady;
-	if (aSlot < 0 || aSlot > KMdaifPrimarySlot)
+	if (aSlot < 0 || aSlot >= KMdaifSlotCount)
 		return KErrArgument;
 	NKern::FMWait(&TheMapLock);
 	TInt r = KErrNone;
 	if (TheBuffers[aSlot] && TheBuffers[aSlot] != aBase)
 		r = KErrInUse;
-	for (TInt i = 0; i <= KMdaifPrimarySlot; ++i) {
+	for (TInt i = 0; i < KMdaifSlotCount; ++i) {
 		if (TheBuffers[i] == aBase && i != aSlot && (i >= KMdaifBufferCount || aSlot >= KMdaifBufferCount))
 			r = KErrInUse;
 	}
@@ -273,7 +274,7 @@ EXPORT_C void Mdaif::Unmap(TLinAddr aBase) {
 	TheMdaifServer->iCapture.Unmap(aBase);
 	TheMdaifServer->iPrimary.Unmap(aBase);
 	TheMdaifServer->iSecondary.Unmap(aBase);
-	for (TInt i = 0; i <= KMdaifPrimarySlot; ++i) {
+	for (TInt i = 0; i < KMdaifSlotCount; ++i) {
 		if (TheBuffers[i] == aBase)
 			TheBuffers[i] = 0;
 	}
@@ -289,6 +290,10 @@ static void PutUint32(TUint8* aData, TUint32 aValue) {
 	aData[1] = aValue >> 16;
 	aData[2] = aValue >> 8;
 	aData[3] = aValue;
+}
+
+static TInt BufferOffset(TInt aSlot) {
+	return aSlot >= KMdaifBufferCount ? 0 : aSlot * KMdaifBufferSize;
 }
 
 TInt TMdaifCapture::Start(const TIsiFrame& aRequest) {
@@ -313,7 +318,8 @@ TInt TMdaifCapture::Start(const TIsiFrame& aRequest) {
 		if (GetUint16(data + 8) != KMdaifRate8000 || GetUint16(data + 4))
 			return KErrArgument;
 		NKern::FMWait(&TheMapLock);
-		iBase = TheBuffers[KMdaifCaptureSlot];
+		iSlot = GetUint16(data);
+		iBase = TheBuffers[iSlot];
 		TBool mapped = iBase != 0;
 		NKern::FMSignal(&TheMapLock);
 		if (!mapped)
@@ -390,7 +396,7 @@ TBool TMdaifCapture::Read(const TIsiFrame& aRequest, TBool aSeparateReader) {
 		return EFalse;
 	if (iReader.iSenderSession && aRequest.iSenderSession != iReader.iSenderSession)
 		return EFalse;
-	if (GetUint16(data) != KMdaifCaptureSlot)
+	if (GetUint16(data) != iSlot)
 		return EFalse;
 	TUint position = GetUint16(data + 4);
 	if (GetUint16(data + 2) || position >= KMdaifBufferSize || position % sizeof(iSamples))
@@ -412,7 +418,7 @@ TBool TMdaifCapture::Publish() {
 		NKern::FMSignal(&TheMapLock);
 		return EFalse;
 	}
-	TUint8* ring = reinterpret_cast<TUint8*>(iBase) + KMdaifCaptureSlot * KMdaifBufferSize;
+	TUint8* ring = reinterpret_cast<TUint8*>(iBase) + BufferOffset(iSlot);
 	memcpy(ring + iPosition, iSamples, sizeof(iSamples));
 	NKern::FMSignal(&TheMapLock);
 	iPosition = (iPosition + sizeof(iSamples)) % KMdaifBufferSize;
@@ -420,7 +426,7 @@ TBool TMdaifCapture::Publish() {
 	iPending = EFalse;
 	TBuf8<10> reply;
 	reply.FillZ(10);
-	reply[1] = KMdaifCaptureSlot;
+	reply[1] = iSlot;
 	PutUint32(&reply[2], iPosition);
 	reply[9] = KMdaifRate8000;
 	return IsiRouter::Reply(iReader, EMdaifReadResp, reply);
@@ -810,8 +816,7 @@ TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 			NKern::FMSignal(&TheMapLock);
 			return EFalse;
 		}
-		TInt offset = iSlot >= KMdaifBufferCount ? 0 : iSlot * KMdaifBufferSize;
-		const TUint8* buffer = reinterpret_cast<const TUint8*>(TheBuffers[iSlot]) + offset;
+		const TUint8* buffer = reinterpret_cast<const TUint8*>(TheBuffers[iSlot]) + BufferOffset(iSlot);
 		TInt tail = (iOffset + iWords) % KMdaifRingWords;
 		do {
 			const TInt32* block = reinterpret_cast<const TInt32*>(buffer + iPosition);
@@ -1346,12 +1351,12 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 			if (length != 14)
 				break;
 			TUint16 slot = GetUint16(data);
-			if (slot >= KMdaifBufferCount)
+			if (slot >= KMdaifBufferCount && slot != KMdaifRecordingSlot)
 				break;
 			TBool privateMedia = iPrimary.iSlot == KMdaifPrimarySlot || iSecondary.iSlot == KMdaifPrimarySlot;
 			if (slot == KMdaifMediaSlot && privateMedia)
 				break;
-			if (slot == KMdaifCaptureSlot) {
+			if (slot == KMdaifCaptureSlot || slot == KMdaifRecordingSlot) {
 				TUint16 operation = GetUint16(data + 2);
 				TInt r = KErrNotReady;
 				if (operation == EMdaifStop) {

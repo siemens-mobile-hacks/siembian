@@ -6,6 +6,8 @@ const TInt KStartUs = 250000;
 const TInt KDigitUs = 300000;
 const TInt KFramesPerSecond = 50;
 const TInt KAmrFrameSamples = 160;
+const TInt KSampleUs = 125;
+const TInt KPcmBuffers = 6;
 // A silent frame of the 12.2 kbit/s mode is this byte and zeros.
 const TUint8 KAmr122Header = 0x3C;
 const TInt KAmr122Bytes = 32;
@@ -27,7 +29,7 @@ static const TFormat KFormats[] = {
 class TSoundUser : public MDevSoundObserver {
 public:
 	TSoundUser() : iDevice(NULL), iResult(KErrNone), iBytesLeft(0), iPauseAtBytes(0), iBuffersLeft(0),
-		iBadAmrFrames(0), iFinished(EFalse), iAmr(EFalse), iDieOnBuffer(EFalse) {
+		iRecordedBytes(0), iBadAmrFrames(0), iFinished(EFalse), iAmr(EFalse), iDieOnBuffer(EFalse) {
 	}
 	~TSoundUser() {
 		delete iDevice;
@@ -63,6 +65,7 @@ public:
 	TInt iBytesLeft;
 	TInt iPauseAtBytes;
 	TInt iBuffersLeft;
+	TInt iRecordedBytes;
 	TInt iBadAmrFrames;
 	TBool iFinished;
 	TBool iAmr;
@@ -98,10 +101,13 @@ void TSoundUser::BufferToBeFilled(CMMFBuffer* aBuffer) {
 }
 
 void TSoundUser::BufferToBeEmptied(CMMFBuffer* aBuffer) {
-	const TDes8& frame = aBuffer->Data();
-	TInt mode = frame.Length() ? frame[0] >> 3 : -1;
-	if (mode < 0 || mode > 7 || frame.Length() != KAmrFrameBytes[mode])
-		++iBadAmrFrames;
+	const TDes8& data = aBuffer->Data();
+	iRecordedBytes += data.Length();
+	if (iAmr) {
+		TInt mode = data.Length() ? data[0] >> 3 : -1;
+		if (mode < 0 || mode > 7 || data.Length() != KAmrFrameBytes[mode])
+			++iBadAmrFrames;
+	}
 	if (--iBuffersLeft > 0)
 		iDevice->RecordData();
 	else
@@ -261,7 +267,7 @@ static void TestTonesL() {
 	Tap::Equal(sound.Wait(), KErrUnderflow, "the sound under the tone plays to the end");
 }
 
-static void TestRecordingL() {
+static void TestAmrRecordingL() {
 	TSoundUser recorder;
 	Tap::Equal(recorder.OpenAmrL(EMMFStateRecording), KErrNone, "open the sound device for AMR recording");
 	TSoundUser player;
@@ -285,6 +291,23 @@ static void TestRecordingL() {
 	player.OpenL(KFormats[0], 200);
 	player.iDevice->PlayInitL();
 	Tap::Equal(player.Wait(), KErrUnderflow, "playback works after the recording");
+}
+
+static void TestPcmRecordingL() {
+	TSoundUser recorder;
+	Tap::Equal(recorder.OpenL(EMMFStateRecording), KErrNone, "open the sound device for PCM recording");
+	recorder.iBuffersLeft = 1;
+	recorder.iDevice->RecordInitL();
+	Tap::Equal(recorder.Wait(), KErrNone, "the first PCM buffer arrives");
+	TInt firstBytes = recorder.iRecordedBytes;
+	recorder.iBuffersLeft = KPcmBuffers;
+	TTime start;
+	start.UniversalTime();
+	recorder.iDevice->RecordData();
+	Tap::Equal(recorder.Wait(), KErrNone, "more PCM buffers arrive");
+	CheckDuration(start, (recorder.iRecordedBytes - firstBytes) / 2 * KSampleUs, "the samples come in real time");
+	Tap::Equal(recorder.iDevice->SamplesRecorded(), recorder.iRecordedBytes / 2, "every recorded sample is counted");
+	recorder.iDevice->Stop();
 }
 
 // This process again, as a client that exits while the server waits for its buffer.
@@ -323,7 +346,8 @@ static void TestDevSoundL() {
 	TestPauseL();
 	TestTwoStreamsL();
 	TestTonesL();
-	TestRecordingL();
+	TestAmrRecordingL();
+	TestPcmRecordingL();
 	TestDeadClientL();
 }
 

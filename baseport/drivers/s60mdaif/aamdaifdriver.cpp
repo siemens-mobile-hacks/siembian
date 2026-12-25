@@ -75,8 +75,22 @@ TInt DMdaifChannel::Request(TInt aFunction, TAny* a1, TAny*) {
 		Kern::RequestComplete(client, status, KErrNotSupported);
 		return KErrNone;
 	}
-	if (aFunction != EMdaifMap && aFunction != EMdaifMapSecondary && aFunction != EMdaifMapPrimary)
-		return KErrNotSupported;
+	TInt ownSlot = -1;
+	switch (aFunction) {
+		case EMdaifMap:
+			break;
+		case EMdaifMapSecondary:
+			ownSlot = KMdaifSecondarySlot;
+			break;
+		case EMdaifMapPrimary:
+			ownSlot = KMdaifPrimarySlot;
+			break;
+		case EMdaifMapRecording:
+			ownSlot = KMdaifRecordingSlot;
+			break;
+		default:
+			return KErrNotSupported;
+	}
 	if (iBuffers->iUserProcess != &Kern::CurrentProcess())
 		return KErrPermissionDenied;
 
@@ -84,14 +98,15 @@ TInt DMdaifChannel::Request(TInt aFunction, TAny* a1, TAny*) {
 	TInt r = Kern::ThreadRawRead(client, a1, &map, sizeof(map));
 	if (r != KErrNone)
 		return r;
-	if (aFunction != EMdaifMap) {
-		if (!Mdaif::CheckPlayback(&Kern::CurrentProcess()))
+	if (ownSlot >= 0) {
+		DProcess* process = &Kern::CurrentProcess();
+		TBool allowed = ownSlot == KMdaifRecordingSlot ? Mdaif::CheckAccess(process) : Mdaif::CheckPlayback(process);
+		if (!allowed)
 			return KErrPermissionDenied;
 		if (map.iAddress != KMdaifBufferBase || map.iSize != KMdaifBufferSize || map.iWritable != 1)
 			return KErrArgument;
 		r = Kern::ThreadRawWrite(client, map.iResult, &iBuffers->iUserAddress, sizeof(TLinAddr));
-		TInt slot = aFunction == EMdaifMapSecondary ? KMdaifSecondarySlot : KMdaifPrimarySlot;
-		return r == KErrNone ? Mdaif::Map(slot, iBuffers->iAddress) : r;
+		return r == KErrNone ? Mdaif::Map(ownSlot, iBuffers->iAddress) : r;
 	}
 	if (map.iAddress == KMdaifDirectory && !map.iWritable) {
 		if (map.iSize != sizeof(TMdaifDirectory))

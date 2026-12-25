@@ -16,6 +16,8 @@ const TUint32 KMdaifBufferSize = 4 * KMdaifBlockBytes;
 const TInt KMdaifMediaSlot = 0;
 const TInt KMdaifSecondarySlot = KMdaifBufferCount;
 const TInt KMdaifPrimarySlot = KMdaifSecondarySlot + 1;
+const TInt KMdaifRecordingSlot = KMdaifPrimarySlot + 1;
+const TInt KMdaifSlotCount = KMdaifRecordingSlot + 1;
 const TInt KMdaifVoiceSlot = 2;
 const TUint32 KMdaifVoiceBytes = 8000 * 40 / 1000 * sizeof(TInt16);
 const TUint32 KMdaifBufferBase = 0x10000000;
@@ -37,7 +39,8 @@ const TUint32 KMdaifDirectory = 0x08000000;
 enum TMdaifControl {
 	EMdaifMap = 2,
 	EMdaifMapSecondary = 3,
-	EMdaifMapPrimary = 4
+	EMdaifMapPrimary = 4,
+	EMdaifMapRecording = 5
 };
 
 struct TMdaifMap {

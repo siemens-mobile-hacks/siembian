@@ -6,12 +6,12 @@
 const TInt KVideoRecordingPreference = 0x00950001;
 const TInt KVideoPrerollUs = 330000;
 const TInt KCaptureChannel = 61;
-const TInt KCaptureSlot = 3;
 __ASSERT_COMPILE(KMdaifBufferSize == 3 * KCaptureBytes);
+__ASSERT_COMPILE(KMdaifRecordingSlot == 6);
 
 _LIT8(KRoute, "\x00\x00\x6c\xf3\x0e\x00\x00\x25\x01\x3f\x00\x12\x00\x01\x00\x05\x00\xff\x00\x00");
-_LIT8(KStart, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x01\x32\x00\x03\x00\x02\x00\x00\x00\x00\x00\x02\x00\x02\x00\x00");
-_LIT8(KRead, "\x00\x00\x6c\xf3\x0e\x00\x00\x25\x00\x36\x00\x03\x00\x00\x00\x00\x00\x01\x00\x00");
+_LIT8(KStart, "\x00\x00\x6c\xf3\x12\x00\x00\x25\x01\x32\x00\x06\x00\x02\x00\x00\x00\x00\x00\x02\x00\x02\x00\x00");
+_LIT8(KRead, "\x00\x00\x6c\xf3\x0e\x00\x00\x25\x00\x36\x00\x06\x00\x00\x00\x00\x00\x01\x00\x00");
 _LIT8(KStartAmr, "\x00\x00\x6c\xe8\x0a\x00\x00\x28\x00\x1c\x00\x0a\x00\x00\x00\x00");
 
 CCapture::CCapture(RMessage2& aBuffer, RMessage2& aError) :
@@ -59,8 +59,8 @@ void CCapture::StartL(TInt aMode, TInt aPreference) {
 		if (result != KErrAlreadyExists)
 			User::LeaveIfError(result);
 		User::LeaveIfError(iDriver.Open(KDriver, TVersion(1, 0, 1), KNullUnit));
-		TMdaifMap map = { KMdaifBufferBase + KCaptureSlot * KMdaifBufferSize, KMdaifBufferSize, &iRing, 1 };
-		User::LeaveIfError(iDriver.DoControl(EMdaifMap, &map));
+		TMdaifMap map = { KMdaifBufferBase, KMdaifBufferSize, &iRing, 1 };
+		User::LeaveIfError(iDriver.DoControl(EMdaifMapRecording, &map));
 	}
 	iReservation.ReserveCaptureL(iStatus);
 	SetActive();
@@ -166,7 +166,7 @@ void CCapture::RunL() {
 		}
 	} else {
 		TInt next = (iOffset + KCaptureBytes) % KMdaifBufferSize;
-		if (reply.Length() != 20 || reply[9] != 0x37 || reply[11] != KCaptureSlot || reply[14] != next >> 8)
+		if (reply.Length() != 20 || reply[9] != 0x37 || reply[11] != KMdaifRecordingSlot || reply[14] != next >> 8)
 			User::Leave(KErrCorrupt);
 		Mem::Copy(iChunk.Base(), reinterpret_cast<TUint8*>(iRing + iOffset), KCaptureBytes);
 		iOffset = next;
