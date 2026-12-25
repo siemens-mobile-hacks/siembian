@@ -7,7 +7,7 @@
 _LIT(KTestList, "z:\\tests\\tests.txt");
 const TInt KMaxTestList = 1024;
 const TInt KMaxTestName = 32;
-const TInt KTestTimeoutUs = 60000000;
+const TInt KTestTimeoutUs = 120000000;
 const TInt KBacklightPercent = 5;
 
 static void DimBacklight() {

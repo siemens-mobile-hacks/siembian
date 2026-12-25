@@ -1,0 +1,12 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target d_clock.ldd
+targettype ldd
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+sourcepath .
+source d_clock.cpp
+library VariantTarget(kapmb8876,lib)
+uid 0x100000af 0
+capability all
+vendorid 0x70000001

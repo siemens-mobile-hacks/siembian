@@ -31,6 +31,10 @@ printf 'testrunner.exe\r\n' > "$ROM/autoexec.bat"
 	echo "file= $RELEASE/hci.dll \\sys\\bin\\hci.dll"
 	echo "file= $RELEASE/ecam.dll \\sys\\bin\\ecam.dll"
 } > "$ROM/tests-files.oby"
+for mmp in tests/ll/*/d_*.mmp; do
+	name="$(basename "$mmp" .mmp)"
+	echo "device[0x09880001]= $RELEASE/$name.ldd \\sys\\bin\\$name.ldd" >> "$ROM/tests-files.oby"
+done
 for mmp in tests/ll/*/t_*.mmp; do
 	name="$(basename "$mmp" .mmp)"
 	echo "$name" >> "$ROM/tests.txt"
@@ -42,6 +46,7 @@ done
 	sed "s|$VARIANT_DIR/rom/estart.txt|tests/rom/estart.txt|" "$VARIANT_DIR/rom/system.oby"
 	cat "$ROM/tests-files.oby"
 	cat <<END
+time= 01/01/2001 00:00:00
 file= $RELEASE/testrunner.exe \\sys\\bin\\testrunner.exe
 data= $ROM/tests.txt \\tests\\tests.txt
 data= $ROM/autoexec.bat \\autoexec.bat
