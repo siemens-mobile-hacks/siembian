@@ -7,12 +7,11 @@
 const TInt KChannel = 21;
 const TUint8 KResourceTime = 0x19;
 const TUint8 KTimeReadReq = 0x0A;
-const TUint8 KTimeReadResp = 0x0B;
 const TInt KIntervalSeconds = 2;
 const TInt KDaysAhead = 400;
 
 _LIT8(KRtcStateQuery, "\x00\x00");
-_LIT8(KTimeIsSet, "\x01\x01\x04\x04\x01\x00");
+_LIT8(KTimeIsSet, "\x0b\x01\x01\x04\x04\x01\x00");
 
 static TInt HomeSeconds() {
 	TTime now;
@@ -47,13 +46,6 @@ static TInt MoveHomeTime(TInt aDays) {
 	return User::SetHomeTime(time + TTimeIntervalDays(aDays));
 }
 
-static void PrintBytes(const TDesC8& aData) {
-	Tap::Print("    # received");
-	for (TInt i = 0; i < aData.Length(); ++i)
-		Tap::Print(" %02x", aData[i]);
-	Tap::Print("\n");
-}
-
 static void TestTimeService() {
 	RIsiChannel channel;
 	TInt r = channel.Open(KChannel);
@@ -62,10 +54,7 @@ static void TestTimeService() {
 		return;
 	TBuf8<64> reply;
 	Tap::Equal(channel.Ask(KResourceTime, 1, KTimeReadReq, KRtcStateQuery, reply), KErrNone, "ask for the time state");
-	TBool isSet = reply.Length() > EIsiData && reply[EIsiMessage] == KTimeReadResp && reply.Mid(EIsiData) == KTimeIsSet;
-	Tap::Check(isSet, "the time is set");
-	if (!isSet)
-		PrintBytes(reply);
+	Tap::Equal(RIsiChannel::Tail(reply, EIsiMessage), KTimeIsSet, "the time is set");
 	channel.Close();
 }
 

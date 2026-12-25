@@ -23,6 +23,8 @@ public:
 	TInt NeededLength() const;
 	// Waits for one frame; KErrTimedOut leaves no request behind.
 	TInt ReceiveWithin(TDes8& aFrame, TInt aTimeoutUs);
+	// The end of a frame from the given byte, or nothing if the frame is shorter.
+	static TPtrC8 Tail(const TDesC8& aFrame, TInt aOffset);
 	TInt Ask(TUint8 aResource, TUint8 aTransaction, TUint8 aMessage, const TDesC8& aData, TDes8& aReply);
 private:
 	TPckgBuf<TUint16> iNeeded;

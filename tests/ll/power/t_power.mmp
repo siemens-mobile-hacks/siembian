@@ -1,0 +1,11 @@
+target t_power.exe
+targettype exe
+sourcepath .
+source t_power.cpp
+sourcepath ../../lib
+source tap.cpp isichannel.cpp
+userinclude ../../lib
+library euser.lib hal.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+capability CommDD WriteDeviceData

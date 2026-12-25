@@ -1,0 +1,24 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target d_sim.ldd
+targettype ldd
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
+userinclude ../../../baseport/drivers/isi
+sourcepath .
+source d_sim.cpp
+sourcepath ../../../baseport/drivers/isi
+source simcard.cpp
+sourcepath ../../../baseport/pmb8876/specific
+source pmb8876_sim.cpp
+sourcepath ../../../baseport/siemens/specific
+source board_sim.cpp
+library VariantTarget(kapmb8876,lib)
+library VariantTarget(pmic,lib)
+library dma2.lib
+macro DMA_APIV2
+uid 0x100000af 0
+capability all
+vendorid 0x70000001

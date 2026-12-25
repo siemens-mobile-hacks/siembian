@@ -28,6 +28,21 @@ void Tap::Equal(TInt aActual, TInt aExpected, const char* aName) {
 		Print("    # expected %d, received %d\n", aExpected, aActual);
 }
 
+static void PrintBytes(const char* aTitle, const TDesC8& aData) {
+	Tap::Print("    # %s", aTitle);
+	for (TInt i = 0; i < aData.Length(); ++i)
+		Tap::Print(" %02x", aData[i]);
+	Tap::Print("\n");
+}
+
+void Tap::Equal(const TDesC8& aActual, const TDesC8& aExpected, const char* aName) {
+	Check(aActual == aExpected, aName);
+	if (aActual != aExpected) {
+		PrintBytes("expected", aExpected);
+		PrintBytes("received", aActual);
+	}
+}
+
 void Tap::Skip(const char* aName, const char* aReason) {
 	Print("    ok %d - %s # SKIP %s\n", ++iChecks, aName, aReason);
 }

@@ -1,0 +1,11 @@
+target t_accessory.exe
+targettype exe
+sourcepath .
+source t_accessory.cpp
+sourcepath ../../lib
+source tap.cpp hostlink.cpp isichannel.cpp
+userinclude ../../lib
+library euser.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+capability CommDD

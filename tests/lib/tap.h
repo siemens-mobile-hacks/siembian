@@ -11,6 +11,7 @@ class Tap {
 public:
 	static void Check(TBool aPassed, const char* aName);
 	static void Equal(TInt aActual, TInt aExpected, const char* aName);
+	static void Equal(const TDesC8& aActual, const TDesC8& aExpected, const char* aName);
 	static void Skip(const char* aName, const char* aReason);
 	static TInt Finish();
 	static void Print(const char* aFormat, ...);

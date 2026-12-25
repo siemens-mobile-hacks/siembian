@@ -92,3 +92,7 @@ TInt RIsiChannel::Ask(TUint8 aResource, TUint8 aTransaction, TUint8 aMessage, co
 	TInt r = Send(aResource, aTransaction, aMessage, aData);
 	return r == KErrNone ? ReceiveWithin(aReply, KAnswerTimeoutUs) : r;
 }
+
+TPtrC8 RIsiChannel::Tail(const TDesC8& aFrame, TInt aOffset) {
+	return aFrame.Mid(Min(aOffset, aFrame.Length()));
+}
