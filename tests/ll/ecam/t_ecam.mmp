@@ -1,0 +1,16 @@
+target t_ecam.exe
+targettype exe
+sourcepath .
+source t_ecam.cpp
+sourcepath ../camera
+source colorbars.cpp
+sourcepath ../../lib
+source tap.cpp
+userinclude ../../lib
+userinclude ../camera
+userinclude ../../../baseport/drivers/camera
+library euser.lib ecam.lib
+epocheapsize 0x1000 0x380000
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+capability UserEnvironment

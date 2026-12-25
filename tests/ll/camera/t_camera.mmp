@@ -1,0 +1,13 @@
+target t_camera.exe
+targettype exe
+sourcepath .
+source t_camera.cpp colorbars.cpp
+sourcepath ../../lib
+source tap.cpp
+userinclude ../../lib
+userinclude ../../../baseport/drivers/camera
+library euser.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+epocheapsize 0x4000 0x400000
+capability UserEnvironment

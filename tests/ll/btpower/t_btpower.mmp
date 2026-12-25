@@ -1,0 +1,12 @@
+target t_btpower.exe
+targettype exe
+sourcepath .
+source t_btpower.cpp
+sourcepath ../../lib
+source tap.cpp
+userinclude ../../lib
+userinclude ../../../baseport/drivers/camera
+library euser.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+capability CommDD UserEnvironment

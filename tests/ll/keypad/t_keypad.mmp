@@ -1,0 +1,11 @@
+target t_keypad.exe
+targettype exe
+sourcepath .
+source t_keypad.cpp
+sourcepath ../../lib
+source tap.cpp hostlink.cpp
+userinclude ../../lib
+library euser.lib hal.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+capability CommDD PowerMgmt

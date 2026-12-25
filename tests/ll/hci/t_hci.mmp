@@ -1,0 +1,13 @@
+target t_hci.exe
+targettype exe
+sourcepath .
+source t_hci.cpp
+sourcepath ../../lib
+source tap.cpp
+userinclude ../../lib
+userinclude ../../../baseport/drivers/bt
+library euser.lib hci.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+systeminclude /epoc32/include/platform/drivers
+capability CommDD
