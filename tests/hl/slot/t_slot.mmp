@@ -1,0 +1,10 @@
+target t_slot.exe
+targettype exe
+sourcepath .
+source t_slot.cpp
+sourcepath ../../lib
+source tap.cpp
+userinclude ../../lib
+library simba_drtaeabi.lib simba_scppnwdl.lib euser.lib efsrv.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform

@@ -1,0 +1,5 @@
+target simba_drtaeabi.lib
+targettype implib
+deffile ../../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/compsupp/eabi/drtaeabi_gcce.def
+uid 0x1000008d 0
+linkas simba_drtaeabi.dll

@@ -1,0 +1,8 @@
+EXPORTS
+	_Z10FbsStartupv @ 1 NONAME
+	_ZN11RFbsSession7ConnectEv @ 41 NONAME
+	_ZN11RFbsSession10DisconnectEv @ 36 NONAME
+	_ZNK10CFbsBitmap10UnlockHeapEi @ 107 NONAME
+	_ZNK10CFbsBitmap11DataAddressEv @ 108 NONAME
+	_ZNK10CFbsBitmap12SizeInPixelsEv @ 117 NONAME
+	_ZNK10CFbsBitmap8LockHeapEi @ 133 NONAME

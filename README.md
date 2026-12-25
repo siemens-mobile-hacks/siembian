@@ -99,6 +99,17 @@ tools/test.sh --nor t_sd t_uart         # only these tests
 
 Build the bootstrap, the kernel and the user side for `siemens-el71` first, with `SIMBA_BASE_FULLFLASH` set. The runner needs Node.js 22.18 or newer and pnpm. To add a test, create `tests/ll/NAME/t_NAME.mmp`. A kernel-side part goes to `tests/ll/NAME/d_NAME.mmp`. Tests that write to the SD card or the flash, or change the SIM, run only in QEMU and are skipped on a phone.
 
+### High-level tests
+
+The tests of `tests/hl` need Nokia's libraries or the drives of the RM-170 image, so they run inside it, in the place of the S60 start.
+
+```sh
+tools/build-hybrid.sh --rm170-tests
+tools/test.sh --hl
+```
+
+The image needs the same files as [RM-170](#nokia-e50-rm-170) and `ffmpeg`. It runs only in QEMU. A test imports a Nokia DLL through a partial `.def` file in `tests/hl/import`.
+
 ### SD card slot
 
 EL71 and E71 have no hot plug, and MMCI_CD is wired to DAT3, which is low while the card supply is off. So the first access to E: powers the slot and identifies the card. A slot without a card stays empty until the phone restarts.

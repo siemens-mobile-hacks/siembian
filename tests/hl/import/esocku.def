@@ -1,0 +1,7 @@
+EXPORTS
+	_ZN11RSocketServ7ConnectEj @ 81 NONAME
+	_ZN11RSocketServC1Ev @ 82 NONAME
+	_ZN13RHostResolver11GetHostNameER6TDes16R14TRequestStatus @ 112 NONAME
+	_ZN13RHostResolver11SetHostNameERK7TDesC16 @ 113 NONAME
+	_ZN13RHostResolver4OpenER11RSocketServjj @ 120 NONAME
+	_ZN13RHostResolver5CloseEv @ 122 NONAME

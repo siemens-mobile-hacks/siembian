@@ -440,6 +440,21 @@ def target_kind(mmp):
 	return kind
 
 
+def fill_ordinal_gaps(deffile, objdir):
+	"""elf2e32 takes only consecutive ordinals, but the .def file of a foreign DLL may name just the exports in use."""
+	with open(deffile) as source:
+		exports = {int(match[1]): line for line in source if (match := re.match(r"\s*[^\s;]\S*\s+@\s*(\d+)\b", line))}
+	last = max(exports, default=0)
+	if len(exports) == last:
+		return deffile
+	path = os.path.join(objdir, os.path.basename(deffile))
+	with open(path, "w") as target:
+		target.write("EXPORTS\n")
+		for ordinal in range(1, last + 1):
+			target.write(exports.get(ordinal, f"\tUnused{ordinal} @ {ordinal} NONAME ABSENT\n"))
+	return path
+
+
 def build_mmp(mmp, keep_going, output=None):
 	standalone = output is not None
 	kind = target_kind(mmp)
@@ -472,6 +487,7 @@ def build_mmp(mmp, keep_going, output=None):
 		deffile = mmp.resolved_deffile()
 		if not deffile:
 			sys.exit(f"{mmp.path}: the .def file of the import library is missing")
+		deffile = fill_ordinal_gaps(deffile, objdir)
 		uids = [int(uid, 0) for uid in mmp.uids]
 		dso = os.path.join(LIBDIR, import_library + "{000a0000}.dso")
 		run([ELF2E32, f"--sid=0x{uids[1] if len(uids) > 1 else 0:08x}", f"--version={mmp.version}",

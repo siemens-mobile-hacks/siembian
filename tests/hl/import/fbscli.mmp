@@ -1,0 +1,5 @@
+target fbscli.lib
+targettype implib
+deffile ./fbscli.def
+uid 0x1000008d 0
+linkas fbscli.dll

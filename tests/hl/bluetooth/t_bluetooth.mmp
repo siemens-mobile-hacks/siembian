@@ -1,0 +1,14 @@
+target t_bluetooth.exe
+targettype exe
+sourcepath .
+source t_bluetooth.cpp
+sourcepath ../../lib
+source tap.cpp
+userinclude ../../lib
+userinclude ../inc
+userinclude ../../../baseport/drivers/bt
+library simba_drtaeabi.lib simba_scppnwdl.lib euser.lib esock.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+systeminclude /epoc32/include/platform/drivers
+capability LocalServices WriteDeviceData

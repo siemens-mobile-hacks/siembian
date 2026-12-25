@@ -18,11 +18,16 @@ fi
 server=donor
 standalone=
 production=
+tests=
+if [ "$#" -eq 1 ] && [ "$1" = --rm170-tests ]; then
+	tests=yes
+	set -- --rm170
+fi
 if [ "$#" -eq 1 ] && [ "$1" = --rm170 ]; then
 	production=yes
 	server=simba
 	standalone=--standalone
-	SIMBA_AUDIO_TEST_DIR=build/hybrid-rm170
+	SIMBA_AUDIO_TEST_DIR=build/hybrid-rm170${tests:+-tests}
 elif [ "$#" -eq 1 ] && [ "$1" = --rm170-donor ]; then
 	set -- --rm170
 elif [ "$#" -eq 1 ] && [ "$1" = --rm170-simba ]; then
@@ -57,7 +62,7 @@ if [ "$#" -eq 1 ] && { [ "$1" = --rm170 ] || [ "$1" = --rm170-48k ]; }; then
 		native=--rm170-amr
 		set -- --rm170
 	fi
-	NAME="hybrid-${1#--}"
+	NAME="hybrid-${1#--}${tests:+-tests}"
 	OUT="${SIMBA_AUDIO_TEST_DIR:-$PWD/build/$NAME}"
 	DONOR="$OUT/donor"
 	python3 tools/donor-extract.py --rm170 "$SIMBA_DONOR" "$DONOR"
@@ -67,7 +72,9 @@ if [ "$#" -eq 1 ] && { [ "$1" = --rm170 ] || [ "$1" = --rm170-48k ]; }; then
 	CORE_SIZE=0x1A30000
 	cp "$ROM/estart.txt" "$OUT/estart.txt"
 	echo "Z: 2  EROFS Rofs 0 FS_COMPOSITE" >> "$OUT/estart.txt"
-	sed -e "s|/e32strt.exe|/s60start.exe|" -e "s|$ROM/estart.txt|$OUT/estart.txt|" "$ROM/system.oby" > "$OUT/files.oby"
+	startup=s60start
+	if [ -n "$tests" ]; then startup=e32strt; fi
+	sed -e "s|/e32strt.exe|/$startup.exe|" -e "s|$ROM/estart.txt|$OUT/estart.txt|" "$ROM/system.oby" > "$OUT/files.oby"
 	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/s60ekdata.mmp"
 	cat "$ROM/rm170.oby" >> "$OUT/files.oby"
 	fs=symbian/oss.FCL.sf.os.kernelhwsrv/userlibandfileserver/fileserver
@@ -92,7 +99,7 @@ elif [ "$#" -eq 0 ]; then
 	cat "$ROM/system.oby" "$OUT/donor.oby" > "$OUT/files.oby"
 	set -- --drop usbuinotif.dll --drop drmbb5keystorage.dll
 else
-	echo "usage: tools/build-hybrid.sh [--rm170 | --rm170-donor | --rm170-48k | --rm170-native | --rm170-simba]" >&2
+	echo "usage: tools/build-hybrid.sh [--rm170 | --rm170-tests | --rm170-donor | --rm170-48k | --rm170-native | --rm170-simba]" >&2
 	exit 1
 fi
 python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/controller.mmp"
@@ -108,6 +115,9 @@ if [ "$server" = simba ]; then
 fi
 printf '%s\n' 'device[0x09880001]= build/epoc32/release/armv5/urel/btpower.ldd \sys\bin\btpower.ldd' >> "$OUT/files.oby"
 printf '%s\n' 'file= build/epoc32/release/armv5/urel/hci.dll \sys\bin\hci.dll' >> "$OUT/files.oby"
+if [ -n "$tests" ]; then
+	. tools/hybrid-tests.sh
+fi
 OURS_SIZE=$(printf "0x%X" $((ROM_SIZE - CORE_SIZE)))
 OURS_BASE=$(printf "0x%X" $((0xF8000000 + CORE_SIZE)))
 sed -e "s/^romsize=.*/romsize=$OURS_SIZE/" -e "s/^romlinearbase=.*/romlinearbase=$OURS_BASE/" \
