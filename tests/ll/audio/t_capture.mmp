@@ -1,0 +1,14 @@
+target t_capture.exe
+targettype exe
+sourcepath .
+source t_capture.cpp
+sourcepath ../../lib
+source tap.cpp isichannel.cpp
+userinclude ../../lib
+userinclude ../../../baseport/drivers/s60mdaif
+library euser.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+uid 0 0x101f457f
+vendorid 0x101fb657
+capability CommDD MultimediaDD

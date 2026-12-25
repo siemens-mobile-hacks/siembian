@@ -43,6 +43,13 @@ void Tap::Equal(const TDesC8& aActual, const TDesC8& aExpected, const char* aNam
 	}
 }
 
+void Tap::InRange(TInt aActual, TInt aLowest, TInt aHighest, const char* aName) {
+	TBool passed = aActual >= aLowest && aActual <= aHighest;
+	Check(passed, aName);
+	if (!passed)
+		Print("    # expected %d to %d, received %d\n", aLowest, aHighest, aActual);
+}
+
 void Tap::Skip(const char* aName, const char* aReason) {
 	Print("    ok %d - %s # SKIP %s\n", ++iChecks, aName, aReason);
 }

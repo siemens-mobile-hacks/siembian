@@ -1,0 +1,12 @@
+target t_midi.exe
+targettype exe
+sourcepath .
+source t_midi.cpp
+sourcepath ../../lib
+source tap.cpp
+userinclude ../../lib
+userinclude ../../../baseport/siemens/dsp
+library euser.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+capability MultimediaDD

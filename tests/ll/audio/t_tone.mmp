@@ -1,0 +1,12 @@
+target t_tone.exe
+targettype exe
+sourcepath .
+source t_tone.cpp
+sourcepath ../../lib
+source tap.cpp isichannel.cpp
+userinclude ../../lib
+userinclude ../../../baseport/drivers/isi
+library euser.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+capability CommDD MultimediaDD

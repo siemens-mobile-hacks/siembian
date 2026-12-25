@@ -1,0 +1,14 @@
+target t_playback.exe
+targettype exe
+sourcepath .
+source t_playback.cpp
+sourcepath ../../lib
+source tap.cpp isichannel.cpp
+userinclude ../../lib
+userinclude ../../../baseport/drivers/s60mdaif
+library euser.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+uid 0 0x7f887603
+vendorid 0x70000001
+capability CommDD MultimediaDD ProtServ

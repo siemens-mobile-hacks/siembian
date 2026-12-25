@@ -66,9 +66,7 @@ static void TestBattery(RIsiChannel& aChannel) {
 	expected[KStatusOffset] = status == HAL::EPowerBatteryStatus_Low ? 2 : 1;
 	expected.Append(bars);
 	Tap::Equal(RIsiChannel::Tail(reply, EIsiMessage), expected, "the answer has the same status and seven bars");
-	Tap::Check(bars >= 1 && bars <= KBars, "at least one bar is left");
-	if (bars < 1 || bars > KBars)
-		Tap::Print("    # received %d bars\n", bars);
+	Tap::InRange(bars, 1, KBars, "at least one bar is left");
 	aChannel.Ask(KResourceEnergy, 2, EBatteryReq, KNoMask, reply);
 	Tap::Equal(RIsiChannel::Tail(reply, EIsiMessage), KNoAnswer, "a request for nothing fails");
 	aChannel.Ask(KResourceEnergy, 3, EPowerReq, KPowerMask, reply);
