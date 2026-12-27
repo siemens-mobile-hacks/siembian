@@ -7,9 +7,11 @@ import type { Rectangle } from "./Screenshot.ts";
 const CARD_BYTES = 64 * 1024 * 1024;
 const SIM_CARD = "/machine/peripheral/SIM_CARD";
 const DATA_CABLE = "data-cable";
+const USB_CABLE = "usb-cable";
 const SCREEN_TIMEOUT_MS = 2000;
 const SCREEN_POLL_MS = 100;
 const SIM_ARGS = ["--sim-imsi", "001010123456789"];
+const USB_ARGS = ["--usb-ip", "--no-usb-auto-attach"];
 
 interface EmulatorOptions {
 	fullflash: string;
@@ -40,7 +42,7 @@ export class Emulator {
 			serial: "pty",
 			runPath,
 			hasSim: true,
-			args: [...(hasCard ? ["--sdcard", card] : []), ...SIM_ARGS, ...args],
+			args: [...(hasCard ? ["--sdcard", card] : []), ...SIM_ARGS, ...USB_ARGS, ...args],
 			qemuArgs: ["-S"],
 		});
 		try {
@@ -76,7 +78,20 @@ export class Emulator {
 	async replaceCable(accessory: string, durationMs: number) {
 		await this.#process.setAccessory(accessory);
 		await delay(durationMs);
+		await this.plugDataCable();
+	}
+
+	async plugDataCable() {
 		await this.#process.setAccessory(DATA_CABLE);
+	}
+
+	async plugUsbCable() {
+		await this.#process.setAccessory(USB_CABLE);
+	}
+
+	/** The local port of the USB/IP server that offers the USB of the phone. */
+	get usbPort() {
+		return this.#process.usbPort;
 	}
 
 	async waitForColor(color: number, rectangle: Rectangle) {

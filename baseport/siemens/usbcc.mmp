@@ -1,0 +1,28 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(usbcc,dll)
+targettype			kext
+linkas				usbcc.dll
+noexportlibrary
+
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+OS_LAYER_SYSTEMINCLUDE_SYMBIAN
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
+userinclude			../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/drivers/usbc/traces
+sourcepath			../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/drivers/usbcc
+source				chapter9.cpp descriptors.cpp misc.cpp ps_usbc.cpp queue.cpp
+sourcepath			../pmb8876/specific
+source				usb.cpp
+sourcepath			specific
+source				board_usb.cpp
+
+library				VariantTarget(phywas,lib)
+library				VariantTarget(pmic,lib)
+library				VariantTarget(kapmb8876,lib)
+deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/usbcc.def
+epocallowdlldata
+uid					0x100039d0 0x1000015f
+capability			all
+vendorid			0x70000001

@@ -1,0 +1,11 @@
+target t_usb.exe
+targettype exe
+sourcepath .
+source t_usb.cpp
+sourcepath ../../lib
+source tap.cpp hostlink.cpp
+userinclude ../../lib
+library euser.lib
+systeminclude /epoc32/include
+systeminclude /epoc32/include/platform
+capability CommDD

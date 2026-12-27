@@ -216,6 +216,7 @@ GetHwBanks	ROUT
 		HW_MAPPING	KHwNorPage,		1,	HW_MULT_4K
 		HW_MAPPING	KHwItcm,		2,	HW_MULT_4K
 		HW_MAPPING	KHwBootCopy,	1,	HW_MULT_4K
+		HW_MAPPING	KHwBaseUsb,		1,	HW_MULT_4K
 		DCD		0
 
 ;*******************************************************************************

@@ -83,6 +83,13 @@ export class EmulatorProcess {
 		throw new Error(`the emulator did not open its serial port, see ${this.logPath}`);
 	}
 
+	get usbPort() {
+		const port = /USB\/IP listening on \S+:(\d+)/.exec(this.readLog())?.[1];
+		if (!port)
+			throw new Error(`the emulator did not open its USB port, see ${this.logPath}`);
+		return Number(port);
+	}
+
 	readLog() {
 		return readFileSync(this.logPath, "utf8");
 	}

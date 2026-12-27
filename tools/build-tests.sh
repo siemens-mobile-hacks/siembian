@@ -27,6 +27,8 @@ printf 'testrunner.exe\r\n' > "$ROM/autoexec.bat"
 {
 	echo "extension[0x09880001]= $RELEASE/_sg2_isi.dll \\sys\\bin\\isi.dll"
 	echo "device[0x09880001]= $RELEASE/aamdaifdriver.ldd \\sys\\bin\\AAMdaifDriver.ldd"
+	echo "extension[0x09880001]= $RELEASE/_sg2_usbcc.dll \\sys\\bin\\usbcc.dll"
+	echo "device[0x09880001]= $RELEASE/usbc.ldd \\sys\\bin\\eusbc.ldd"
 	echo "device[0x09880001]= $RELEASE/btpower.ldd \\sys\\bin\\btpower.ldd"
 	echo "file= $RELEASE/hci.dll \\sys\\bin\\hci.dll"
 	echo "file= $RELEASE/ecam.dll \\sys\\bin\\ecam.dll"

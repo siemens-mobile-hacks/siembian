@@ -1,6 +1,7 @@
 import type { AsyncSerialPort } from "@sie-js/serial";
 
 import type { Emulator } from "./Emulator.ts";
+import { checkUsbExchange } from "./usbExchange.ts";
 
 const PREFIX = "# HOST-CMD: ";
 const HANDSHAKE_MS = 50;
@@ -81,6 +82,15 @@ export class HostCommands {
 					await this.#emulator?.replaceCable(text(0), number(1));
 				return problem;
 			}
+			case "USB_EXCHANGE": {
+				const problem = await this.#control(async () => {});
+				if (problem || !this.#emulator)
+					return problem;
+				const emulator = this.#emulator;
+				const usbPort = emulator.usbPort;
+				await emulator.plugUsbCable();
+				return describeFailure(checkUsbExchange(usbPort, () => emulator.plugDataCable()));
+			}
 			case "SCREEN_COLOR": {
 				const color = Number(`0x${text(0)}`);
 				const rectangle = { left: number(1), top: number(2), right: number(3), bottom: number(4) };
@@ -114,6 +124,15 @@ export class HostCommands {
 		await this.#port.write(isAccepted ? ACCEPTED : REJECTED);
 		await this.#port.drain();
 		return undefined;
+	}
+}
+
+async function describeFailure(action: Promise<void>) {
+	try {
+		await action;
+		return undefined;
+	} catch (error) {
+		return error instanceof Error ? error.message : String(error);
 	}
 }
 

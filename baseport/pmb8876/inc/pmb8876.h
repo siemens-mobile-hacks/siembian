@@ -40,6 +40,7 @@ const TLinAddr KHwSleepPage = KPrimaryIOBase + 48 * KHwLinSeparation;
 const TLinAddr KHwNorPage = KPrimaryIOBase + 49 * KHwLinSeparation;
 const TLinAddr KHwIrqPage = KPrimaryIOBase + 51 * KHwLinSeparation;
 const TLinAddr KHwClockPage = KPrimaryIOBase + 52 * KHwLinSeparation;
+const TLinAddr KHwBaseUsb = KPrimaryIOBase + 53 * KHwLinSeparation;
 
 #undef SCCU_BASE
 #define SCCU_BASE	KHwBaseSccu
@@ -82,5 +83,7 @@ const TLinAddr KHwClockPage = KPrimaryIOBase + 52 * KHwLinSeparation;
 #define ADC_BASE	KHwBaseAdc
 #undef MCI_BASE
 #define MCI_BASE	(KHwBaseMmci + 0x1000)
+#undef USB_BASE
+#define USB_BASE	KHwBaseUsb
 
 #endif
