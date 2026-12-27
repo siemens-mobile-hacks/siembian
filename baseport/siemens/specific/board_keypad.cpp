@@ -34,11 +34,9 @@ static const TKeypadMatrix KSg2Keypad = {
 };
 
 const TKeypadMatrix& KeypadBoardSetUp(TInt& aSliderOpenPin) {
-	aSliderOpenPin = KErrNotFound;
-	if (static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid == KHwidEl71) {
-		aSliderOpenPin = GPIO_MMCI_DAT1;
+	aSliderOpenPin = static_cast<SiemensBoard*>(Arch::TheAsic())->iModel->iSliderOpenPin;
+	if (aSliderOpenPin != KErrNotFound)
 		GPIO_PIN(aSliderOpenPin) = GPIO_PS_MANUAL | GPIO_DIR_IN | GPIO_ENAQ_ON;
-	}
 
 	for (TInt pin = GPIO_KP_IN0; pin <= GPIO_KP_IN4; ++pin)
 		GPIO_PIN(pin) = KKeypadInputConfig;

@@ -32,10 +32,10 @@ includes under `build/epoc32/include`.
 
 TextShell output is `build/simba-sg2-16m.bin`.
 
-The SG2 bootstrap reserves the first 64 KiB of the ROM. All SG2 images
-report SIEMENS EL71 version 00 for emulator autodetection. Select
-`--device siemens-e71` explicitly for an E71. The Siemens
-v2.0 table provides the read-only BKEY callback for EL71 and E71.
+The SG2 bootstrap reserves the first 64 KiB of the ROM.
+The built fullflash keeps the model and vendor names of `SIMBA_BASE_FULLFLASH`, by which the emulator detects the phone.
+Its firmware version is 00.
+The Siemens v2.0 table provides the read-only BKEY callback for EL71 and E71.
 Bootcore handles authorization. The write service remains unavailable.
 Run `python3 tools/check-bootcore.py build/simba-sg2-16m.bin`
 to check the entry point, table and directory placement in a fullflash.

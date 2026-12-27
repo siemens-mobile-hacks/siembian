@@ -8,24 +8,37 @@ struct TSiemensBootData {
 	TUint32 iWatchdogTime;
 };
 
-// Where the PMIC enables the boost converter of the lights: a phone firmware build constant
-enum TVboostTopology {
-	EVboostLightControl = 1,
-	EVboostSupplyEnable = 2
+struct TGaugeProfile;
+struct TPasicConfig;
+
+enum TSiemensNotificationLight {
+	ENotificationLightUsart1Txd,
+	ENotificationLightPasicSli
 };
 
-const TInt KHwidEl71 = 0x28;
-const TInt KHwidE71 = 0x2D;
+enum TSiemensPanel {
+	EPanelL5F30007T,
+	EPanelJbt6k71,
+	EPanelPd161971a
+};
 
-TInt SiemensBatteryInit(TInt aHwid);
+enum TSiemensAudio {
+	EAudioEl71,
+	EAudioE71
+};
+
+TInt SiemensBatteryInit(const TGaugeProfile& aProfile);
 
 // What the phone firmware decides by HWID
 struct TSiemensModel {
 	TInt iHwid;
 	const char* iName;
-	TVboostTopology iVboostTopology;
-	TBool iPasicVregmem2Off;
-	TBool iLightBoostBeforeLevel;
+	TInt iSliderOpenPin;
+	TSiemensNotificationLight iNotificationLight;
+	TSiemensPanel iPanelWithCdBridge;
+	TSiemensAudio iAudio;
+	const TGaugeProfile* iGaugeProfile;
+	const TPasicConfig* iPasic;
 };
 
 class SiemensBoard : public Pmb8876Assp {

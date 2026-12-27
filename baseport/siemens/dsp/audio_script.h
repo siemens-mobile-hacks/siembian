@@ -2,6 +2,7 @@
 #define __SIEMENS_AUDIO_SCRIPT_H__
 
 #include <e32def.h>
+#include <siemens_board.h>
 
 enum TAudioOpcode {
 	ENoCmd = 0,
@@ -66,6 +67,25 @@ struct TToneRoute {
 	TInt Encode(TUint16 aSelector, TInt aFirst, TInt aSecond, TInt aThird, TUint16 (&aWords)[10]) const;
 };
 
+// How the sound path of a phone model differs from the others
+enum TAudioTrait {
+	// The volume of the earpiece is set in the samples, and the I2S pins stay free
+	EEarpieceOnAfe = 1 << 0,
+	EScriptSelectsAsp = 1 << 1,
+	// The standalone tone route passes an upstream signal that must be muted
+	EToneNeedsMutedInput = 1 << 2,
+	EPcmRestoreNeedsVolume = 1 << 3,
+	ESpeakerNeedsGroupInput = 1 << 4,
+	EScriptAddsPcmAt8kHz = 1 << 5,
+	EStereoOverlay = 1 << 6
+};
+
+struct TAudioProfile {
+	const TUint16* iScript;
+	TInt iScriptWords;
+	TUint iTraits;
+};
+
 class TAudioScript {
 public:
 	enum TEntry { EOpen = 0x10, EClose = 0x11, EAdd = 0x12, ERemove = 0x13, ESetVolume = 0x14 };
@@ -73,10 +93,9 @@ public:
 		ETestMode = 1, EAction = 2, EFormat = 3, EMMiOpt = 4, EWiredAcc = 5,
 		EAsp = 7, EVolume = 9, ESMVoice = 10, ESampleChn = 15
 	};
-	enum TModel { EEl71, EE71 };
-	static TInt FindModel(TInt aHwid, TInt aMaskRom, TModel& aModel);
-	TInt SelectE71Asp(TBool& aActive);
-	TInt Start(TEntry aEntry, TModel aModel = EEl71);
+	static TInt FindProfile(TSiemensAudio aAudio, TInt aMaskRom, const TAudioProfile*& aProfile);
+	TInt SelectAsp(const TAudioProfile& aProfile, TBool& aActive);
+	TInt Start(TEntry aEntry, const TAudioProfile& aProfile);
 	TInt Start(TEntry aEntry, const TUint16* aScript, TInt aWords);
 	TInt Next(TAudioCommand& aCommand);
 	TUint8 iSelectors[16];

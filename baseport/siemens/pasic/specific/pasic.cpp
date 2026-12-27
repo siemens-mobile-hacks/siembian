@@ -3,7 +3,6 @@
 #include <drivers/iic_channel.h>
 #include <pasic.h>
 #include <pmic.h>
-#include <siemens_board.h>
 #include <D1094XX.h>
 
 const TInt KPasicI2cChannel = 0;
@@ -120,7 +119,7 @@ static TPasicFamily PasicFamily = EPasicFamilyUnknown;
 static TInt PasicRevision;
 static TInt PasicSliMode = KErrNotReady;
 static TBool LightBoostOn;
-static const TSiemensModel* PasicModel;
+static const TPasicConfig* PasicConfig;
 
 class TPasicLock {
 public:
@@ -262,7 +261,7 @@ static TBool IsModel4LegacyRevision(TInt aTwigoLastRevision) {
 
 static TInt SetUpModel4() {
 	SeedShadows(KPasicModel4Shadows, sizeof(KPasicModel4Shadows) / sizeof(KPasicModel4Shadows[0]));
-	if (PasicModel->iPasicVregmem2Off)
+	if (PasicConfig->iVregmem2Off)
 		SetShadowBits(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VREGMEM2_EN, EFalse);
 	return WriteShadows(KPasicModel4Writes, sizeof(KPasicModel4Writes));
 }
@@ -276,7 +275,7 @@ static TInt SetUpModel6() {
 	SeedShadows(KPasicModel5Shadows, sizeof(KPasicModel5Shadows) / sizeof(KPasicModel5Shadows[0]));
 	PasicShadow[D1094XX_LIGHT_CONTROL] = KPasicModel6LightControl;
 	memclr(&PasicShadow[D1094XX_LED_PATTERN_1], KPasicLedPatternCount);
-	if (PasicModel->iPasicVregmem2Off)
+	if (PasicConfig->iVregmem2Off)
 		SetShadowBits(D1094XX_SUPPLY_ENABLE_1, D1094XX_SUPPLY_ENABLE_1_VREGMEM2_EN, EFalse);
 	TInt r = WriteShadows(KPasicModel5Writes, sizeof(KPasicModel5Writes));
 	if (r != KErrNone || PasicFamily != EPasicFamilyMozart6)
@@ -437,7 +436,7 @@ static TInt SetVoltage(TPasicSupply aSupply, TInt aCode) {
 			return SetRfSupply(D1094XX_SUPPLY_VOLTAGE_3_VRF3, D1094XX_SUPPLY_VOLTAGE_3_VRF3_SHIFT, 4,
 				D1094XX_SUPPLY_ENABLE_3_VRF3_EN, aCode);
 		case EPasicVboost:
-			if (PasicModel->iVboostTopology == EVboostLightControl)
+			if (PasicConfig->iVboostControl == EPasicVboostByLightControl)
 				return SetEnableBits(D1094XX_LIGHT_CONTROL, D1094XX_LIGHT_CONTROL_LED2_EN, aCode != 0);
 			return SetEnableBits(D1094XX_SUPPLY_ENABLE_2, D1094XX_SUPPLY_ENABLE_2_VBOOST_EN, aCode != 0);
 		case EPasicVregusb:
@@ -522,7 +521,7 @@ static TInt SetBoostedLight(TInt aChannel, TInt aPercent) {
 			return r;
 		return StopLightBoostWhenDark();
 	}
-	if (!LightBoostOn && PasicModel->iLightBoostBeforeLevel) {
+	if (!LightBoostOn && PasicConfig->iLightBoostBeforeLevel) {
 		TInt r = StartLightBoost();
 		if (r != KErrNone)
 			return r;
@@ -634,7 +633,7 @@ EXPORT_C TInt Pasic::SetControlOutput(TPasicControlOutput aOutput, TBool aHigh) 
 			PasicSliMode = KErrNotReady;
 			return SetEnableBits(D1094XX_LIGHT_CONTROL, D1094XX_LIGHT_CONTROL_LED1_EN, aHigh);
 		case EPasicLightControl2:
-			if (PasicModel->iVboostTopology == EVboostLightControl)
+			if (PasicConfig->iVboostControl == EPasicVboostByLightControl)
 				return KErrInUse;
 			return SetEnableBits(D1094XX_LIGHT_CONTROL, D1094XX_LIGHT_CONTROL_LED2_EN, aHigh);
 		default:
@@ -725,7 +724,7 @@ DECLARE_STANDARD_EXTENSION() {
 	TInt r = Kern::MutexCreate(PasicLock, KPasicMutexName, KPasicMutexOrder);
 	if (r != KErrNone)
 		return r;
-	PasicModel = static_cast<SiemensBoard*>(Arch::TheAsic())->iModel;
+	PasicConfig = &PasicBoardConfig();
 	TPasicLock lock;
 	return SetUp();
 }

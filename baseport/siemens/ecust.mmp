@@ -9,6 +9,7 @@ targettype			var
 linkas				ecust.dll
 
 SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
+SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			specific
 source				siemens_board.cpp siemens_identity.cpp siemens_eeprom.cpp

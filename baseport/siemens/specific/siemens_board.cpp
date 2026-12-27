@@ -1,8 +1,10 @@
 #include <kernel/kernel.h>
 #include <kernel/kernboot.h>
+#include <pasic.h>
 #include <pmb8876.h>
 #include <siemens_board.h>
 #include <siemens_eeprom.h>
+#include "siemens_battery_tables.h"
 
 const TInt KHwDetMobType1 = GPIO_PIPESTAT0;
 const TInt KHwDetMobType2 = GPIO_PIPESTAT1;
@@ -39,9 +41,14 @@ struct TResetMailbox {
 
 __ASSERT_COMPILE(sizeof(TResetMailbox) == 7);
 
+static const TPasicConfig KPasicEl71 = {EPasicVboostByLightControl, EFalse, EFalse};
+static const TPasicConfig KPasicE71 = {EPasicVboostBySupplyEnable, ETrue, ETrue};
+
 static const TSiemensModel KModels[] = {
-	{KHwidEl71, "EL71", EVboostLightControl, EFalse, EFalse},
-	{KHwidE71, "E71", EVboostSupplyEnable, ETrue, ETrue},
+	{0x28, "EL71", GPIO_MMCI_DAT1, ENotificationLightUsart1Txd, EPanelL5F30007T, EAudioEl71,
+		&KGaugeProfileEl71, &KPasicEl71},
+	{0x2D, "E71", KErrNotFound, ENotificationLightPasicSli, EPanelPd161971a, EAudioE71,
+		&KGaugeProfileE71, &KPasicE71},
 };
 
 GLDEF_D SiemensBoard TheVariant;
@@ -103,7 +110,7 @@ void SiemensBoard::Init1() {
 void SiemensBoard::Init3() {
 	Pmb8876Assp::Init3();
 	SiemensEeprom::Init();
-	TInt voltage = SiemensBatteryInit(iHwid);
+	TInt voltage = SiemensBatteryInit(*iModel->iGaugeProfile);
 	Kern::Printf("Startup: alarm %d, normal boot requires VBAT > %d mV", iAlarmStartup, KMinimumStartupMv);
 	if (Epoc::LinearToPhysical(Epoc::RomHeader().iRomBase) >= KRamBase) {
 		Kern::Printf("RAM boot");

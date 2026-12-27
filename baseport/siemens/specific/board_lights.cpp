@@ -5,13 +5,8 @@
 #include <siemens_board.h>
 
 TInt BoardSetNotificationLight(TBool aOn) {
-	switch (static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid) {
-		case KHwidEl71:
-			GPIO_PIN(GPIO_USART1_TXD) = GPIO_PS_MANUAL | GPIO_DIR_OUT | (aOn ? GPIO_DATA_HIGH : GPIO_DATA_LOW);
-			return KErrNone;
-		case KHwidE71:
-			return Pasic::SetSliMode(aOn ? 1 : 0);
-		default:
-			return KErrNotSupported;
-	}
+	if (static_cast<SiemensBoard*>(Arch::TheAsic())->iModel->iNotificationLight == ENotificationLightPasicSli)
+		return Pasic::SetSliMode(aOn ? 1 : 0);
+	GPIO_PIN(GPIO_USART1_TXD) = GPIO_PS_MANUAL | GPIO_DIR_OUT | (aOn ? GPIO_DATA_HIGH : GPIO_DATA_LOW);
+	return KErrNone;
 }

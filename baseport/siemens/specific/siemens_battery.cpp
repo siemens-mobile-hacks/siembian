@@ -253,14 +253,6 @@ static const TBatteryDef* DetectBattery(TInt aBsi, TInt aLowCurrentBsi) {
 	return &battery;
 }
 
-static const TGaugeProfile* SelectProfile(TInt aHwid) {
-	for (TInt i = 0; i < KHwidGaugeProfileCount; ++i) {
-		if (KHwidGaugeProfiles[i].iHwid == aHwid)
-			return &KGaugeProfiles[KHwidGaugeProfiles[i].iProfile];
-	}
-	return &KGaugeProfiles[KDefaultGaugeProfile];
-}
-
 // The idle reference voltage the firmware learnt for its last band, or the profile's default
 static TInt LoadIdleVref(const TGaugeProfile& aProfile) {
 	TBuf8<KVrefBlockSize> block;
@@ -449,11 +441,11 @@ static void GaugeUpdate(TAny*) {
 	Gauge.iTimer.OneShot(NKern::TimerTicks(KGaugePeriodMs), *Gauge.iDfc);
 }
 
-TInt SiemensBatteryInit(TInt aHwid) {
+TInt SiemensBatteryInit(const TGaugeProfile& aProfile) {
 	TInt r = LoadCalibration();
 	if (r != KErrNone)
 		return r;
-	Gauge.iProfile = SelectProfile(aHwid);
+	Gauge.iProfile = &aProfile;
 	Gauge.iIdleVref = LoadIdleVref(*Gauge.iProfile);
 
 	TInt deciKelvin = 0;

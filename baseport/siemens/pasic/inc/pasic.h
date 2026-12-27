@@ -48,6 +48,20 @@ enum TPasicConverter {
 	EPasicDac
 };
 
+// Where the chip enables the boost converter of the lights
+enum TPasicVboostControl {
+	EPasicVboostByLightControl,
+	EPasicVboostBySupplyEnable
+};
+
+struct TPasicConfig {
+	TPasicVboostControl iVboostControl;
+	TBool iVregmem2Off;
+	TBool iLightBoostBeforeLevel;
+};
+
+const TPasicConfig& PasicBoardConfig();
+
 class Pasic {
 public:
 	IMPORT_C static TInt SetVoltage(TPasicSupply aSupply, TInt aCode);

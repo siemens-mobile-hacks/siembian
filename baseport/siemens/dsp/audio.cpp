@@ -129,7 +129,7 @@ enum TPlaybackRoute { ESpeakerPcm, EReceiverPcm, ELocalTone, EMidi, EHandsetSpee
 static TPlaybackRoute TheRoute;
 static TDspMediaOutput TheRequestedOutput;
 static TDspMediaOutput TheOutput;
-static TAudioScript::TModel TheModel;
+static const TAudioProfile* TheProfile;
 static TBool TheAspActive;
 static TToneRoute TheTone;
 static TInt TheMediaVolume[EDspMediaOutputCount];
@@ -267,7 +267,7 @@ static TInt ExecuteCommand(TAudioCommand& aCommand) {
 				return KErrCorrupt;
 			TheTone.iLevel = args[0];
 			// P:E20E mixes the upstream input, which carries a DC offset on the E71 standalone route.
-			TheTone.iInput = TheModel == TAudioScript::EE71 && TheRoute == ELocalTone ? 0 : args[1];
+			TheTone.iInput = (TheProfile->iTraits & EToneNeedsMutedInput) && TheRoute == ELocalTone ? 0 : args[1];
 			TheTone.iRate = args[2];
 			return KErrNone;
 		case EExtLsMic:
@@ -400,7 +400,7 @@ static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TSc
 		}
 		// PCM0 owns the speaker filters. Restore only its input and group 3 while PCM1 keeps the DAC running.
 		if (aMode == ERestorePcm && command.iOpcode != EDConfPcmA &&
-			(TheModel != TAudioScript::EE71 || command.iOpcode != EDSetVol) &&
+			(!(TheProfile->iTraits & EPcmRestoreNeedsVolume) || command.iOpcode != EDSetVol) &&
 			(command.iOpcode != EDConfJTab || (command.iArgs[1] & 0xe000) != 0x6000))
 			continue;
 		if (command.iOpcode == EWaitMs && TheWait && TheRoute != EHandsetSpeech &&
@@ -414,7 +414,7 @@ static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TSc
 			TheWait->iGainPending = TheRoute == ESpeakerPcm;
 			return KRequestPending;
 		}
-		if (TheRoute == EReceiverPcm && TheModel == TAudioScript::EEl71 && aEntry == TAudioScript::EOpen) {
+		if (TheRoute == EReceiverPcm && (TheProfile->iTraits & EEarpieceOnAfe) && aEntry == TAudioScript::EOpen) {
 			if (handset) {
 				if (command.iOpcode != EDConf2S && command.iOpcode != EDSetVol && command.iOpcode != EDAfeVrx1)
 					continue;
@@ -426,14 +426,14 @@ static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TSc
 			} else if (command.iOpcode == EAI2sRx) {
 				handset = ETrue;
 				script.iSelectors[TAudioScript::EFormat] = KSrtDsp;
-				r = script.Start(aEntry);
+				r = script.Start(aEntry, *TheProfile);
 				if (r != KErrNone)
 					return r;
 				continue;
 			}
 		}
-		if (TheOutput == EDspLoudspeaker && TheModel == TAudioScript::EE71 && TheRoute == ESpeakerPcm &&
-				aEntry == TAudioScript::EOpen && command.iOpcode == EDConfLib) {
+		if (TheOutput == EDspLoudspeaker && (TheProfile->iTraits & ESpeakerNeedsGroupInput) &&
+				TheRoute == ESpeakerPcm && aEntry == TAudioScript::EOpen && command.iOpcode == EDConfLib) {
 			// DSP 0801 P:13CC..13D0 skips group 0, including job 07, for the script's zero input.
 			command.iArgs[10] = KToneGroupInput;
 		}
@@ -445,7 +445,7 @@ static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TSc
 			command.iArgs[2] = 5;
 		if (aEntry == TAudioScript::EAdd && command.iOpcode == EDSetLevels)
 			continue;
-		if (TheModel == TAudioScript::EE71 && addPcm && command.iOpcode == EDConfJTab) {
+		if ((TheProfile->iTraits & EScriptAddsPcmAt8kHz) && addPcm && command.iOpcode == EDConfJTab) {
 			TUint16& selector = command.iArgs[1];
 			TInt job = selector & 0x7f;
 			// P:E403 applies the shared ECFE gain before the PCM converter.
@@ -461,7 +461,7 @@ static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TSc
 				command.iArgs[2] = TheRoute == EMidi ? 0xfff9 : 0;
 			}
 		}
-		if (TheModel == TAudioScript::EE71 && TheRoute == ELocalTone && aEntry == TAudioScript::EOpen &&
+		if ((TheProfile->iTraits & EToneNeedsMutedInput) && TheRoute == ELocalTone && aEntry == TAudioScript::EOpen &&
 			command.iOpcode == EDConfJTab && command.iCount == 3 && command.iArgs[1] == 7) {
 			// P:E1D0 skips the input gain on a zero level. Install silent oscillators before enabling the output.
 			command.iArgs[0] = 9;
@@ -496,7 +496,8 @@ static TInt RunScript(TAudioScript::TEntry aEntry, TUint aChannel = 0, TScriptMo
 		static const TUint8 KWiredAcc[EDspMediaOutputCount] = { 0, KHsetMono, KHsetSt, KMusicCable };
 		script.iSelectors[TAudioScript::EWiredAcc] = KWiredAcc[TheOutput];
 	}
-	TBool useSrt = TheRoute == ELocalTone || (TheRoute == EReceiverPcm && TheModel == TAudioScript::EEl71 && aEntry == TAudioScript::ESetVolume);
+	TBool useSrt = TheRoute == ELocalTone || (TheRoute == EReceiverPcm && (TheProfile->iTraits & EEarpieceOnAfe) &&
+		aEntry == TAudioScript::ESetVolume);
 	TBool change = aEntry == TAudioScript::EAdd || aEntry == TAudioScript::ERemove;
 	TBool midi = change ? ThePcm[aChannel].iMidi : TheRoute == EMidi;
 	script.iSelectors[TAudioScript::EFormat] = useSrt ? KSrtDsp : (midi ? KSse160 : KPcm0) + aChannel;
@@ -511,12 +512,12 @@ static TInt RunScript(TAudioScript::TEntry aEntry, TUint aChannel = 0, TScriptMo
 	script.iSelectors[TAudioScript::ESMVoice] = midi ? KFreq8 : rate;
 	script.iSelectors[TAudioScript::ESampleChn] = TheRoute == ELocalTone || handset ? KMono : KStereo;
 	TBool restore = TheRoute == ESpeakerPcm && aEntry == TAudioScript::EAdd && !aChannel && !midi && !ThePcm[1].iMidi;
-	if (TheModel == TAudioScript::EE71 && aEntry == TAudioScript::EOpen && aMode == EFullScript) {
-		TInt r = script.SelectE71Asp(TheAspActive);
+	if ((TheProfile->iTraits & EScriptSelectsAsp) && aEntry == TAudioScript::EOpen && aMode == EFullScript) {
+		TInt r = script.SelectAsp(*TheProfile, TheAspActive);
 		if (r != KErrNone)
 			return r;
 	}
-	TInt r = script.Start(restore ? TAudioScript::EOpen : aEntry, TheModel);
+	TInt r = script.Start(restore ? TAudioScript::EOpen : aEntry, *TheProfile);
 	if (r != KErrNone)
 		return r;
 	r = ExecuteScript(script, aEntry, restore ? ERestorePcm : aMode);
@@ -606,7 +607,7 @@ EXPORT_C TInt Pmb8876Dsp::ClosePlayback(TUint aChannel) {
 #endif
 	config = TPcmConfig();
 	if (last) {
-		if (TheRoute != EReceiverPcm || TheModel == TAudioScript::EE71)
+		if (TheRoute != EReceiverPcm || !(TheProfile->iTraits & EEarpieceOnAfe))
 			ReleasePins();
 		ThePlaybackOpen = EFalse;
 		Pmb8876Assp::SetClockActive(EClockDsp, TheUpload != NULL);
@@ -614,14 +615,15 @@ EXPORT_C TInt Pmb8876Dsp::ClosePlayback(TUint aChannel) {
 	return r == KErrNone ? close : r;
 }
 
-static TInt SelectAudioModel() {
+static TInt SelectAudioProfile() {
 	TPmb8876DspVersion version;
 	TInt r = Pmb8876Dsp::GetVersion(version);
 	if (r != KErrNone)
 		return r;
 	if (ThePlaybackOpen || TheCaptureFlag || TheUpload)
 		return KErrInUse;
-	return TAudioScript::FindModel(static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid, version.iMaskRom, TheModel);
+	TSiemensAudio audio = static_cast<SiemensBoard*>(Arch::TheAsic())->iModel->iAudio;
+	return TAudioScript::FindProfile(audio, version.iMaskRom, TheProfile);
 }
 
 static TInt CaptureScript(TAudioScript::TEntry aEntry, TUint16* aVmParams) {
@@ -637,12 +639,12 @@ static TInt CaptureScript(TAudioScript::TEntry aEntry, TUint16* aVmParams) {
 	}
 	script.iSelectors[TAudioScript::EFormat] = KAmr;
 	script.iSelectors[TAudioScript::EMMiOpt] = KStdHdsfre;
-	if (TheModel == TAudioScript::EE71 && aEntry == TAudioScript::EOpen) {
-		TInt r = script.SelectE71Asp(TheAspActive);
+	if ((TheProfile->iTraits & EScriptSelectsAsp) && aEntry == TAudioScript::EOpen) {
+		TInt r = script.SelectAsp(*TheProfile, TheAspActive);
 		if (r != KErrNone)
 			return r;
 	}
-	TInt r = script.Start(aEntry, TheModel);
+	TInt r = script.Start(aEntry, *TheProfile);
 	if (r != KErrNone)
 		return r;
 
@@ -675,7 +677,7 @@ static TInt CaptureScript(TAudioScript::TEntry aEntry, TUint16* aVmParams) {
 static TInt StartRecorder(TUint16 aMode, TUint16 aFlag, TDspCaptureInput aInput) {
 	if (TUint(aInput) > EDspStereoHeadsetMic)
 		return KErrArgument;
-	TInt r = SelectAudioModel();
+	TInt r = SelectAudioProfile();
 	if (r != KErrNone)
 		return r;
 	Pmb8876Assp::SetClockActive(EClockDsp, ETrue);
@@ -817,7 +819,7 @@ EXPORT_C void Pmb8876Dsp::SetMediaOutput(TDspMediaOutput aOutput) {
 }
 
 static TInt OpenRoute(TPlaybackRoute aRoute, TUint8 aRate, TInt aVolume = -1) {
-	TInt r = SelectAudioModel();
+	TInt r = SelectAudioProfile();
 	if (r != KErrNone)
 		return r;
 	TheMidiVolume = aVolume;
@@ -825,7 +827,7 @@ static TInt OpenRoute(TPlaybackRoute aRoute, TUint8 aRate, TInt aVolume = -1) {
 	TheRoute = aRoute;
 	TheOutput = aRoute == EReceiverPcm ? EDspLoudspeaker : TheRequestedOutput;
 	TheTone = TToneRoute();
-	if (TheRoute != EReceiverPcm || TheModel == TAudioScript::EE71)
+	if (TheRoute != EReceiverPcm || !(TheProfile->iTraits & EEarpieceOnAfe))
 		AcquirePins();
 	DSP_COM_CLEAR = KPcmFlag[0] | KPcmFlag[1] | KDspMidiFlag;
 	TheOutputRate = aRate;
@@ -918,7 +920,7 @@ EXPORT_C TInt Pmb8876Dsp::OpenStereoOverlay() {
 	if (TheRoute != ESpeakerPcm || !ThePcm[0].iStarted || ThePcm[0].iMidi)
 		return KErrNotReady;
 	// E71 v45 applies speaker filtering and dynamic gain only to PCM0.
-	if (TheOutput != EDspLoudspeaker || TheModel != TAudioScript::EEl71 || TheOutputRate != KFreq48)
+	if (TheOutput != EDspLoudspeaker || !(TheProfile->iTraits & EStereoOverlay) || TheOutputRate != KFreq48)
 		return KErrNotSupported;
 	TInt r = AddSource(1, EFalse, 48000);
 	if (r == KErrNone) {
@@ -932,7 +934,7 @@ EXPORT_C TInt Pmb8876Dsp::OpenStereoOverlay() {
 EXPORT_C TInt Pmb8876Dsp::OpenHandsetSpeech() {
 	if (!TheUpload)
 		InterruptMidi(KErrInUse);
-	TInt r = SelectAudioModel();
+	TInt r = SelectAudioProfile();
 	if (r != KErrNone)
 		return r;
 	TheRoute = EHandsetSpeech;
@@ -940,7 +942,7 @@ EXPORT_C TInt Pmb8876Dsp::OpenHandsetSpeech() {
 	TheOutput = headset ? TheRequestedOutput : EDspLoudspeaker;
 	TheOutputRate = KFreq8;
 	ThePlaybackOpen = ETrue;
-	if (TheModel == TAudioScript::EE71)
+	if (!(TheProfile->iTraits & EEarpieceOnAfe))
 		AcquirePins();
 	Pmb8876Assp::SetClockActive(EClockDsp, ETrue);
 	r = RunScript(TAudioScript::EOpen);
@@ -957,7 +959,7 @@ EXPORT_C TInt Pmb8876Dsp::CloseHandsetSpeech() {
 		return KErrNotReady;
 	TInt capture = TheCaptureFlag ? CloseCapture() : KErrNone;
 	TInt r = RunScript(TAudioScript::EClose);
-	if (TheModel == TAudioScript::EE71)
+	if (!(TheProfile->iTraits & EEarpieceOnAfe))
 		ReleasePins();
 	ThePlaybackOpen = EFalse;
 	Pmb8876Assp::SetClockActive(EClockDsp, EFalse);
@@ -1175,7 +1177,7 @@ EXPORT_C TInt Pmb8876Dsp::PreparePlayback(TUint aChannel, const TUint16* aSample
 	volatile TUint16* pcm = reinterpret_cast<volatile TUint16*>(DSP_RAM_BASE) + (config.iAddress - KSharedBase);
 	TInt i = 0;
 	TInt gain = config.iGainQ15;
-	if (TheRoute == EReceiverPcm && TheModel == TAudioScript::EEl71)
+	if (TheRoute == EReceiverPcm && (TheProfile->iTraits & EEarpieceOnAfe))
 		gain = (TheReceiverVolume << 15) / KMaxVolumeStep;
 	if (TheOutput == EDspMonoHeadset) {
 		for (; i < aWords; i += 2) {

@@ -7,6 +7,7 @@ import struct
 FLASH_SIZE = 0x4000000
 FIRMWARE_OFFSET = 0x80000
 EL71_SLICE_SIZE = 0x3f40000 - FIRMWARE_OFFSET
+IDENTITIES = [struct.pack("16s16s", *names) for names in ((b"EL71", b"SIEMENS"), (b"E71", b"BENQ-SIEMENS"))]
 
 
 def main():
@@ -26,8 +27,8 @@ def main():
 		raise SystemExit("Unexpected SG2 boot entry")
 	if rom[0xfc50] != 0:
 		raise SystemExit("Expected firmware version 00")
-	if rom[0xfc70:0xfc90] != struct.pack("16s16s", b"EL71", b"SIEMENS"):
-		raise SystemExit("Expected the Siemens EL71 firmware identity")
+	if rom[0xfc70:0xfc90] not in IDENTITIES:
+		raise SystemExit("Expected the firmware identity of an EL71 or E71")
 	if rom[0xfd00:0xfe00] != b"\xff" * 256:
 		raise SystemExit("Expected erased firmware pointers")
 	if rom[0xfe00:0xfe04] != bytes.fromhex("00 02 4c 53"):

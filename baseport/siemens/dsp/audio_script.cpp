@@ -14,15 +14,11 @@ struct TAudioScriptHeader {
 	TUint16 iMaskRom;
 };
 
-struct TAudioScriptWords {
-	const TUint16* iWords;
-	TInt iCount;
-};
-
-// By TModel. Both headers list the EL71, whose own script comes first.
-static const TAudioScriptWords KScripts[] = {
-	{ KEl71Script, sizeof(KEl71Script) / sizeof(TUint16) },
-	{ KE71Script, sizeof(KE71Script) / sizeof(TUint16) }
+// By TSiemensAudio
+static const TAudioProfile KProfiles[] = {
+	{ KEl71Script, sizeof(KEl71Script) / sizeof(TUint16), EEarpieceOnAfe | EStereoOverlay },
+	{ KE71Script, sizeof(KE71Script) / sizeof(TUint16), EScriptSelectsAsp | EToneNeedsMutedInput |
+		EPcmRestoreNeedsVolume | ESpeakerNeedsGroupInput | EScriptAddsPcmAt8kHz }
 };
 
 const TInt KCountMask = 0x3f;
@@ -61,9 +57,9 @@ TInt TAudioJobs::UpdateSelector(TUint16 aJob) const {
 }
 
 // E71 v45 A0600B10 queries the volume script before selecting the route.
-TInt TAudioScript::SelectE71Asp(TBool& aActive) {
+TInt TAudioScript::SelectAsp(const TAudioProfile& aProfile, TBool& aActive) {
 	iSelectors[EAsp] = 2;
-	TInt r = Start(ESetVolume, EE71);
+	TInt r = Start(ESetVolume, aProfile);
 	if (r != KErrNone)
 		return r;
 	TAudioCommand command;
@@ -80,19 +76,16 @@ TInt TAudioScript::SelectE71Asp(TBool& aActive) {
 	return KErrNone;
 }
 
-TInt TAudioScript::FindModel(TInt aHwid, TInt aMaskRom, TModel& aModel) {
-	for (TUint i = 0; i < sizeof(KScripts) / sizeof(KScripts[0]); ++i) {
-		const TAudioScriptHeader& header = *reinterpret_cast<const TAudioScriptHeader*>(KScripts[i].iWords);
-		if (header.iMaskRom == aMaskRom && (header.iHwids[0] == aHwid || header.iHwids[1] == aHwid)) {
-			aModel = static_cast<TModel>(i);
-			return KErrNone;
-		}
-	}
-	return KErrNotSupported;
+TInt TAudioScript::FindProfile(TSiemensAudio aAudio, TInt aMaskRom, const TAudioProfile*& aProfile) {
+	const TAudioProfile& profile = KProfiles[aAudio];
+	if (reinterpret_cast<const TAudioScriptHeader*>(profile.iScript)->iMaskRom != aMaskRom)
+		return KErrNotSupported;
+	aProfile = &profile;
+	return KErrNone;
 }
 
-TInt TAudioScript::Start(TEntry aEntry, TModel aModel) {
-	return Start(aEntry, KScripts[aModel].iWords, KScripts[aModel].iCount);
+TInt TAudioScript::Start(TEntry aEntry, const TAudioProfile& aProfile) {
+	return Start(aEntry, aProfile.iScript, aProfile.iScriptWords);
 }
 
 TInt TAudioScript::Start(TEntry aEntry, const TUint16* aScript, TInt aWords) {

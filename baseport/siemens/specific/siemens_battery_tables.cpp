@@ -251,22 +251,8 @@ const TBatteryDef KBatteryDefs[] = {
 };
 const TInt KBatteryDefCount = sizeof(KBatteryDefs) / sizeof(KBatteryDefs[0]);
 
-const TGaugeProfile KGaugeProfiles[] = {
-	{ 23, 3235, 4050, 3190, 3640, 3450, 3350 },
-	{ 23, 3260, 4050, 3190, 3640, 3450, 3350 },
-	{ 23, 3245, 4050, 3180, 3640, 3485, 3345 },
-	{ 23, 3260, 4050, 3210, 3720, 3480, 3400 },
-	{ 25, 3270, 4050, 3210, 3720, 3480, 3400 },
-};
-
-const THwidGaugeProfile KHwidGaugeProfiles[] = {
-	{ 0x24, 2 },
-	{ 0x28, 3 },
-	{ 0x2d, 4 },
-	{ 0x2e, 1 },
-};
-const TInt KHwidGaugeProfileCount = sizeof(KHwidGaugeProfiles) / sizeof(KHwidGaugeProfiles[0]);
-const TInt KDefaultGaugeProfile = 0;
+const TGaugeProfile KGaugeProfileEl71 = { 23, 3260, 4050, 3210, 3720, 3480, 3400 };
+const TGaugeProfile KGaugeProfileE71 = { 25, 3270, 4050, 3210, 3720, 3480, 3400 };
 
 const TVoltageFilterParams KVoltageFilters[] = {
 	{ -30, 200, 100, 20, 40, 10, 20, 1, 1, -50, 50, 0, 1 },

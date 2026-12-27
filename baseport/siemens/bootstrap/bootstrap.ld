@@ -10,8 +10,6 @@ SECTIONS {
 	.firmware 0xFC00 (READONLY) : {
 		. = 0x50;
 		BYTE(0x00)
-		. = 0x70;
-		*(.firmware_identity)
 		. = 0x100;
 		FILL(0xFF)
 		. = 0x200;

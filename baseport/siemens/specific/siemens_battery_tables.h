@@ -32,7 +32,7 @@ struct TBatteryDef {
 	TPwlTable iCapacity;
 };
 
-// Per HWID: what the boot measurement adds to the voltage, and the limits and defaults of the reference voltages
+// Per phone model: what the boot measurement adds to the voltage, and the limits and defaults of the reference voltages
 struct TGaugeProfile {
 	TInt iVoltageBootAdd;
 	TInt iIdleVrefMin;
@@ -41,11 +41,6 @@ struct TGaugeProfile {
 	TInt iTxVrefMax;
 	TInt iIdleVrefDefault;
 	TInt iTxVrefDefault;
-};
-
-struct THwidGaugeProfile {
-	TInt iHwid;
-	TInt iProfile;
 };
 
 // The battery voltage filter of the firmware: one for the voltage measured while transmitting, one without
@@ -74,10 +69,8 @@ enum TVoltageFilter {
 extern const TPwlTable KCapacityRemap;
 extern const TBatteryDef KBatteryDefs[];
 extern const TInt KBatteryDefCount;
-extern const TGaugeProfile KGaugeProfiles[];
-extern const THwidGaugeProfile KHwidGaugeProfiles[];
-extern const TInt KHwidGaugeProfileCount;
-extern const TInt KDefaultGaugeProfile;
+extern const TGaugeProfile KGaugeProfileEl71;
+extern const TGaugeProfile KGaugeProfileE71;
 extern const TVoltageFilterParams KVoltageFilters[EVoltageFilterCount];
 
 #endif

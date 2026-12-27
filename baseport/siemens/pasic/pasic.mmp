@@ -11,6 +11,8 @@ SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			specific
 source				pasic.cpp
+sourcepath			../specific
+source				board_pasic.cpp
 
 library				iic.lib
 

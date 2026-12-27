@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Write an EL71 fullflash: the Symbian ROM image after the bootcore of a phone's fullflash.
+"""Write a fullflash: the Symbian ROM image after the bootcore of a phone's fullflash.
 
-Keep the bootcore and EEPROM. The ROM replaces the start of the stock
+Keep the bootcore, the EEPROM and the names of the phone model and its vendor. The ROM replaces the start of the stock
 file systems. Prepare their remaining blocks for the first Symbian format of C:.
 """
 import argparse
 from pathlib import Path
 
 ROM_OFFSET = 0x00080000
+IDENTITY_OFFSET = ROM_OFFSET + 0xfc70
+IDENTITY_SIZE = 32
 FLASH_SIZE = 0x4000000
 DRIVE_END = 0x3F40000
 BLOCK_SIZE = 0x40000
@@ -52,7 +54,9 @@ def main() -> None:
 	rom = Path(args.rom).read_bytes()
 	if len(rom) > args.rom_size:
 		raise SystemExit(f"the ROM is {len(rom)} bytes, more than the {args.rom_size} byte ROM area")
+	identity = flash[IDENTITY_OFFSET:IDENTITY_OFFSET + IDENTITY_SIZE]
 	flash[ROM_OFFSET:ROM_OFFSET + args.rom_size] = rom + b"\xff" * (args.rom_size - len(rom))
+	flash[IDENTITY_OFFSET:IDENTITY_OFFSET + IDENTITY_SIZE] = identity
 	prepare_drive(flash, ROM_OFFSET + args.rom_size)
 	output.write_bytes(flash)
 	print(f"ROM: {len(rom)} of {args.rom_size} bytes used, {args.rom_size - len(rom)} bytes free")
