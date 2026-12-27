@@ -46,12 +46,6 @@ static TMtcState MtcState() {
 	return ShutdownConfirmed && __e32_atomic_load_acq32(&PowerOffSession) ? EMtcPowerOff : RadioState;
 }
 
-TBool MtcAccessAllowed(TUint8 aResource, TUint8 aMessage) {
-	if (aResource == KResourceMtc && (aMessage == EMtcPowerOffReq || aMessage == EMtcShutdownSyncReq))
-		return Kern::CurrentThreadHasCapability(ECapabilityPowerMgmt, __PLATSEC_DIAGNOSTIC_STRING("Power off"));
-	return ETrue;
-}
-
 TBool MtcIsRfActive() {
 	return MtcState() == EMtcNormal;
 }
@@ -119,7 +113,7 @@ void DMtcServer::HandleRequest(const TIsiFrame& aRequest) {
 			return;
 		}
 		case EMtcPowerOffReq:
-			if (busy) {
+			if (busy && ShutdownConfirmed) {
 				data[0] = EMtcNotAllowed;
 				IsiRouter::Reply(aRequest, EMtcPowerOffResp, data);
 				return;

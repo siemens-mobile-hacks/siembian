@@ -77,7 +77,6 @@ public:
 // The ISC channel devices and the servers of the modem model, started with the router
 TInt IscInstallDevices();
 TInt MtcStart();
-TBool MtcAccessAllowed(TUint8 aResource, TUint8 aMessage);
 TBool MtcIsRfActive();
 TInt NameServiceStart();
 TInt PhoneInfoStart();
@@ -85,20 +84,16 @@ TInt TimeStart();
 TInt EnergyStart();
 TInt LightsStart();
 TInt AccessoryStart();
-TBool AccessoryAccessAllowed(TUint8 aResource, TUint8 aMessage);
 TInt AudioStart();
-TBool AudioAccessAllowed(TUint8 aResource, TUint8 aMessage);
 TInt MdaifStart();
 TInt MdaifSetHandsetSpeech(TBool aActive);
 TBool MdaifUsesReceiver(TUint aSession);
 void AudioAccessoryChanged(TWiredAccessory aAccessory);
 void MdaifRoutesChanged(TDspMediaOutput aOutput, TDspCaptureInput aInput);
-TBool MdaifAccessAllowed(TUint8 aResource, TUint8 aMessage);
 TInt SimStart();
 TBool SimIsPresent();
 const TDesC8& SimEmergencyNumbers();
 TInt CallStart();
-TBool SimAccessAllowed(const TDesC8& aFrame);
 TInt SelfTestStart();
 TInt NetworkStart();
 

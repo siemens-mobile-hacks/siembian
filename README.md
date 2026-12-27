@@ -343,8 +343,8 @@ In the QEMU monitor use `qom-set SLIDER open false` to close the phone
 and `qom-set SLIDER open true` to open it. E71 has no slider.
 
 Select **Switch off!** in the power menu to shut down.
-The modem accepts POWER_OFF and SHUTDOWN_SYNC from the same ISC session
-with PowerMgmt. The platform consumes the confirmed request on the next
+The modem accepts SHUTDOWN_SYNC from the ISC session that sent the last
+POWER_OFF. The platform consumes the confirmed request on the next
 power transition and converts standby to power-off before notifying drivers.
 
 #### USB

@@ -74,12 +74,6 @@ void DAccessoryServer::Update(const TPhyWasState& aState, TBool aResync) {
 	IsiRouter::Indicate(KResourceAccessory, EAccessoryStateInd, iState);
 }
 
-TBool AccessoryAccessAllowed(TUint8 aResource, TUint8 aMessage) {
-	if (aResource == KResourceAccessory && aMessage == EVibraReq)
-		return Kern::CurrentThreadHasCapability(ECapabilityWriteDeviceData, __PLATSEC_DIAGNOSTIC_STRING("Control vibrator"));
-	return ETrue;
-}
-
 void DAccessoryServer::HandleRequest(const TIsiFrame& aRequest) {
 	if (aRequest.iData[EIsiMessage] == EVibraReq) {
 		const TUint8* request = aRequest.iData + EIsiData;

@@ -122,12 +122,6 @@ void AudioAccessoryChanged(TWiredAccessory aAccessory) {
 	}
 }
 
-TBool AudioAccessAllowed(TUint8 aResource, TUint8 aMessage) {
-	if (aResource == KResourceAudio && (aMessage == EAudioWriteReq || aMessage == EAudioResetReq))
-		return Kern::CurrentThreadHasCapability(ECapabilityMultimediaDD, __PLATSEC_DIAGNOSTIC_STRING("Set audio parameters"));
-	return ETrue;
-}
-
 static TInt ParameterIndex(TUint8 aDevice, TUint8 aParameter, TUint aSession) {
 	for (TInt i = 0; i < KParameterCount; ++i) {
 		if (KAudioParameters[i].iDevice != aDevice || KAudioParameters[i].iParameter != aParameter)

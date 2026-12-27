@@ -217,19 +217,6 @@ TBool MdaifUsesReceiver(TUint aSession) {
 	return TheMdaifServer && TheMdaifServer->iReceiverSession == aSession;
 }
 
-TBool MdaifAccessAllowed(TUint8 aResource, TUint8 aMessage) {
-	if (aResource == KResourceTone)
-		return Kern::CurrentThreadHasCapability(ECapabilityMultimediaDD, __PLATSEC_DIAGNOSTIC_STRING("Play tone"));
-	if (aResource == KResourcePlayback)
-		return Mdaif::CheckPlayback(&Kern::CurrentProcess());
-	if (aResource == KResourceAmr)
-		return Mdaif::CheckAccess(&Kern::CurrentProcess());
-	if (aResource == KResourceMdaif && (aMessage == EMdaifStreamReq || aMessage == EMdaifWriteReq || aMessage == EMdaifReadReq ||
-			aMessage == EMdaifRoutesReq || aMessage == EMdaifGainReq || aMessage == EMdaifEffectsReq))
-		return Mdaif::CheckAccess(&Kern::CurrentProcess());
-	return ETrue;
-}
-
 EXPORT_C TInt Mdaif::MapDirectory(TMdaifMapping& aMapping) {
 	if (!TheMdaifServer)
 		return KErrNotReady;

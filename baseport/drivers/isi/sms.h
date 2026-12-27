@@ -7,7 +7,6 @@
 const TUint8 KResourceSms = 0x02;
 TBool SmsOwnsToolkitRoute(TUint aSession);
 void SimToolkitRouteReleased();
-TBool SmsAccessAllowed(TUint8 aMessage);
 
 class DSmsServer : public MIsiServer {
 public:

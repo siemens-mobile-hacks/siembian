@@ -69,22 +69,6 @@ TBool SmsOwnsToolkitRoute(TUint aSession) {
 	return __e32_atomic_load_acq32(&ToolkitSession) == aSession;
 }
 
-TBool SmsAccessAllowed(TUint8 aMessage) {
-	if (aMessage == ESmsRouting || aMessage == ESmsCbRouting || aMessage == ESmsResumeReception) {
-		return Kern::CurrentThreadHasCapability(ECapabilityNetworkServices, __PLATSEC_DIAGNOSTIC_STRING("Route SMS")) &&
-			Kern::CurrentThreadHasCapability(ECapabilityReadUserData, __PLATSEC_DIAGNOSTIC_STRING("Receive SMS"));
-	}
-	if (aMessage == ESmsConfigureMoControl)
-		return Kern::CurrentThreadHasCapability(ECapabilityWriteDeviceData, __PLATSEC_DIAGNOSTIC_STRING("Configure SIM SMS control"));
-	if (aMessage == ESmsSetBearer)
-		return Kern::CurrentThreadHasCapability(ECapabilityWriteDeviceData, __PLATSEC_DIAGNOSTIC_STRING("Set SMS bearer"));
-	if (aMessage == ESmsWriteParameters)
-		return Kern::CurrentThreadHasCapability(ECapabilityWriteDeviceData, __PLATSEC_DIAGNOSTIC_STRING("Write SMS parameters"));
-	if (aMessage == ESmsReadParameters || aMessage == ESmsParametersInfo)
-		return Kern::CurrentThreadHasCapability(ECapabilityReadDeviceData, __PLATSEC_DIAGNOSTIC_STRING("Read SMS parameters"));
-	return ETrue;
-}
-
 static void AppendAddress(TDes8& aReply, TUint8 aType, const TDesC8& aAddress) {
 	TInt size = (4 + aAddress.Length() + 3) & ~3;
 	aReply.Append(ESmsAddress);

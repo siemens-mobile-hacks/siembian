@@ -315,42 +315,6 @@ const TDesC8& SimEmergencyNumbers() {
 	return TheSimServer->iCard.iEmergencyCodes;
 }
 
-TBool SimAccessAllowed(const TDesC8& aFrame) {
-	TUint8 resource = aFrame[EIsiResource];
-	TUint8 message = aFrame[EIsiMessage];
-	if (resource == KResourceSat || (resource == KResourceSim && message == ESimRefreshReq))
-		return Kern::CurrentThreadHasCapability(ECapabilityWriteDeviceData, __PLATSEC_DIAGNOSTIC_STRING("SIM Toolkit"));
-	if (resource == KResourceSms)
-		return SmsAccessAllowed(message);
-	if (resource == KResourceSim && (message == ESimPbReq || message == ESimPbInfoReq)) {
-		if (message == ESimPbReq && aFrame.Length() > EIsiData && aFrame[EIsiData] == ESimPbWrite)
-			return Kern::CurrentThreadHasCapability(ECapabilityWriteUserData, __PLATSEC_DIAGNOSTIC_STRING("Update SIM phonebook"));
-		return Kern::CurrentThreadHasCapability(ECapabilityReadUserData, __PLATSEC_DIAGNOSTIC_STRING("Read SIM phonebook"));
-	}
-	if (resource == KResourceSim && message == ESimSmsReq) {
-		if (aFrame.Length() > EIsiData && aFrame[EIsiData] >= ESimSmsWrite)
-			return Kern::CurrentThreadHasCapability(ECapabilityWriteUserData, __PLATSEC_DIAGNOSTIC_STRING("Update SIM messages"));
-		return Kern::CurrentThreadHasCapability(ECapabilityReadUserData, __PLATSEC_DIAGNOSTIC_STRING("Read SIM messages"));
-	}
-	if (resource == KResourceSim && (message == ESimFlagsReq || message == ESimIndicatorsReq)) {
-		if (aFrame.Length() > EIsiData && (aFrame[EIsiData] == ESimWriteFlags || aFrame[EIsiData] == ESimWriteIndicators))
-			return Kern::CurrentThreadHasCapability(ECapabilityWriteDeviceData, __PLATSEC_DIAGNOSTIC_STRING("Update SIM indicators"));
-		return Kern::CurrentThreadHasCapability(ECapabilityReadDeviceData, __PLATSEC_DIAGNOSTIC_STRING("Read SIM indicators"));
-	}
-	if (resource == KResourceSim && message == ESimDynamicFlagsReq &&
-		aFrame.Length() > EIsiData && aFrame[EIsiData] == ESimWriteDynamicFlags) {
-		return Kern::CurrentThreadHasCapability(ECapabilityWriteDeviceData, __PLATSEC_DIAGNOSTIC_STRING("Select SIM line"));
-	}
-	if (resource == KResourceSim && message == ESimReadImsiReq)
-		return Kern::CurrentThreadHasCapability(ECapabilityReadDeviceData, __PLATSEC_DIAGNOSTIC_STRING("Read SIM identity"));
-	if (resource == KResourceSecurity) {
-		TBool setLock = message == ESecCodeStateReq && aFrame.Length() > EIsiData + 1 && aFrame[EIsiData + 1] != ESecQuery;
-		if (setLock || message == ESecChangeReq || message == ESecVerifyReq)
-			return Kern::CurrentThreadHasCapability(ECapabilityWriteDeviceData, __PLATSEC_DIAGNOSTIC_STRING("Manage SIM PIN"));
-	}
-	return ETrue;
-}
-
 static void IndicateReady(TIsiDelivery aDelivery = EIsiOncePerSubscription) {
 	_LIT8(KReady, "\x0d\x0b\x08\x00\x00");
 	IsiRouter::Indicate(KResourceSim, ESimInd, KReady, aDelivery);

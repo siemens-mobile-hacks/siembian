@@ -153,7 +153,7 @@ static TInt EnterStandby() {
 	return r == KErrNone ? Power::PowerDown() : r;
 }
 
-// The channel that asks for the power off owns it until it closes.
+// The last channel that asks for the power off owns it until it closes, and a confirmed one cannot be taken over.
 static void TestShutdownOwner(RIsiChannel& aChannel) {
 	RIsiChannel owner;
 	TInt r = owner.Open(KSecondChannel);
@@ -163,10 +163,14 @@ static void TestShutdownOwner(RIsiChannel& aChannel) {
 	_LIT8(KNoCause, "\x00\x00");
 	Tap::Equal(FirstByte(aChannel, KResourceMtc, EMtcShutdownSyncReq, KNoCause), EMtcNotAllowed,
 		"no confirmation without a power off");
-	Tap::Equal(FirstByte(owner, KResourceMtc, EMtcPowerOffReq, KNoCause), EMtcOk, "ask for the power off");
-	Tap::Equal(FirstByte(aChannel, KResourceMtc, EMtcPowerOffReq, KNoCause), EMtcNotAllowed, "a power off has one owner");
+	Tap::Equal(FirstByte(aChannel, KResourceMtc, EMtcPowerOffReq, KNoCause), EMtcOk, "ask for the power off");
+	Tap::Equal(FirstByte(owner, KResourceMtc, EMtcPowerOffReq, KNoCause), EMtcOk, "another channel takes it over");
+	Tap::Equal(FirstByte(aChannel, KResourceMtc, EMtcShutdownSyncReq, KNoCause), EMtcNotAllowed,
+		"the first channel cannot confirm it any more");
 	Tap::Equal(SetState(aChannel, EMtcNormal), EMtcNotAllowed, "another channel cannot cancel the power off");
 	Tap::Equal(FirstByte(owner, KResourceMtc, EMtcShutdownSyncReq, KNoCause), EMtcOk, "confirm the power off");
+	Tap::Equal(FirstByte(aChannel, KResourceMtc, EMtcPowerOffReq, KNoCause), EMtcNotAllowed,
+		"a confirmed power off keeps its owner");
 	Tap::Equal(State(aChannel), EMtcPowerOff, "the phone is going off");
 	owner.Close();
 	Tap::Equal(State(aChannel), EMtcNormal, "closing the channel of the owner cancels the power off");
