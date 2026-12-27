@@ -43,7 +43,8 @@ static TInt SetKeyguard(TBool aLock) {
 	TPckgBuf<TKeyLockParams> reply;
 	reply.FillZ();
 	r = notifier.StartNotifier(KAknKeyLockNotifierUid, message, reply);
-	notifier.CancelNotifier(KAknKeyLockNotifierUid);
+	if (r == KErrNone)
+		notifier.CancelNotifier(KAknKeyLockNotifierUid);
 	if (r == KErrNone && reply.Length() != sizeof(TKeyLockParams))
 		r = KErrCorrupt;
 	if (r == KErrNone && aLock != reply().iEnabled) {
@@ -51,8 +52,9 @@ static TInt SetKeyguard(TBool aLock) {
 		TRequestStatus status;
 		notifier.StartNotifierAndGetResponse(status, KAknKeyLockNotifierUid, message, message);
 		User::WaitForRequest(status);
-		notifier.CancelNotifier(KAknKeyLockNotifierUid);
 		r = status.Int();
+		if (r == KErrNone)
+			notifier.CancelNotifier(KAknKeyLockNotifierUid);
 	}
 	notifier.Close();
 	return r;
@@ -112,7 +114,8 @@ static TInt WatchSlider(RProperty& aFlip, TUint32 aApplied) {
 		}
 
 		r = ApplySlider(aFlip, aApplied);
-		TBool transient = r == KErrNotReady || r == KErrInUse || r == KErrServerBusy || r == KErrServerTerminated;
+		TBool transient = r == KErrNotReady || r == KErrInUse || r == KErrAlreadyExists || r == KErrServerBusy ||
+			r == KErrServerTerminated;
 		if (transient && retries < KKeyguardRetries) {
 			++retries;
 			continue;
