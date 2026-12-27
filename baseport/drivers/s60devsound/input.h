@@ -26,7 +26,13 @@ public:
 	virtual TInt SendEvent(const TInputEvent& aEvent) = 0;
 };
 
-class CRecordingBuffer;
+class CRecordingBuffer : public CBase {
+public:
+	enum TStatus { EAvailable, EBeingFilled, EFull, EBeingEmptied, EUnavailable };
+
+	TUid iType;
+	TStatus iStatus;
+};
 
 class CRecordCodec : public CActive {
 public:

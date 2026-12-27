@@ -1,5 +1,7 @@
 #include "input.h"
 
+const TInt KWriteTimeoutUs = 2000000;
+
 struct TInputFormat {
 	TInt iRate;
 	TInt iEncoding;
@@ -56,6 +58,8 @@ private:
 	void RequestData();
 	void OutputReady(CBase* aBuffer);
 	void CopyRatesL(const RArray<TUint>& aRates);
+	TBool IsWriting() const;
+	void WaitForWritesL();
 
 	enum TState { EStopped, EReady, ERecording, EDraining, EPaused };
 	TState iState;
@@ -63,6 +67,7 @@ private:
 	MInputSink* iSink;
 	CRecordCodec* iCodec;
 	CBase* iDevice;
+	RPointerArray<CRecordingBuffer>* iBuffers;
 	RLibrary iLibrary;
 	TInt iRate;
 	TInt iChannels;
@@ -144,6 +149,7 @@ void CRecordingInput::InitializeComplete(TInt aError) {
 }
 
 void CRecordingInput::RecordL(RPointerArray<CRecordingBuffer>& aBuffers) {
+	iBuffers = &aBuffers;
 	iCodec->SetBuffers(aBuffers);
 	iCodec->PrepareL();
 	iCodec->ConfigureL(iRate, iChannels, iRate, iChannels, iRates);
@@ -159,7 +165,12 @@ void CRecordingInput::PauseL() {
 	iState = EDraining;
 	if (iPending) {
 		iCodec->Cancel();
-		TRAPD(error, iCodec->ProcessL());
+		TRAPD(error, WaitForWritesL());
+		// The device can report an error during the wait. Then it is stopped and its buffer is gone.
+		if (iState == EStopped)
+			return;
+		if (!error)
+			TRAP(error, iCodec->ProcessL());
 		if (error) {
 			iPending = EFalse;
 			iState = EStopped;
@@ -177,13 +188,50 @@ void CRecordingInput::StopL() {
 	if (iState == EStopped)
 		return;
 	PauseL();
+	TInt error = KErrNone;
+	if (iState == EPaused)
+		TRAP(error, WaitForWritesL());
 	if (iState == EStopped)
 		return;
 	iState = EStopped;
-	TRAPD(error, iCodec->StopL());
+	if (!error)
+		TRAP(error, iCodec->StopL());
 	iPending = EFalse;
 	iStop(iDevice);
 	User::LeaveIfError(error);
+}
+
+TBool CRecordingInput::IsWriting() const {
+	for (TInt i = 0; i < iBuffers->Count(); ++i) {
+		if ((*iBuffers)[i]->iStatus == CRecordingBuffer::EBeingEmptied)
+			return ETrue;
+	}
+	return EFalse;
+}
+
+static TInt SetTimedOut(TAny* aTimedOut) {
+	*static_cast<TBool*>(aTimedOut) = ETrue;
+	return EFalse;
+}
+
+// The sink moves its file position only when a write completes, so the rest of the codec must not overtake a write.
+// A failed write never releases its buffer.
+void CRecordingInput::WaitForWritesL() {
+	if (!IsWriting())
+		return;
+	TBool isTimedOut = EFalse;
+	CPeriodic* timer = CPeriodic::NewL(CActive::EPriorityStandard);
+	CleanupStack::PushL(timer);
+	timer->Start(KWriteTimeoutUs, KWriteTimeoutUs, TCallBack(SetTimedOut, &isTimedOut));
+	TInt error = KErrNone;
+	while (!error && !isTimedOut && IsWriting()) {
+		User::WaitForAnyRequest();
+		CActiveScheduler::RunIfReady(error, CActive::EPriorityIdle);
+	}
+	CleanupStack::PopAndDestroy(timer);
+	User::LeaveIfError(error);
+	if (IsWriting())
+		User::Leave(KErrTimedOut);
 }
 
 void CRecordingInput::BufferToBeEmptied(CBase* aBuffer) {
