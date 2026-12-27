@@ -20,9 +20,6 @@ const TInt KBandLow = 2;
 // EL71 v45 A01A3320 and E71 v45 A01A34DC compare GetAkku(0, 3) strictly against 0xC80.
 const TInt KMinimumStartupMv = 3200;
 
-// preloader89 puts a RAM image at the start of the SDRAM. The NOR flash lies below it.
-const TPhysAddr KRamBase = 0xB0000000;
-
 const TInt KPmWadogPinGpio = GPIO_DSPOUT1;
 const TUint8 KResetRecordType = 1;
 const TUint8 KResetRecordSize = 4;
@@ -112,7 +109,7 @@ void SiemensBoard::Init3() {
 	SiemensEeprom::Init();
 	TInt voltage = SiemensBatteryInit(*iModel->iGaugeProfile);
 	Kern::Printf("Startup: alarm %d, normal boot requires VBAT > %d mV", iAlarmStartup, KMinimumStartupMv);
-	if (Epoc::LinearToPhysical(Epoc::RomHeader().iRomBase) >= KRamBase) {
+	if (Epoc::LinearToPhysical(Epoc::RomHeader().iRomBase) >= KHwRamBase) {
 		Kern::Printf("RAM boot");
 		iStartRequested = ETrue;
 	}

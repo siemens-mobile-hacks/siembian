@@ -12,7 +12,7 @@ import { createTestSim } from "./simStorage.ts";
 
 const RAM_IMAGE = join(ROOT, "build/rom/tests.img");
 const NOR_IMAGE = join(ROOT, "build/simba-tests.bin");
-const HYBRID_IMAGE = join(ROOT, "build/simba-hybrid-rm170-tests-sg2-16m.bin");
+const HYBRID_IMAGE = join(ROOT, "build/simba-hybrid-rm170-tests-sg2.bin");
 const CAMERA_PICTURE = `image:${join(ROOT, "build/hybrid-rm170-tests/camera.png")}`;
 const SIM_STORAGE = join(ROOT, "build/tests-hl-sim.json");
 const LOCKED_SIM = ["--sim-pin1", "1234", "--sim-puk1", "12345678"];

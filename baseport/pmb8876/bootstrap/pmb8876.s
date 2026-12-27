@@ -8,6 +8,7 @@
 
 ;*******************************************************************************
 ; Set up the hardware (BoardInitialiseHardware in C, on a stack in the internal SRAM) and a temporary super page.
+; BoardInitialiseHardware returns its boot data, which starts the CPU page of the super page.
 ; Enter with r12 = ROM header, r14 = return address, no stack.
 ; Leave with r10 = super page (physical address).
 ;*******************************************************************************
@@ -21,10 +22,10 @@ InitialiseHardware	ROUT
 		bl		InitCpu
 
 		mov		r4, r12
-		ldr		r13, =KHwSramBase + KHwSramSize
-		ldr		r5, =KHwBaseEbu
+		ldr		r13, =KHwPhysSram + KHwSramSize
+		ldr		r5, =KHwPhysEbu
 		ldr		r5, [r5, #EBU_ADDRSEL0]
-		ldr		r0, =KHwBootCopy
+		ldr		r0, =KHwPhysBootCopy
 		ldr		r1, =BootstrapSize
 		mov		r2, #0
 CopyBootstrap
@@ -39,18 +40,16 @@ CopyBootstrap
 		add		r3, r0, r1
 		mov		r0, r4
 		blx		r3
-		ldr		r1, =KHwItcm + 0x11
+		ldr		r1, =KHwPhysItcm + 0x11
 		mcr		p15, 0, r1, c9, c1, 1
-		ldr		r1, =KHwDtcm + 0x11
+		ldr		r1, =KHwPhysDtcm + 0x11
 		mcr		p15, 0, r1, c9, c1, 0
-		ldr		r1, =KHwRestartPage
+		ldr		r1, =KHwPhysRestartPage
 		str		r5, [r1]
 		mov		r12, r4
 
-		ldr		r10, =KHwRamBaseAddr + KHwRamSize - 0x2000	; the generic code moves the super page later
-		add		r1, r10, #CpuPageOffset
-		str		r0, [r1]
-		str		r1, [r10, #SSuperPageBase_iMachineData]
+		sub		r10, r0, #CpuPageOffset		; the generic code moves the super page later
+		str		r0, [r10, #SSuperPageBase_iMachineData]
 		ldr		r0, =CFG_HWVD
 		str		r0, [r10, #SSuperPageBase_iActiveVariant]
 		mov		r0, #0
@@ -77,7 +76,7 @@ RestartEntry	ROUT
 		mrs		r1, cpsr
 		orr		r1, r1, #0xC0
 		msr		cpsr_c, r1
-		ldr		r4, =KHwLinRestartPage
+		ldr		r4, =KHwRestartPage
 		ldr		r5, [r4], #4
 		mov		r6, r4
 		adr		r0, ResetFlash
@@ -90,8 +89,8 @@ RestartEntry	ROUT
 		mov		r0, #0
 		mcr		p15, 0, r0, c7, c10, 4
 		mcr		p15, 0, r0, c7, c5, 0
-		ldr		r0, =KHwLinBaseGpio + GPIO_RF_CLK_PIN
-		ldr		r1, =KHwLinBaseEbu
+		ldr		r0, =KHwBaseGpio + GPIO_PIN0 + 4*CFG_FlashResetGpio
+		ldr		r1, =KHwBaseEbu
 		ldr		r2, =KBootBusCon0
 		bx		r4
 
@@ -114,12 +113,12 @@ ResetFlash
 		subs	r3, r3, #1
 		bne		%BT1
 
-		ldr		r1, =KHwLinBaseCgu
+		ldr		r1, =KHwBaseCgu
 		mov		r0, #0
 		str		r0, [r1, #CGU_CON1]
 		str		r0, [r1, #CGU_CON2]
 		str		r0, [r1, #CGU_CON3]
-		ldr		r1, =KHwLinBaseScu
+		ldr		r1, =KHwBaseScu
 		mov		r3, #0
 		bl		SetEndInit
 		mov		r0, #0
@@ -152,21 +151,17 @@ SetEndInit	ROUT
 ResetFlashEnd
 
 ;*******************************************************************************
-; Get the list of RAM banks: the SRAM page tables and the board SDRAM.
+; Get the list of RAM banks from the boot data: the SRAM page tables and the SDRAM.
 ; Enter with r10 = super page, r12 = ROM header, r13 = stack.
 ; Leave with r0 = list of (base, size) pairs ending with a zero size; nothing else modified.
 ;*******************************************************************************
 GetRamBanks	ROUT
-		adr		r0, %FT1
+		ldr		r0, [r10, #SSuperPageBase_iMachineData]
+		add		r0, r0, #TPmb8876BootData_iRamBanks
 		mov		pc, lr
-1
-		DCD		KHwPageDirectory + RAM_VERBATIM, KHwRestartPage - KHwPageDirectory
-		DCD		KHwRamBaseAddr + RAM_VERBATIM, KHwRamSize
-		DCD		0, 0
 
 ;*******************************************************************************
-; Get the list of ROM banks: the whole NOR flash, which SetupRomBank trims to the ROM image (a bank of zero size
-; ends the list).
+; Get the list of ROM banks: one, which SetupRomBank sets to the ROM image (a bank of zero size ends the list).
 ; Enter with r10 = super page, r12 = ROM header, r13 = stack.
 ; Leave with r0 = list of SRomBank entries ending with four zero words; nothing else modified.
 ;*******************************************************************************
@@ -174,11 +169,11 @@ GetRomBanks	ROUT
 		adr		r0, %FT1
 		mov		pc, lr
 1
-		ROM_BANK	KHwRomBaseAddr, KHwRomSize, 0, ROM_WIDTH_16, ERomTypeXIPFlash, 0, 0
+		ROM_BANK	KHwFlashBase, 0x100000, 0, ROM_WIDTH_16, ERomTypeXIPFlash, 0, 0
 		DCD		0, 0, 0, 0
 
 ;*******************************************************************************
-; Get the list of I/O mappings, made from KPrimaryIOBase in this order (see pmb8876.inc).
+; Get the list of I/O mappings, see pmb8876_map.h.
 ; Enter with r10 = super page, r12 = ROM header, r13 = stack.
 ; Leave with r0 = list of HW_MAPPING entries ending with a zero word; nothing else modified.
 ;*******************************************************************************
@@ -186,35 +181,35 @@ GetHwBanks	ROUT
 		adr		r0, %FT1
 		mov		pc, lr
 1
-		HW_MAPPING	KHwBaseUsart0,	1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseVic,		1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseTpu,		1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseGpio,	1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseScu,		1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseDmac,	1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseDif,		9,	HW_MULT_4K
-		HW_MAPPING	KHwBaseKeypad,	1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseI2c,		13,	HW_MULT_4K
-		HW_MAPPING	KHwBaseUsart1,	1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseRtc,		1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseCgu,		1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseEbu,		1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseTpuRam,	1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseMmci,	2,	HW_MULT_4K
-		HW_MAPPING	KHwBaseAdc,		1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseDsp,		3,	HW_MULT_4K
-		HW_MAPPING	KHwBaseSim,		1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseStm,		1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseCapcom0,	1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseCapcom1,	1,	HW_MULT_4K
-		HW_MAPPING	KHwSramBase,	2,	HW_MULT_4K
-		HW_MAPPING	KHwRestartPage,	1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseSccu,	1,	HW_MULT_4K
-		HW_MAPPING	KHwSleepPage,	1,	HW_MULT_4K
-		HW_MAPPING	KHwNorPage,		1,	HW_MULT_4K
-		HW_MAPPING	KHwItcm,		2,	HW_MULT_4K
-		HW_MAPPING	KHwBootCopy,	1,	HW_MULT_4K
-		HW_MAPPING	KHwBaseUsb,		1,	HW_MULT_4K
+		HW_MAPPING_EXT2	KHwPhysUsart0,	1,	HW_MULT_4K, KHwBaseUsart0
+		HW_MAPPING_EXT2	KHwPhysVic,		1,	HW_MULT_4K, KHwBaseVic
+		HW_MAPPING_EXT2	KHwPhysTpu,		1,	HW_MULT_4K, KHwBaseTpu
+		HW_MAPPING_EXT2	KHwPhysGpio,	1,	HW_MULT_4K, KHwBaseGpio
+		HW_MAPPING_EXT2	KHwPhysScu,		1,	HW_MULT_4K, KHwBaseScu
+		HW_MAPPING_EXT2	KHwPhysDmac,	1,	HW_MULT_4K, KHwBaseDmac
+		HW_MAPPING_EXT2	KHwPhysDif,		9,	HW_MULT_4K, KHwBaseDif
+		HW_MAPPING_EXT2	KHwPhysKeypad,	1,	HW_MULT_4K, KHwBaseKeypad
+		HW_MAPPING_EXT2	KHwPhysI2c,		13,	HW_MULT_4K, KHwBaseI2c
+		HW_MAPPING_EXT2	KHwPhysUsart1,	1,	HW_MULT_4K, KHwBaseUsart1
+		HW_MAPPING_EXT2	KHwPhysRtc,		1,	HW_MULT_4K, KHwBaseRtc
+		HW_MAPPING_EXT2	KHwPhysCgu,		1,	HW_MULT_4K, KHwBaseCgu
+		HW_MAPPING_EXT2	KHwPhysEbu,		1,	HW_MULT_4K, KHwBaseEbu
+		HW_MAPPING_EXT2	KHwPhysTpuRam,	1,	HW_MULT_4K, KHwBaseTpuRam
+		HW_MAPPING_EXT2	KHwPhysMmci,	2,	HW_MULT_4K, KHwBaseMmci
+		HW_MAPPING_EXT2	KHwPhysAdc,		1,	HW_MULT_4K, KHwBaseAdc
+		HW_MAPPING_EXT2	KHwPhysDsp,		3,	HW_MULT_4K, KHwBaseDsp
+		HW_MAPPING_EXT2	KHwPhysSim,		1,	HW_MULT_4K, KHwBaseSim
+		HW_MAPPING_EXT2	KHwPhysStm,		1,	HW_MULT_4K, KHwBaseStm
+		HW_MAPPING_EXT2	KHwPhysCapcom0,	1,	HW_MULT_4K, KHwBaseCapcom0
+		HW_MAPPING_EXT2	KHwPhysCapcom1,	1,	HW_MULT_4K, KHwBaseCapcom1
+		HW_MAPPING_EXT2	KHwPhysSram,	2,	HW_MULT_4K, KHwBaseSram
+		HW_MAPPING_EXT2	KHwPhysRestartPage,	1,	HW_MULT_4K, KHwRestartPage
+		HW_MAPPING_EXT2	KHwPhysSccu,	1,	HW_MULT_4K, KHwBaseSccu
+		HW_MAPPING_EXT2	KHwPhysSleepPage,	1,	HW_MULT_4K, KHwSleepPage
+		HW_MAPPING_EXT2	KHwPhysNorPage,		1,	HW_MULT_4K, KHwNorPage
+		HW_MAPPING_EXT2	KHwPhysItcm,		2,	HW_MULT_4K, KHwItcm
+		HW_MAPPING_EXT2	KHwPhysBootCopy,	1,	HW_MULT_4K, KHwClockPage
+		HW_MAPPING_EXT2	KHwPhysUsb,		1,	HW_MULT_4K, KHwBaseUsb
 		DCD		0
 
 ;*******************************************************************************
@@ -226,13 +221,14 @@ SetupRamBank	ROUT
 		mov		pc, lr
 
 ;*******************************************************************************
-; ROM bank sizing: the bank holds exactly the ROM image, so its size comes from the ROM header.
+; ROM bank sizing: the bank holds exactly the ROM image.
 ; Enter with r11 = SRomBank of the bank, or 0 for the preliminary call; r10, r12, r13 as usual.
-; Leave with the SRomBank size updated; r1 modified.
+; Leave with the SRomBank base and size updated; r1 modified.
 ;*******************************************************************************
 SetupRomBank	ROUT
 		cmp		r11, #0
 		moveq	pc, lr
+		str		r12, [r11, #SRomBank_iBase]
 		ldr		r1, [r12, #TRomHeader_iRomSize]
 		str		r1, [r11, #SRomBank_iSize]
 		mov		pc, lr
@@ -263,7 +259,7 @@ BoardAlloc	ROUT
 		cmp		r2, #BMA_Init
 		beq		InitSramTables
 		cmp		r2, #BMA_PageDirectory
-		ldreq	r0, =KHwPageDirectory
+		ldreq	r0, =KHwPhysPageDirectory
 		moveq	pc, lr
 		cmp		r2, #BMA_PageTable
 		beq		AllocSramTable
@@ -272,11 +268,11 @@ BoardAlloc	ROUT
 ; AllocAndMap keeps the next linear address in r5. Preserve EKA's stack guards.
 		ldr		r0, =KExcptStacksLinearBase + KPageSize
 		cmp		r5, r0
-		ldreq	r0, =KHwDtcm
+		ldreq	r0, =KHwPhysDtcm
 		moveq	pc, lr
 		add		r0, r0, #2*KPageSize
 		cmp		r5, r0
-		ldreq	r0, =KHwDtcm + KPageSize
+		ldreq	r0, =KHwPhysDtcm + KPageSize
 		moveq	pc, lr
 		b		HandleAllocRequest
 
@@ -288,8 +284,8 @@ InitSramTables
 		bl		HandleAllocRequest
 		str		r3, [r10, #SSuperPageBase_iRamBootData]
 		ldr		r1, [r10, #SSuperPageBase_iMachineData]
-		ldr		r0, =KHwPageTables
-		str		r0, [r1, #KNextTablePage]
+		ldr		r0, =KHwPhysPageTables
+		str		r0, [r1, #TPmb8876BootData_iNextPageTable]
 		ldmfd	sp!, {r1, r3, pc}
 
 ; MapSingleEntry passes the remaining mapping size in r3. Only spill full
@@ -302,14 +298,14 @@ AllocSramTable
 		tst		r3, #0xC00
 		bne		DefaultTable
 		ldr		r4, [r10, #SSuperPageBase_iMachineData]
-		ldr		r3, [r4, #KNextTablePage]
+		ldr		r3, [r4, #TPmb8876BootData_iNextPageTable]
 		cmp		r0, #0x400000
-		ldrlo	r0, =KHwRestartPage
-		ldrhs	r0, =KHwRestartPage - 3*KPageSize
+		ldrlo	r0, =KHwPhysRestartPage
+		ldrhs	r0, =KHwPhysRestartPage - 3*KPageSize
 		cmp		r3, r0
 		bhs		DefaultTable
 		add		r0, r3, #KPageSize
-		str		r0, [r4, #KNextTablePage]
+		str		r0, [r4, #TPmb8876BootData_iNextPageTable]
 		add		r0, r3, #0x400
 		str		r0, [r1, #SAllocData_iNextPageTable]
 		mov		r0, r3
@@ -322,7 +318,7 @@ DefaultTable
 ; MapSingleSmallPage combines r1 with the returned permissions.
 BoardPte	ROUT
 		cmp		r2, #BTP_Vector
-		ldreq	r1, =KHwItcm
+		ldreq	r1, =KHwPhysItcm
 		b		GetPteValue
 
 ; Copy the kernel vector page through the writable ITCM alias.
@@ -332,7 +328,7 @@ BoardPte	ROUT
 FinalInitialise	ROUT
 		stmfd	sp!, {r0-r4, lr}
 		ldr		r0, [r11, #TRomImageHeader_iCodeAddress]
-		ldr		r1, =KHwLinItcm
+		ldr		r1, =KHwItcm
 		add		r2, r1, #KPageSize
 1
 		ldr		r3, [r0], #4
@@ -345,8 +341,8 @@ FinalInitialise	ROUT
 
 ; Extend PT0 with the remaining SRAM pages for the kernel L2 allocator.
 		ldr		r0, [r10, #SSuperPageBase_iMachineData]
-		ldr		r1, [r0, #KNextTablePage]
-		ldr		r3, =KHwRestartPage
+		ldr		r1, [r0, #TPmb8876BootData_iNextPageTable]
+		ldr		r3, =KHwPhysRestartPage
 		subs	r3, r3, r1
 		beq		TablesReady
 		mov		r0, #KPageTableBase
@@ -372,7 +368,7 @@ DoWriteC	ROUT
 	IF	CFG_DebugBootRom
 		stmfd	sp!, {r0-r3, r12, lr}
 		mov		r1, r0
-		GET_ADDRESS	r0, KHwBaseUsart0, KHwLinBaseUsart0
+		GET_ADDRESS	r0, KHwPhysUsart0, KHwBaseUsart0
 		bl		Pmb8876WriteDebugChar
 		ldmfd	sp!, {r0-r3, r12, pc}
 	ELSE

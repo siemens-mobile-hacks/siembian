@@ -11,8 +11,8 @@ case "$*" in
 	--e2e) e2e=yes ;;
 	*) echo "usage: tools/build-hybrid.sh [--tests | --e2e]" >&2; exit 1 ;;
 esac
-if [ "$(cat build/bootstrap/board 2>/dev/null)" != "$IMAGE_NAME" ]; then
-	echo "build/bootstrap/bootstrap.bin is not built for $IMAGE_NAME: run tools/build-bootstrap.sh first" >&2
+if [ "$(cat build/bootstrap/board 2>/dev/null)" != "$VARIANT" ]; then
+	echo "build/bootstrap/bootstrap.bin is not built for $VARIANT: run tools/build-bootstrap.sh first" >&2
 	exit 1
 fi
 if [ ! -f "${SIMBA_BASE_FULLFLASH:-}" ]; then
@@ -94,6 +94,6 @@ python3 tools/romlink.py "$DONOR/core.rom" "$OUT/ours.img" "$OUT/hybrid.img" --r
 	--share drtaeabi.dll "$COMPSUPP/drtaeabiu.def" "$COMPSUPP/drtaeabi_gcceu.def" \
 	--rename-donor MP3AudioPlayControllerPlugin.dll NokiaMp3Controller.dll
 python3 tools/check-devsound-image.py "$OUT/hybrid.img"
-flash="build/simba-$NAME-$IMAGE_NAME.bin"
+flash="build/simba-$NAME-$VARIANT.bin"
 python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/hybrid.img" "$flash" --rom-size "$ROM_SIZE"
 echo "built $flash"

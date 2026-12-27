@@ -16,39 +16,6 @@ void Pmb8876StopWatchdog() {
 	SCU_WDTCON0 = keep | SCU_WDTCON0_WDTHPW1 | SCU_WDTCON0_WDTLCK | SCU_WDTCON0_ENDINIT;
 }
 
-// The window of an EBU chip select is 2^(27 - MASK) bytes
-static TUint32 EbuAddrSelMask(TUint32 aSize) {
-	TUint32 mask = 27;
-	while (aSize > 1) {
-		aSize >>= 1;
-		mask--;
-	}
-	return mask;
-}
-
-void Pmb8876StartFlash(TUint32 aChipSelect, TUint32 aBase, TUint32 aSize, TUint32 aBusCon) {
-	EBU_ADDRSEL(aChipSelect) = aBase | (EbuAddrSelMask(aSize) << EBU_ADDRSEL_MASK_SHIFT) | EBU_ADDRSEL_REGENAB;
-	EBU_BUSCON(aChipSelect) = aBusCon;
-}
-
-// SDRAM chips of the boards differ in geometry: when the first word does not survive a write 0x200 bytes further
-// on, the chip needs aAltControl
-void Pmb8876StartSdram(TUint32 aBase, TUint32 aSize, TUint32 aBusCon, TUint32 aRefresh, TUint32 aMode,
-	TUint32 aControl, TUint32 aAltControl) {
-	EBU_CON |= EBU_CON_SDCMSEL | EBU_CON_BUSCLK_LMB_DIV2;
-	EBU_ADDRSEL(1) = aBase | (EbuAddrSelMask(aSize) << EBU_ADDRSEL_MASK_SHIFT) | EBU_ADDRSEL_REGENAB;
-	EBU_BUSCON(1) = aBusCon;
-	EBU_SDRMREF(0) = aRefresh;
-	EBU_SDRMCON(0) = aControl;
-	EBU_SDRMOD(0) = aMode;
-
-	volatile TUint16* sdram = reinterpret_cast<volatile TUint16*>(aBase);
-	sdram[0] = 0x5555;
-	sdram[0x100] = 0xCAFE;
-	if (sdram[0] != 0x5555)
-		EBU_SDRMCON(0) = aAltControl;
-}
-
 // CLK48M_CLKSEL 1 has no name in the register header
 void Pmb8876StartPll() {
 	TUint32 osc = CGU_OSC;

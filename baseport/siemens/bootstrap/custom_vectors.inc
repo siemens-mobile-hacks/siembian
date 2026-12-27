@@ -1,4 +1,5 @@
-		INCLUDE	pmb8876.inc
+; the bootcore, BCORE and EELITE keep the first 512 KB of the NOR flash
+KHwRomBaseAddr		EQU	0xA0080000
 
 		B	ResetEntry
 

@@ -12,7 +12,7 @@ struct TNorCommand {
 	TInt iWords;
 	TUint16 iSetup;
 	TUint16 iConfirm;
-	volatile TUint32* iBusCon;
+	volatile TUint32* iBusCon;	// set by RunNorCommand
 };
 
 enum TNorFlashCommand {
@@ -28,8 +28,8 @@ enum TNorFlashCommand {
 const TUint16 KNorStatusReady = 0x80;
 const TUint16 KNorStatusErrors = 0x3A;
 
-// Pmb8876Assp::RunNorCommand runs a command from SRAM with the flash write-enabled in the EBU and interrupts masked,
-// and waits in WFI while the flash is busy; before interrupts run, the program or erase is suspended, so any code may
-// read the flash meanwhile, its own bank too. It returns the flash status.
+// Pmb8876Assp::RunNorCommand runs a command from SRAM through the write region of the flash (pmb8876_boot.h) with
+// interrupts masked, and waits in WFI while the flash is busy; before interrupts run, the program or erase is suspended,
+// so any code may read the flash meanwhile, its own bank too. It returns the flash status.
 
 #endif

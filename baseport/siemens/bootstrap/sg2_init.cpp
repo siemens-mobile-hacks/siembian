@@ -1,14 +1,8 @@
 #include <pmb8876_init.h>
-#include BOARD_HEADER
+#include <siemens_boot.h>
 
-const TUint32 KEl71FlashBusCon = 0x80502600;
-
-const TUint32 KEl71SdramBusCon = 0x30720200;
-const TUint32 KEl71SdramRefresh = 0x00000019;
-const TUint32 KEl71SdramMode = 0x00000023;
-const TUint32 KEl71SdramControl = 0x208D1070;
-const TUint32 KEl71SdramAltControl = 0x00891C70;
-const TUint32 KEl71SdramTimings = 0x00D7A870;
+// The SDRAM settings of the firmware of all Siemens phones on PMB8876
+const TSdramTimings KSdramTimings = {28, 38, 38, 86, 9, 15385};
 
 const TUint32 KEl71DebugBaudRate = 115200;
 const TUint32 KPreloaderBaudRate = 1625000;
@@ -16,28 +10,36 @@ const TUint32 KPreloaderBaudRate = 1625000;
 const TUint32 KStmRmc = 26;
 const TUint32 KStmRmc2 = KHwBootFpi2Hz / 1000000 - KStmRmc;
 
-// preloader89 has already set up the SDRAM geometry.
-static void TunePreloaderSdram() {
-	TUint32 timings = EBU_SDRMCON_CRP | EBU_SDRMCON_CRCD | EBU_SDRMCON_CRC | EBU_SDRMCON_CRCE;
-	EBU_SDRMCON(0) = (EBU_SDRMCON(0) & ~timings) | (KEl71SdramTimings & timings);
-	EBU_SDRMREF(0) = (EBU_SDRMREF(0) & ~EBU_SDRMREF_REFRESHC) | KEl71SdramRefresh;
+const TUint32 KCpuPageSize = 0x1000;
+const TUint32 KRamVerbatim = 1;
+
+static TPmb8876RamBank VerbatimBank(TUint32 aBase, TUint32 aSize) {
+	TPmb8876RamBank bank = {aBase | KRamVerbatim, aSize};
+	return bank;
 }
 
-TUint32 BoardInitialiseHardware(TUint32 aRomAddress) {
+// preloader89 has already set up the SDRAM and put the image there
+TPmb8876BootData* BoardInitialiseHardware(TUint32 aRomAddress) {
 	// The preloader stops the watchdog, and a second password access to it would reset the phone.
-	bool fromPreloader = aRomAddress >= KHwRamBaseAddr;
+	bool fromPreloader = aRomAddress >= KHwRamBase;
 	if (!fromPreloader)
 		Pmb8876StopWatchdog();
-	Pmb8876StartFlash(0, KHwFlashBaseAddr, KHwFlashSize, KEl71FlashBusCon);
+	TUint32 ramSize = fromPreloader ? Pmb8876SdramSize() : Pmb8876ProbeSdram();
+	while (ramSize == 0)
+		;
+	TSiemensBootData& boot = *reinterpret_cast<TSiemensBootData*>(KHwRamBase + ramSize - KCpuPageSize);
+	boot.iSoc.iRamBanks[0] = VerbatimBank(KHwPhysPageDirectory, KHwPhysRestartPage - KHwPhysPageDirectory);
+	boot.iSoc.iRamBanks[1] = VerbatimBank(KHwRamBase, ramSize);
+	boot.iSoc.iRamBanks[2].iSize = 0;
+	Pmb8876FindFlash(boot.iSoc);
+
 	if (fromPreloader) {
-		TunePreloaderSdram();
 		while (USART_FSTAT(USART0) & USART_FSTAT_TXFFL)
 			;
-	} else {
-		Pmb8876StartSdram(KHwRamBaseAddr, KHwRamSize, KEl71SdramBusCon, KEl71SdramRefresh, KEl71SdramMode,
-			KEl71SdramControl, KEl71SdramAltControl);
 	}
 	Pmb8876StartPll();
+	Pmb8876SetSdramTimings(KSdramTimings);
+	Pmb8876SetFlashTimings(boot.iSoc);
 	STM_CLC = (KStmRmc << MOD_CLC_RMC_SHIFT) | (KStmRmc2 << STM_CLC_RMC2_SHIFT);
 
 	if (fromPreloader) {
@@ -48,7 +50,7 @@ TUint32 BoardInitialiseHardware(TUint32 aRomAddress) {
 		if (needsOutput || !(SCU_RST_SR & (SCU_RST_SR_HDRST | SCU_RST_SR_SFTRST)))
 			GPIO_PIN(GPIO_DSPOUT1) = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_HIGH;
 	}
-	TUint32 watchdogTime = STM_TIM0;
+	boot.iWatchdogTime = STM_TIM0;
 	Pmb8876StartDebugUart(fromPreloader ? KPreloaderBaudRate : KEl71DebugBaudRate);
-	return watchdogTime;
+	return &boot.iSoc;
 }

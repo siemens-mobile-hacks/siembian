@@ -2,14 +2,10 @@
 #define __SIEMENS_BOARD_H__
 
 #include <pmb8876_assp.h>
+#include "siemens_boot.h"
 #include "siemens_wadog.h"
 
 const TUint KNorChipSelect = 0;
-const TPhysAddr KNorBase = 0xA0000000;
-
-struct TSiemensBootData {
-	TUint32 iWatchdogTime;
-};
 
 struct TGaugeProfile;
 struct TPasicConfig;

@@ -30,14 +30,14 @@ The kernel build extracts the Siemens MIDI bank and synthesis tables from
 checks the firmware identity and table hashes before writing generated
 includes under `build/epoc32/include`.
 
-TextShell output is `build/simba-sg2-16m.bin`.
+TextShell output is `build/simba-sg2.bin`.
 
 The SG2 bootstrap reserves the first 64 KiB of the ROM.
 The built fullflash keeps the model and vendor names of `SIMBA_BASE_FULLFLASH`, by which the emulator detects the phone.
 Its firmware version is 00.
 The Siemens v2.0 table provides the read-only BKEY callback for EL71 and E71.
 Bootcore handles authorization. The write service remains unavailable.
-Run `python3 tools/check-bootcore.py build/simba-sg2-16m.bin`
+Run `python3 tools/check-bootcore.py build/simba-sg2.bin`
 to check the entry point, table and directory placement in a fullflash.
 The same check accepts SG2 hybrid images and EL71 firmware slices
 starting at 0xA0080000. A layout pass does not establish that the phone
@@ -156,7 +156,7 @@ tools/build-hybrid.sh
 
 The RM-170 image uses Simba DevSound. The build recompiles DSP and
 ISI drivers under `build/hybrid-rm170` and verifies the linked audio
-components. It writes `build/simba-hybrid-rm170-sg2-16m.bin`.
+components. It writes `build/simba-hybrid-rm170-sg2.bin`.
 After a change of the DSP or ISI exports, refresh their import libraries
 first:
 
@@ -302,7 +302,7 @@ the patch version afterwards.
 To attach a peer to a normal E50 hybrid, expose the controller over USB/IP.
 
 ```sh
-BOARD=siemens-el71 tools/run.sh build/simba-hybrid-rm170-sg2-16m.bin stdio --bt-usb-ip 127.0.0.1:33415
+BOARD=siemens-el71 tools/run.sh build/simba-hybrid-rm170-sg2.bin stdio --bt-usb-ip 127.0.0.1:33415
 ```
 
 The H4 writer accepts up to 32 packets including the active write. It returns

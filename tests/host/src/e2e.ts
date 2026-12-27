@@ -6,7 +6,7 @@ import { Phone } from "./Phone.ts";
 import type { Scenario } from "./Scenario.ts";
 import { ROOT } from "./paths.ts";
 
-const IMAGE = join(ROOT, "build/simba-hybrid-rm170-e2e-sg2-16m.bin");
+const IMAGE = join(ROOT, "build/simba-hybrid-rm170-e2e-sg2.bin");
 const SCENARIOS = join(ROOT, "tests/host/e2e");
 const RUNS = join(ROOT, "build/e2e");
 const PREPARED_IMAGE = join(RUNS, "prepared.bin");

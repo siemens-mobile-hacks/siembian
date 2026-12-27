@@ -4,7 +4,9 @@
 typedef unsigned char TUint8;
 typedef unsigned short TUint16;
 typedef unsigned int TUint32;
+typedef int TInt;
 typedef unsigned int TUint;
+typedef bool TBool;
 typedef unsigned long long TUint64;
 
 #include "bitops.h"

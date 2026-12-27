@@ -18,6 +18,14 @@ void Pmb8876NorInit() {
 		Kern::Fault("NorCode", size);
 	memcpy(reinterpret_cast<TAny*>(KHwNorPage), code, size);
 	Cache::IMB_Range(KHwNorPage, size);
+
+	const TPmb8876BootData& boot = Pmb8876Assp::BootData();
+	for (TUint i = 0; i < boot.iFlashCount; ++i) {
+		const TPmb8876FlashChip& chip = boot.iFlash[i];
+		Kern::Printf("Flash: CS%d %04X:%X, %d MB at %08X, %s", chip.iChipSelect, chip.iManufacturer, chip.iDevice,
+			chip.iSize >> 20, chip.iBase, chip.iIsBurst ? "burst" : "asynchronous");
+	}
+	Kern::Printf("SDRAM: %d MB", boot.iRamBanks[1].iSize >> 20);
 }
 
 // The size of the EBU window over the NOR flash, as the bootstrap set it to the flash
@@ -26,7 +34,9 @@ EXPORT_C TUint32 Pmb8876Assp::NorFlashSize(TUint aChipSelect) {
 	return 1u << (27 - mask);
 }
 
-EXPORT_C TUint16 Pmb8876Assp::RunNorCommand(TNorCommand& aCommand) {
+EXPORT_C TUint16 Pmb8876Assp::RunNorCommand(TUint aChipSelect, TNorCommand& aCommand) {
+	TUint region = aChipSelect + KFlashWriteRegion;
+	aCommand.iBusCon = region == KEmuRegion ? &EBU_EMUBC : &EBU_BUSCON(region);
 	TNorFlashRun run = reinterpret_cast<TNorFlashRun>(KHwNorPage);
 	return run(&aCommand);
 }
@@ -38,8 +48,7 @@ static void ReadWords(TUint aChipSelect, TLinAddr aAddress, TNorFlashCommand aMo
 	command.iWords = aWords;
 	command.iSetup = aMode;
 	command.iConfirm = 0;
-	command.iBusCon = &EBU_BUSCON(aChipSelect);
-	Pmb8876Assp::RunNorCommand(command);
+	Pmb8876Assp::RunNorCommand(aChipSelect, command);
 }
 
 // The word address of protection register 1, or 0 when the flash reports none

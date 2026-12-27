@@ -54,6 +54,10 @@ EXPORT_C void Pmb8876Assp::Init1() {
 	TPU_SRC(0) = MOD_SRC_CLRR | MOD_SRC_SRE;
 }
 
+EXPORT_C const TPmb8876BootData& Pmb8876Assp::BootData() {
+	return *reinterpret_cast<const TPmb8876BootData*>(Kern::SuperPage().iMachineData);
+}
+
 EXPORT_C void Pmb8876Assp::Init3() {
 	iAlarmStartup = Pmb8876RtcAlarmStartup();
 	iTimerQ = static_cast<NTimerQ*>(NTimerQ::TimerAddress());

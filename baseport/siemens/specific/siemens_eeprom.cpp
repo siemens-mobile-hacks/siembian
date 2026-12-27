@@ -1,5 +1,6 @@
 #include <kernel/kernel.h>
 #include <platform.h>
+#include <pmb8876_map.h>
 #include <siemens_board.h>
 #include <siemens_eeprom.h>
 
@@ -59,7 +60,7 @@ static TInt PartitionCount;
 
 static TInt MapFlash(TUint32 aOffset, TInt aSize, DPlatChunkHw*& aChunk) {
 	NKern::ThreadEnterCS();
-	TInt r = DPlatChunkHw::New(aChunk, KNorBase + aOffset, aSize, EMapAttrSupRo | EMapAttrFullyBlocking);
+	TInt r = DPlatChunkHw::New(aChunk, KHwFlashBase + aOffset, aSize, EMapAttrSupRo | EMapAttrFullyBlocking);
 	NKern::ThreadLeaveCS();
 	return r;
 }
@@ -88,19 +89,19 @@ static TPartitionType HeaderType(const TUint8* aHeader) {
 
 static void AddPartition(TUint32 aOffset, TPartitionType aType) {
 	if (PartitionCount == KMaxPartitions) {
-		Kern::Printf("EEPROM: more than %d partitions, %08X skipped", KMaxPartitions, KNorBase + aOffset);
+		Kern::Printf("EEPROM: more than %d partitions, %08X skipped", KMaxPartitions, KHwFlashBase + aOffset);
 		return;
 	}
 	DPlatChunkHw* chunk;
 	TInt r = MapFlash(aOffset, KPartitionSize, chunk);
 	if (r != KErrNone) {
-		Kern::Printf("EEPROM: partition %08X not mapped: %d", KNorBase + aOffset, r);
+		Kern::Printf("EEPROM: partition %08X not mapped: %d", KHwFlashBase + aOffset, r);
 		return;
 	}
 	Partitions[PartitionCount].iBase = reinterpret_cast<const TUint8*>(chunk->LinearAddress());
 	Partitions[PartitionCount].iType = aType;
 	++PartitionCount;
-	Kern::Printf("EEPROM: %s at %08X", aType == EPartitionEeLite ? "EELITE" : "EEFULL", KNorBase + aOffset);
+	Kern::Printf("EEPROM: %s at %08X", aType == EPartitionEeLite ? "EELITE" : "EEFULL", KHwFlashBase + aOffset);
 }
 
 void SiemensEeprom::Init() {

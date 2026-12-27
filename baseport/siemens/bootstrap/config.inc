@@ -4,5 +4,7 @@
 	GBLL	CFG_CustomVectors
 
 	INIT_NUMERIC_CONSTANT	CFG_HWVD, 0x09880001
+; GPIO_RF_CLK drives the reset input of the flash
+	INIT_NUMERIC_CONSTANT	CFG_FlashResetGpio, 59
 
 	END

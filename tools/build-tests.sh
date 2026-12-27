@@ -5,8 +5,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 . tools/board.sh
-if [ "$IMAGE_NAME" != sg2-16m ] || [ "$(cat build/bootstrap/board 2>/dev/null)" != "$IMAGE_NAME" ]; then
-	echo "the test image needs build/bootstrap built for sg2-16m: run tools/build-bootstrap.sh first" >&2
+if [ "$VARIANT" != sg2 ] || [ "$(cat build/bootstrap/board 2>/dev/null)" != "$VARIANT" ]; then
+	echo "the test image needs build/bootstrap built for sg2: run tools/build-bootstrap.sh first" >&2
 	exit 1
 fi
 if [ ! -f "${SIMBA_BASE_FULLFLASH:-}" ]; then

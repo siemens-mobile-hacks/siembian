@@ -4,8 +4,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 . tools/board.sh
-if [ "$(cat build/bootstrap/board 2>/dev/null)" != "$IMAGE_NAME" ]; then
-	echo "build/bootstrap/bootstrap.bin is not built for $IMAGE_NAME: run tools/build-bootstrap.sh first" >&2
+if [ "$(cat build/bootstrap/board 2>/dev/null)" != "$VARIANT" ]; then
+	echo "build/bootstrap/bootstrap.bin is not built for $VARIANT: run tools/build-bootstrap.sh first" >&2
 	exit 1
 fi
 if [ ! -f "${SIMBA_BASE_FULLFLASH:-}" ]; then

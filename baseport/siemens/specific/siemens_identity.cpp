@@ -1,4 +1,5 @@
 #include <kernel/kernel.h>
+#include <pmb8876_map.h>
 #include <siemens_board.h>
 #include <identity.h>
 
@@ -21,7 +22,7 @@ static TInt LuhnCheckDigit(const TDesC8& aDigits) {
 
 EXPORT_C TInt DeviceIdentity::GetImei(TDes8& aImei) {
 	TUint16 words[KImeiWords];
-	TInt r = Pmb8876Assp::ReadNorUserOtp(KNorChipSelect, KNorBase, words, KImeiWords);
+	TInt r = Pmb8876Assp::ReadNorUserOtp(KNorChipSelect, KHwFlashBase, words, KImeiWords);
 	if (r != KErrNone)
 		return r;
 

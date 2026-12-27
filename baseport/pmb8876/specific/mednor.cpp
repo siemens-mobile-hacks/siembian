@@ -181,8 +181,7 @@ TUint16 DMediaDriverNor::Run(TUint32 aOffset, TUint16 aSetup, TUint16 aConfirm, 
 	command.iWords = aWords;
 	command.iSetup = aSetup;
 	command.iConfirm = aConfirm;
-	command.iBusCon = &EBU_BUSCON(iArea.iChipSelect);
-	return Pmb8876Assp::RunNorCommand(command);
+	return Pmb8876Assp::RunNorCommand(iArea.iChipSelect, command);
 }
 
 // Every block is locked from power-up
