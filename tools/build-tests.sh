@@ -1,6 +1,7 @@
 #!/bin/sh
 # Build the low-level test image: TextShell with every test of tests/ll and the runner that starts them. The image
-# build/rom/tests.img starts from RAM; the fullflash build/simba-tests.bin holds the same image for a start from NOR.
+# build/rom/tests.img starts from RAM; the fullflash build/simba-tests.bin holds the same files for a start from NOR. C:
+# begins after the ROM, so a filler keeps it small enough for a test to format.
 # Build the bootstrap, the kernel and the user side first.
 set -eu
 cd "$(dirname "$0")/.."
@@ -54,7 +55,13 @@ data= $ROM/tests.txt \\tests\\tests.txt
 data= $ROM/autoexec.bat \\autoexec.bat
 END
 } > "$ROM/tests.oby"
+truncate -s $((ROM_SIZE - RAM_ROM_SIZE)) "$ROM/filler.bin"
+{
+	sed -e "s|^romname=.*|romname=$ROM/tests-nor.img|" -e "s/^romsize=.*/romsize=$ROM_SIZE/" "$ROM/tests.oby"
+	echo "data= $ROM/filler.bin \\tests\\filler.bin"
+} > "$ROM/tests-nor.oby"
 build/hosttools/rombuild -logfile="$ROM/tests.log" "$ROM/tests.oby"
-python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$ROM/tests.img" build/simba-tests.bin \
+build/hosttools/rombuild -logfile="$ROM/tests-nor.log" "$ROM/tests-nor.oby"
+python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$ROM/tests-nor.img" build/simba-tests.bin \
 	--rom-size "$ROM_SIZE"
 echo "built $ROM/tests.img and build/simba-tests.bin"

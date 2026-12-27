@@ -101,13 +101,17 @@ GLDEF_C TInt E32Main() {
 	RFs fs;
 	Tap::Equal(fs.Connect(), KErrNone, "connect to the file server");
 	TInt r = TestDrive::Mount(fs, _L("sieffs"), _L("SieFfs"), EDriveF);
-	Tap::Check(r == KErrNone || r == KErrCorrupt, "attach the file system");
-	r = TestDrive::Format(fs, KRoot);
-	Tap::Equal(r, KErrNone, "format the volume");
-	if (r == KErrNone) {
-		TestReplace(fs);
-		TestBigFile(fs);
-		TestLongPath(fs);
+	if (HostLink::StartsFromFlash()) {
+		Tap::Equal(r, KErrCorrupt, "the volumes of the phone's firmware are not mounted");
+		r = TestDrive::Format(fs, KRoot);
+		Tap::Equal(r, KErrNone, "format the volume");
+		if (r == KErrNone) {
+			TestReplace(fs);
+			TestBigFile(fs);
+			TestLongPath(fs);
+		}
+	} else {
+		Tap::Equal(r, KErrNotSupported, "a ROM in RAM leaves the flash to the phone's firmware");
 	}
 	fs.Close();
 	delete cleanup;

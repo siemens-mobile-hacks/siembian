@@ -9,11 +9,14 @@ _LIT(KNorPddName, "Media.Nor");
 _LIT(KNorDriveName, NOR_DRIVENAME);
 static const TInt KNorDriveNumbers[NOR_DRIVECOUNT] = {NOR_DRIVELIST};
 const TInt KNorCopySize = 1024;
-// CFI query words (JESD68): "QRY", the primary command set and the write buffer size as a power of 2
-const TInt KCfiWords = 0x2C;
+// CFI query words (JESD68): "QRY", the primary command set, the write buffer size as a power of 2, the number of erase
+// regions and for the first one its block size in units of 256 bytes
+const TInt KCfiWords = 0x31;
 const TInt KCfiQry = 0x10;
 const TInt KCfiCommandSet = 0x13;
 const TInt KCfiWriteBufferSize = 0x2A;
+const TInt KCfiEraseRegions = 0x2C;
+const TInt KCfiEraseBlockSize = 0x2F;
 const TUint16 KCfiIntelExtended = 0x0001;
 const TUint16 KCfiIntelStandard = 0x0003;
 const TUint16 KCfiIntelPerformance = 0x0200;
@@ -35,13 +38,14 @@ public:
 class DMediaDriverNor : public DMediaDriver {
 public:
 	DMediaDriverNor(TInt aMediaId);
-	TInt DoCreate();
+	void DoCreate();
 	virtual TInt Request(TLocDrvRequest& aRequest);
 	virtual void Disconnect(DLocalDrive* aLocalDrive, TThreadMessage* aMsg);
 	virtual TInt PartitionInfo(TPartitionInfo& aInfo);
 	virtual void NotifyPowerDown();
 	virtual void NotifyEmergencyPowerDown();
 private:
+	TInt OpenArea();
 	TInt Caps(TLocDrvRequest& aRequest);
 	TInt Read(TLocDrvRequest& aRequest);
 	TInt Write(TLocDrvRequest& aRequest);
@@ -54,6 +58,7 @@ private:
 	TNorArea iArea;
 	DPlatChunkHw* iChunk;
 	TLinAddr iBase;
+	TInt iBlockSize;
 	TInt iWriteBufferSize;
 	TUint16 iCopy[KNorCopySize / sizeof(TUint16)];
 };
@@ -84,7 +89,8 @@ TInt DPhysicalDeviceMediaNor::Create(DBase*& aChannel, TInt aMediaId, const TDes
 	aChannel = driver;
 	if (driver == NULL)
 		return KErrNoMemory;
-	return driver->DoCreate();
+	driver->DoCreate();
+	return KErrNone;
 }
 
 TInt DPhysicalDeviceMediaNor::Validate(TInt aDeviceType, const TDesC8* /*aInfo*/, const TVersion& aVer) {
@@ -101,25 +107,45 @@ DMediaDriverNor::DMediaDriverNor(TInt aMediaId)
 	: DMediaDriver(aMediaId) {
 }
 
-TInt DMediaDriverNor::DoCreate() {
-	TInt r = NorBoardArea(iArea);
+// ESTART panics when a fixed drive does not open, so a drive without flash to use is there but empty
+void DMediaDriverNor::DoCreate() {
+	TInt r = OpenArea();
 	if (r != KErrNone)
-		return r;
-	r = DPlatChunkHw::New(iChunk, iArea.iBase, iArea.iSize, EMapAttrSupRw | EMapAttrFullyBlocking);
-	if (r != KErrNone)
-		return r;
-	iBase = iChunk->LinearAddress();
+		Kern::Printf("NOR: the drive is empty: %d", r);
+	SetTotalSizeInBytes(iArea.iSize);
+}
 
+TInt DMediaDriverNor::OpenArea() {
+	TNorArea area;
+	TInt r = NorBoardArea(area);
+	if (r != KErrNone)
+		return r;
 	TUint16 cfi[KCfiWords];
-	Run(0, ENorQueryCfi, 0, cfi, KCfiWords);
+	r = Pmb8876Assp::ReadNorCfi(area.iChipSelect, area.iChipBase, cfi, KCfiWords);
+	if (r != KErrNone)
+		return r;
 	TUint16 commandSet = cfi[KCfiCommandSet] | (cfi[KCfiCommandSet + 1] << 8);
 	TBool qry = cfi[KCfiQry] == 'Q' && cfi[KCfiQry + 1] == 'R' && cfi[KCfiQry + 2] == 'Y';
 	TBool intel = commandSet == KCfiIntelExtended || commandSet == KCfiIntelStandard ||
 		commandSet == KCfiIntelPerformance;
-	if (!qry || !intel)
+	if (!qry || !intel || cfi[KCfiEraseRegions] != 1)
 		return KErrNotSupported;
+	iBlockSize = (cfi[KCfiEraseBlockSize] | (cfi[KCfiEraseBlockSize + 1] << 8)) << 8;
+
+	TUint32 blockMask = iBlockSize - 1;
+	TUint32 start = (area.iBase + blockMask) & ~blockMask;
+	TUint32 end = (area.iBase + area.iSize) & ~blockMask;
+	if (start >= end)
+		return KErrNotSupported;
+	area.iBase = start;
+	area.iSize = end - start;
+	r = DPlatChunkHw::New(iChunk, area.iBase, area.iSize, EMapAttrSupRw | EMapAttrFullyBlocking);
+	if (r != KErrNone)
+		return r;
+	iBase = iChunk->LinearAddress();
 	iWriteBufferSize = Min(1 << cfi[KCfiWriteBufferSize], KNorCopySize);
-	SetTotalSizeInBytes(iArea.iSize);
+	iArea = area;
+	Kern::Printf("NOR: %d blocks of %d KB at %08X", iArea.iSize / iBlockSize, iBlockSize >> 10, iArea.iBase);
 	return KErrNone;
 }
 
@@ -164,13 +190,15 @@ TInt DMediaDriverNor::Caps(TLocDrvRequest& aRequest) {
 	caps.iFileSystemId = KDriveFileSysLFFS;
 	caps.iPartitionType = KPartitionTypeEneaLFFS;
 	caps.iSize = aRequest.Drive()->iPartitionLen;
-	caps.iEraseBlockSize = iArea.iBlockSize;
+	caps.iEraseBlockSize = iBlockSize;
 	caps.iBlockSize = sizeof(TUint16);
 	SetTotalSizeInBytes(caps);
 	return KErrNone;
 }
 
 TBool DMediaDriverNor::IsInArea(TLocDrvRequest& aRequest) const {
+	if (iArea.iSize == 0)
+		return EFalse;
 	return aRequest.Pos() >= 0 && aRequest.Length() >= 0 && aRequest.Pos() + aRequest.Length() <= iArea.iSize;
 }
 
@@ -186,7 +214,7 @@ TUint16 DMediaDriverNor::Run(TUint32 aOffset, TUint16 aSetup, TUint16 aConfirm, 
 
 // Every block is locked from power-up
 TInt DMediaDriverNor::Unlock(TUint32 aOffset) {
-	return NorError(Run(aOffset & ~(iArea.iBlockSize - 1), ENorUnlock, ENorUnlockConfirm, NULL, 0));
+	return NorError(Run(aOffset & ~(iBlockSize - 1), ENorUnlock, ENorUnlockConfirm, NULL, 0));
 }
 
 TInt DMediaDriverNor::Read(TLocDrvRequest& aRequest) {
@@ -231,7 +259,7 @@ TInt DMediaDriverNor::Write(TLocDrvRequest& aRequest) {
 }
 
 TInt DMediaDriverNor::Format(TLocDrvRequest& aRequest) {
-	if (!IsInArea(aRequest) || (I64LOW(aRequest.Pos()) % iArea.iBlockSize) != 0)
+	if (!IsInArea(aRequest) || (I64LOW(aRequest.Pos()) % iBlockSize) != 0)
 		return KErrArgument;
 	TUint32 offset = I64LOW(aRequest.Pos());
 	TInt r = Unlock(offset);
@@ -239,7 +267,7 @@ TInt DMediaDriverNor::Format(TLocDrvRequest& aRequest) {
 		r = NorError(Run(offset, ENorErase, ENorConfirm, NULL, 0));
 	if (r != KErrNone)
 		return r;
-	aRequest.Length() = iArea.iBlockSize;
+	aRequest.Length() = iBlockSize;
 	return KErrNone;
 }
 

@@ -41,7 +41,7 @@ public:
 	IMPORT_C static TUint CpuClockInKHz();
 	IMPORT_C static TInt ClockSnapshot(TClockNodeInfo* aNodes, TInt& aCount);
 	IMPORT_C static TUint16 RunNorCommand(TUint aChipSelect, TNorCommand& aCommand);
-	IMPORT_C static TUint32 NorFlashSize(TUint aChipSelect);
+	IMPORT_C static TInt ReadNorCfi(TUint aChipSelect, TPhysAddr aBase, TUint16* aData, TInt aWords);
 	IMPORT_C static TInt ReadNorUserOtp(TUint aChipSelect, TPhysAddr aBase, TUint16* aData, TInt aWords);
 	IMPORT_C static const TPmb8876BootData& BootData();
 	IMPORT_C static void SetClockActive(TPmb8876Clock aClock, TBool aActive);

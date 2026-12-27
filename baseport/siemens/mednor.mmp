@@ -17,6 +17,7 @@ source				board_nor.cpp
 
 library				elocd.lib
 library				VariantTarget(kapmb8876,lib)
+library				VariantTarget(ecust,lib)
 epocallowdlldata
 uid					0 0x100000d8
 capability			all

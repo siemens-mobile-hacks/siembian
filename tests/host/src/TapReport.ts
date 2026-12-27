@@ -13,7 +13,7 @@ export class TapReport {
 		} else if (plan !== undefined) {
 			this.#plan = Number(plan);
 		}
-		if (line.startsWith("Bail out!"))
+		if (line.startsWith("Bail out!") || line.startsWith("FAULT: "))
 			this.#abortReason = line;
 		this.#current = /^# Subtest: (.*)$/.exec(line)?.[1] ?? this.#current;
 

@@ -28,12 +28,6 @@ void Pmb8876NorInit() {
 	Kern::Printf("SDRAM: %d MB", boot.iRamBanks[1].iSize >> 20);
 }
 
-// The size of the EBU window over the NOR flash, as the bootstrap set it to the flash
-EXPORT_C TUint32 Pmb8876Assp::NorFlashSize(TUint aChipSelect) {
-	TUint32 mask = (EBU_ADDRSEL(aChipSelect) & EBU_ADDRSEL_MASK) >> EBU_ADDRSEL_MASK_SHIFT;
-	return 1u << (27 - mask);
-}
-
 EXPORT_C TUint16 Pmb8876Assp::RunNorCommand(TUint aChipSelect, TNorCommand& aCommand) {
 	TUint region = aChipSelect + KFlashWriteRegion;
 	aCommand.iBusCon = region == KEmuRegion ? &EBU_EMUBC : &EBU_BUSCON(region);
@@ -41,14 +35,38 @@ EXPORT_C TUint16 Pmb8876Assp::RunNorCommand(TUint aChipSelect, TNorCommand& aCom
 	return run(&aCommand);
 }
 
-static void ReadWords(TUint aChipSelect, TLinAddr aAddress, TNorFlashCommand aMode, TUint16* aData, TInt aWords) {
+// Reads words of the CFI or identifier space inside the first KNorWindow bytes of a chip
+static TInt ReadWords(
+	TUint aChipSelect,
+	TPhysAddr aBase,
+	TUint32 aWord,
+	TNorFlashCommand aMode,
+	TUint16* aData,
+	TInt aWords
+) {
+	DPlatChunkHw* chunk;
+	NKern::ThreadEnterCS();
+	TInt r = DPlatChunkHw::New(chunk, aBase, KNorWindow, EMapAttrSupRw | EMapAttrFullyBlocking);
+	NKern::ThreadLeaveCS();
+	if (r != KErrNone)
+		return r;
+
 	TNorCommand command;
-	command.iAddress = reinterpret_cast<volatile TUint16*>(aAddress);
+	command.iAddress = reinterpret_cast<volatile TUint16*>(chunk->LinearAddress()) + aWord;
 	command.iData = aData;
 	command.iWords = aWords;
 	command.iSetup = aMode;
 	command.iConfirm = 0;
 	Pmb8876Assp::RunNorCommand(aChipSelect, command);
+
+	NKern::ThreadEnterCS();
+	chunk->Close(NULL);
+	NKern::ThreadLeaveCS();
+	return KErrNone;
+}
+
+EXPORT_C TInt Pmb8876Assp::ReadNorCfi(TUint aChipSelect, TPhysAddr aBase, TUint16* aData, TInt aWords) {
+	return ReadWords(aChipSelect, aBase, 0, ENorQueryCfi, aData, aWords);
 }
 
 // The word address of protection register 1, or 0 when the flash reports none
@@ -64,25 +82,12 @@ static TUint32 ProtectionRegister1(const TUint16 aCfi[KCfiWords]) {
 
 // The one-time programmable words of protection register 1 after its lock word
 EXPORT_C TInt Pmb8876Assp::ReadNorUserOtp(TUint aChipSelect, TPhysAddr aBase, TUint16* aData, TInt aWords) {
-	DPlatChunkHw* chunk;
-	NKern::ThreadEnterCS();
-	TInt r = DPlatChunkHw::New(chunk, aBase, KNorWindow, EMapAttrSupRw | EMapAttrFullyBlocking);
-	NKern::ThreadLeaveCS();
+	TUint16 cfi[KCfiWords];
+	TInt r = ReadNorCfi(aChipSelect, aBase, cfi, KCfiWords);
 	if (r != KErrNone)
 		return r;
-
-	TLinAddr base = chunk->LinearAddress();
-	TUint16 cfi[KCfiWords];
-	ReadWords(aChipSelect, base, ENorQueryCfi, cfi, KCfiWords);
 	TUint32 lockWord = ProtectionRegister1(cfi);
-	const TUint32 windowWords = KNorWindow / sizeof(TUint16);
-	if (lockWord == 0 || lockWord >= windowWords - aWords)
-		r = KErrNotFound;
-	else
-		ReadWords(aChipSelect, base + (lockWord + 1) * sizeof(TUint16), ENorReadIdentifier, aData, aWords);
-
-	NKern::ThreadEnterCS();
-	chunk->Close(NULL);
-	NKern::ThreadLeaveCS();
-	return r;
+	if (lockWord == 0 || lockWord >= KNorWindow / sizeof(TUint16) - aWords)
+		return KErrNotFound;
+	return ReadWords(aChipSelect, aBase, lockWord + 1, ENorReadIdentifier, aData, aWords);
 }

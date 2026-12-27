@@ -1,25 +1,28 @@
 #include <kernel/kernel.h>
 #include <platform.h>
 #include <pmb8876.h>
+#include <pmb8876_map.h>
 #include <pmb8876_nor.h>
 #include <siemens_board.h>
+#include <siemens_eeprom.h>
 
-const TInt KFlashBlockSize = 0x40000;
-const TUint32 KRomBase = 0xA0080000;
-const TUint32 KDriveBase = 0xA3000000;
-const TUint32 KLargeRomDriveBase = 0xA3700000;
-const TUint32 KDriveEnd = 0xA3F40000;
+const TUint32 KRomOffset = 0x80000;
 
+// C: takes the first chip from the end of the ROM to the EEPROM. When the ROM runs from RAM, the flash still belongs to
+// the phone's firmware
 TInt NorBoardArea(TNorArea& aArea) {
-	TUint32 romEnd = KRomBase + Epoc::RomHeader().iRomSize;
-	TUint32 driveBase = romEnd > KDriveBase ? KLargeRomDriveBase : KDriveBase;
-	if (romEnd > driveBase) {
-		Kern::Printf("NOR: the ROM ends at %08X, inside C: at %08X", romEnd, driveBase);
-		return KErrCorrupt;
-	}
-	aArea.iChipSelect = KNorChipSelect;
-	aArea.iBase = driveBase;
-	aArea.iSize = KDriveEnd - driveBase;
-	aArea.iBlockSize = KFlashBlockSize;
+	const TPmb8876FlashChip& chip = Pmb8876Assp::BootData().iFlash[0];
+	const TRomHeader& rom = Epoc::RomHeader();
+	if (Epoc::LinearToPhysical(rom.iRomBase) >= KHwRamBase)
+		return KErrAccessDenied;
+	TUint32 start = chip.iBase + KRomOffset + rom.iRomSize;
+	TUint32 end;
+	TInt r = SiemensEeprom::FindFreeFlash(chip, start, end);
+	if (r != KErrNone)
+		return r;
+	aArea.iChipSelect = chip.iChipSelect;
+	aArea.iChipBase = chip.iBase;
+	aArea.iBase = start;
+	aArea.iSize = end - start;
 	return KErrNone;
 }

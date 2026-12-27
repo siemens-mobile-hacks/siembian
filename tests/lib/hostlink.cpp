@@ -37,6 +37,10 @@ TBool HostLink::IsEmulator() {
 	return Run("IS_EMULATOR") == KErrNone;
 }
 
+TBool HostLink::StartsFromFlash() {
+	return Run("STARTS_FROM_FLASH") == KErrNone;
+}
+
 TInt HostLink::Open() {
 	TInt r = iTimer.CreateLocal();
 	if (r != KErrNone)

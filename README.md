@@ -44,11 +44,10 @@ starting at 0xA0080000. A layout pass does not establish that the phone
 can be reflashed. If your recovery procedure depends on the firmware
 BKEY service, keep the stock firmware installed.
 
-The Symbian ROM overlaps the stock file systems. When the
-remaining C: area contains only recognized FFS_0, FFS_1, FFS_2 blocks or fully erased blocks,
-mkflash.py erases the stock blocks in the output image so Symbian can format
-FFS_C on first boot. If any block has an FFS_C header or an unrecognized header,
-the builder preserves the entire C: area. Keep the original phone dump as a backup.
+The Symbian ROM overlaps the stock file systems. C: takes all flash between the ROM and the EEPROM.
+Symbian formats it at the first start when it finds no FFS_C volume there, or one with another erase block size.
+An FFS_C volume that is there but does not mount is kept, and C: stays unavailable.
+Keep the original phone dump as a backup.
 
 ### Drives and file names
 

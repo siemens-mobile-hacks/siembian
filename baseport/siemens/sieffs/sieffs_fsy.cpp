@@ -7,7 +7,9 @@ extern "C" {
 
 // The Siemens FFS of the phone firmware as a Symbian file system, on sieffs (third_party/sieffs), over a local
 // drive that gives the flash as it is (a write programs, a format erases a block). The volume has its own name, so
-// what the firmware's volumes left in the drive is no part of it: a drive without a block of it is not formatted.
+// what the firmware's volumes left in the drive is no part of it. Such a drive, or one of another block size, mounts
+// with KErrCorrupt, by which ESTART formats it; a volume that is ours but does not mount gives another error and is
+// kept.
 _LIT(KSieFfsName, "SieFfs");
 const char KVolumeName[] = "FFS_C";
 // The index takes 3/4 of its slots: 256 slots a block hold what the EL71's own volume keeps in a block (about 180
@@ -19,6 +21,10 @@ const TInt KCopySize = 4096;
 // sieffs reads its records a few bytes at a time, and each local drive request costs tens of microseconds
 const TInt KCachePageSize = 4096;
 const TInt KCachePages = 32;
+// The header of an ELKA block is in its last 32 bytes. The headers of a volume are looked for at the ends of the
+// smallest block a flash can have
+const TInt KBlockHeaderSize = 32;
+const TInt KHeaderScanStep = 0x10000;
 // KEntryAttModified of F32's private headers: in a set mask it asks for the time to be set, in a file's
 // attributes it marks changes to flush
 const TUint KAttModified = 0x20000000;
@@ -72,6 +78,18 @@ static TInt SymbianError(TInt aSieffsError) {
 			return KErrCorrupt;
 	}
 }
+
+enum TBlockState {
+	EBlockFormatted = 0xFFFFFFF0,
+	EBlockReclaimed = 0xFFFFFFC0
+};
+
+struct TBlockHeader {
+	TUint8 iName[8];
+	TUint32 iEraseCount;
+	TUint32 iState;
+};
+__ASSERT_COMPILE(sizeof(TBlockHeader) == 16);
 
 static void LeaveIfSieffsError(TInt aSieffsError) {
 	User::LeaveIfError(SymbianError(aSieffsError < 0 ? aSieffsError : SIEFFS_OK));
@@ -263,6 +281,9 @@ public:
 	void GetLongNameL(const TDesC& aShortName, TDes& aLongName);
 	void ReadSectionL(const TDesC& aName, TInt aPos, TAny* aTrg, TInt aLength, const RMessagePtr2& aMessage);
 private:
+	TBool HasBlockHeaderL(TUint32 aEnd);
+	TBool HasVolumeL();
+	TInt MountVolume();
 	static int FlashRead(sieffs_flash_t* aFlash, uint32_t aOffset, void* aBuffer, uint32_t aLength);
 	static int FlashProgram(sieffs_flash_t* aFlash, uint32_t aOffset, const void* aBuffer, uint32_t aLength);
 	static int FlashErase(sieffs_flash_t* aFlash, uint32_t aBlock);
@@ -407,26 +428,68 @@ void CSieFfsMountCB::SetUpVolumeL() {
 	iSize = TInt64(blocks) * blockSize;
 }
 
-// A forced mount, which a format starts with, takes a volume not formatted yet as it is: empty and read only
+TBool CSieFfsMountCB::HasBlockHeaderL(TUint32 aEnd) {
+	TBlockHeader header;
+	TPckg<TBlockHeader> data(header);
+	User::LeaveIfError(LocalDrive()->Read(aEnd - KBlockHeaderSize, sizeof(header), data));
+	TBuf8<sizeof(header.iName)> name(TPtrC8(reinterpret_cast<const TUint8*>(KVolumeName)));
+	name.AppendFill(0, name.MaxLength() - name.Length());
+	return TPtrC8(header.iName, sizeof(header.iName)) == name &&
+		(header.iState == EBlockFormatted || header.iState == EBlockReclaimed);
+}
+
+// Whether the drive holds the volume in blocks of its size. A volume of larger blocks has no two headers one block
+// apart; one of smaller blocks has as many headers inside the blocks as at their ends
+TBool CSieFfsMountCB::HasVolumeL() {
+	TInt blocks = iFlash.nblocks;
+	TInt inside = 0;
+	TBool previous = EFalse;
+	TBool adjacent = EFalse;
+	for (TInt i = 0; i < blocks; ++i) {
+		TUint32 end = (i + 1) * iFlash.block_size;
+		for (TUint32 step = end - iFlash.block_size + KHeaderScanStep; step < end; step += KHeaderScanStep) {
+			if (HasBlockHeaderL(step))
+				++inside;
+		}
+		TBool present = HasBlockHeaderL(end);
+		if (present && previous)
+			adjacent = ETrue;
+		previous = present;
+	}
+	return adjacent && inside < blocks / 2;
+}
+
+// KErrCorrupt only for a volume whose format did not finish: nothing is lost when it is formatted again
+TInt CSieFfsMountCB::MountVolume() {
+	TInt r = SymbianError(sieffs_mount(&iVolume, &iFlash, &iConfig));
+	iMounted = r == KErrNone;
+	if (iMounted) {
+		if (!sieffs_formatted(&iVolume))
+			return KErrCorrupt;
+		r = SymbianError(f32_recover_replace(&iVolume));
+	}
+	return r == KErrCorrupt ? KErrGeneral : r;
+}
+
+// A forced mount, which a format starts with, succeeds whatever the drive holds
 void CSieFfsMountCB::MountL(TBool aForceMount) {
 	SetUpVolumeL();
-	LeaveIfSieffsError(sieffs_mount(&iVolume, &iFlash, &iConfig));
-	iMounted = ETrue;
-	if (sieffs_formatted(&iVolume)) {
-		LeaveIfSieffsError(f32_recover_replace(&iVolume));
-	} else if (!aForceMount) {
-		User::Leave(KErrCorrupt);
-	}
+	TInt r = HasVolumeL() ? MountVolume() : KErrCorrupt;
+	if (!aForceMount)
+		User::LeaveIfError(r);
 	TPtrC8 volumeName(reinterpret_cast<const TUint8*>(KVolumeName));
 	HBufC* name = HBufC::NewL(volumeName.Length());
 	name->Des().Copy(volumeName);
 	SetVolumeName(name);
 }
 
-// A volume never formatted mounts empty and read only, so it can be formatted
+// sieffs keeps the blocks of other volumes and mounts an erased drive empty, so what is not the volume is erased first
 void CSieFfsMountCB::FormatL() {
 	SetUpVolumeL();
 	if (!iMounted) {
+		for (TUint32 block = 0; block < iFlash.nblocks; ++block)
+			LeaveIfSieffsError(FlashErase(&iFlash, block));
+		iConfig.trust_blank = ETrue;
 		LeaveIfSieffsError(sieffs_mount(&iVolume, &iFlash, &iConfig));
 		iMounted = ETrue;
 	}

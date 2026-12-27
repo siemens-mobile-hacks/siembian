@@ -128,7 +128,7 @@ async function connectPreloader(preloader: Preloader89) {
 
 async function runTests(port: AsyncSerialPort) {
 	const report = new TapReport();
-	const commands = new HostCommands(port, emulator, selectedTests);
+	const commands = new HostCommands(port, emulator, startsFromFlash, selectedTests);
 	let pending = "";
 	while (report.remaining != 1) {
 		const data = await readChunk(port, stop);

@@ -12,6 +12,7 @@ public:
 	static TInt Run(const char* aCommand);
 	// Tests that erase data or need the emulator ask this first. No answer means a phone.
 	static TBool IsEmulator();
+	static TBool StartsFromFlash();
 	static TInt LoadDrivers();
 
 	TInt Open();

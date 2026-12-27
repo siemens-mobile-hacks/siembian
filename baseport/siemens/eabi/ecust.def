@@ -5,3 +5,4 @@ EXPORTS
 	_ZN7Battery8GetStateER12TBatteryInfo @ 4 NONAME
 	_ZN7Battery12NotifyChangeEP4TDfc @ 5 NONAME
 	_ZN13RealTimeClock9IsTimeSetEv @ 6 NONAME
+	_ZN13SiemensEeprom13FindFreeFlashERK17TPmb8876FlashChipmRm @ 7 NONAME

@@ -19,7 +19,9 @@ struct eel_entry {
 static_assert(sizeof(eel_header) == 32);
 static_assert(sizeof(eel_entry) == 32);
 
-static constexpr uint32_t EELITE_BASE = 0xA0040000;
+static constexpr uint32_t FLASH_BASE = 0xA0000000;
+static constexpr uint32_t ROM_BASE = 0xA0080000;
+static constexpr uint32_t SCAN_STEP = 0x10000;
 static constexpr uint32_t EELITE_SIZE = 0x40000;
 static constexpr uint32_t STATE_MASK = 0xAAAAAAAA;
 static constexpr uint32_t STATE_VALID = 0xAAAAAA80;
@@ -27,21 +29,35 @@ static constexpr uint32_t INLINE_LIMIT = 16;
 static constexpr uint32_t BKEY_ID = 320;
 static constexpr uint32_t BKEY_SIZE = 16;
 
-extern "C" const uint8_t *get_bkey() {
-	auto *base = reinterpret_cast<const uint8_t *>(EELITE_BASE);
-	uint32_t cursor = EELITE_SIZE - sizeof(eel_header);
-	auto *header = reinterpret_cast<const eel_header *>(base + cursor);
+static bool is_eelite(const eel_header *header) {
 	for (unsigned i = 0; i < sizeof(header->name); ++i) {
 		if (header->name[i] != "EELITE\0"[i])
-			return nullptr;
+			return false;
 	}
 	if (header->reserved || header->state != 0xFFFFFFF0)
-		return nullptr;
+		return false;
 	for (auto word : header->erased) {
 		if (word != 0xFFFFFFFF)
-			return nullptr;
+			return false;
 	}
+	return true;
+}
 
+// EELITE lies between the bootcore and the ROM and ends with its header
+static const uint8_t *find_eelite() {
+	for (uint32_t end = FLASH_BASE + EELITE_SIZE; end <= ROM_BASE; end += SCAN_STEP) {
+		if (is_eelite(reinterpret_cast<const eel_header *>(end) - 1))
+			return reinterpret_cast<const uint8_t *>(end - EELITE_SIZE);
+	}
+	return nullptr;
+}
+
+extern "C" const uint8_t *get_bkey() {
+	auto *base = find_eelite();
+	if (!base)
+		return nullptr;
+
+	uint32_t cursor = EELITE_SIZE - sizeof(eel_header);
 	while (cursor >= sizeof(eel_entry)) {
 		cursor -= sizeof(eel_entry);
 		auto *entry = reinterpret_cast<const eel_entry *>(base + cursor);

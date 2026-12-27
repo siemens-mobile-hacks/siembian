@@ -18,14 +18,21 @@ const REJECTED = "N";
 export class HostCommands {
 	readonly #port: AsyncSerialPort;
 	readonly #emulator: Emulator | undefined;
+	readonly #startsFromFlash: boolean;
 	readonly #selectedTests: string[];
 	readonly #offeredTests = new Set<string>();
 	#intervalStart: number | undefined;
 
 	/** Without an emulator the port belongs to a phone. An empty selection means every test. */
-	constructor(port: AsyncSerialPort, emulator: Emulator | undefined, selectedTests: string[]) {
+	constructor(
+		port: AsyncSerialPort,
+		emulator: Emulator | undefined,
+		startsFromFlash: boolean,
+		selectedTests: string[]
+	) {
 		this.#port = port;
 		this.#emulator = emulator;
+		this.#startsFromFlash = startsFromFlash;
 		this.#selectedTests = selectedTests;
 	}
 
@@ -61,6 +68,8 @@ export class HostCommands {
 			}
 			case "IS_EMULATOR":
 				return this.#control(async () => {});
+			case "STARTS_FROM_FLASH":
+				return this.#answer(this.#startsFromFlash);
 			case "SIM_ATR":
 				return this.#control(emulator => emulator.setSimAnswer(text(0)));
 			case "KEY_PRESS":
