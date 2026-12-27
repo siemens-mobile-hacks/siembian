@@ -1,0 +1,5 @@
+target sisregistryclient.lib
+targettype implib
+deffile ./sisregistryclient.def
+uid 0x1000008d 0
+linkas sisregistryclient.dll

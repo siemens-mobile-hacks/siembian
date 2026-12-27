@@ -1,0 +1,5 @@
+target apgrfx.lib
+targettype implib
+deffile ./apgrfx.def
+uid 0x1000008d 0
+linkas apgrfx.dll

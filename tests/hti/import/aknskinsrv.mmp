@@ -1,0 +1,5 @@
+target aknskinsrv.lib
+targettype implib
+deffile ./aknskinsrv.def
+uid 0x1000008d 0
+linkas aknskinsrv.dll

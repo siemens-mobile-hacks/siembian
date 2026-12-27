@@ -1,0 +1,8 @@
+EXPORTS
+	_ZN13CImageEncoder13GetFileTypesLER13RPointerArrayI22CFileExtensionMIMETypeE @ 51 NONAME
+	_ZN13CImageEncoder6CancelEv @ 58 NONAME
+	_ZN13CImageEncoder7ConvertEP14TRequestStatusRK10CFbsBitmapPK15CFrameImageData @ 59 NONAME
+	_ZN13CImageEncoder8DataNewLERP6HBufC8NS_8TOptionsE4TUidS4_S4_ @ 60 NONAME
+	_ZN13CImageEncoder8DataNewLERP6HBufC8RK6TDesC8NS_8TOptionsE @ 61 NONAME
+	_ZNK22CFileExtensionMIMEType13FileExtensionEv @ 379 NONAME
+	_ZNK22CFileExtensionMIMEType8MIMETypeEv @ 381 NONAME

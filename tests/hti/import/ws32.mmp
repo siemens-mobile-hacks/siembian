@@ -1,0 +1,5 @@
+target ws32.lib
+targettype implib
+deffile ./ws32.def
+uid 0x1000008d 0
+linkas ws32.dll

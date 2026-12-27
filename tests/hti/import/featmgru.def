@@ -1,0 +1,3 @@
+EXPORTS
+	_ZN14FeatureManager14InitializeLibLEv @ 1 NONAME
+	_ZN14FeatureManager15UnInitializeLibEv @ 2 NONAME

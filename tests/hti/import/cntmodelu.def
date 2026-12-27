@@ -1,0 +1,10 @@
+EXPORTS
+	_ZN10CCntFilter24SetContactFilterTypeCardEi @ 4 NONAME
+	_ZN10CCntFilter25SetContactFilterTypeGroupEi @ 5 NONAME
+	_ZN10CCntFilter5NewLCEv @ 13 NONAME
+	_ZN16CContactDatabase14DeleteContactLEl @ 136 NONAME
+	_ZN16CContactDatabase15DeleteContactsLERK15CContactIdArray @ 146 NONAME
+	_ZN16CContactDatabase15FilterDatabaseLER10CCntFilter @ 147 NONAME
+	_ZN16CContactDatabase15ImportContactsLERK4TUidR11RReadStreamRii @ 152 NONAME
+	_ZN16CContactDatabase5OpenLENS_13TThreadAccessE @ 219 NONAME
+	_ZNK12CContactItem2IdEv @ 394 NONAME

@@ -1,0 +1,6 @@
+EXPORTS
+	_ZN12REComSession10FinalCloseEv @ 1 NONAME
+	_ZN12REComSession20ListImplementationsLE4TUidR13RPointerArrayI26CImplementationInformationE @ 4 NONAME
+	_ZN12REComSession21CreateImplementationLE4TUidl @ 13 NONAME
+	_ZN12REComSession21CreateImplementationLE4TUidlRK19TEComResolverParams @ 17 NONAME
+	_ZN12REComSession23DestroyedImplementationE4TUid @ 19 NONAME

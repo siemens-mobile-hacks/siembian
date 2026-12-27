@@ -1,0 +1,5 @@
+EXPORTS
+	_ZN8PathInfo10SoundsPathEv @ 3 NONAME
+	_ZN8PathInfo11RomRootPathEv @ 5 NONAME
+	_ZN8PathInfo18MemoryCardRootPathEv @ 12 NONAME
+	_ZN8PathInfo19PhoneMemoryRootPathEv @ 14 NONAME

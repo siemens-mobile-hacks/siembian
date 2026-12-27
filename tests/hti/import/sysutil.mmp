@@ -1,0 +1,5 @@
+target sysutil.lib
+targettype implib
+deffile ./sysutil.def
+uid 0x1000008d 0
+linkas sysutil.dll

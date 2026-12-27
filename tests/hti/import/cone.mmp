@@ -1,0 +1,5 @@
+target cone.lib
+targettype implib
+deffile ./cone.def
+uid 0x1000008d 0
+linkas cone.dll

@@ -1,0 +1,12 @@
+EXPORTS
+	_ZN3Swi17RSisRegistryEntry10IsPresentLEv @ 29 NONAME
+	_ZN3Swi17RSisRegistryEntry12PackageNameLEv @ 31 NONAME
+	_ZN3Swi17RSisRegistryEntry14AugmentationsLER13RPointerArrayINS_19CSisRegistryPackageEE @ 33 NONAME
+	_ZN3Swi17RSisRegistryEntry4OpenERNS_19RSisRegistrySessionE4TUid @ 38 NONAME
+	_ZN3Swi17RSisRegistryEntry4UidLEv @ 40 NONAME
+	_ZN3Swi17RSisRegistryEntry5CloseEv @ 41 NONAME
+	_ZN3Swi17RSisRegistryEntry5OpenLERNS_19RSisRegistrySessionERKNS_19CSisRegistryPackageE @ 43 NONAME
+	_ZN3Swi17RSisRegistryEntry8IsInRomLEv @ 47 NONAME
+	_ZN3Swi17RSisRegistryEntry8PackageLEv @ 48 NONAME
+	_ZN3Swi19RSisRegistrySession14InstalledUidsLER6RArrayI4TUidE @ 74 NONAME
+	_ZN3Swi19RSisRegistrySession7ConnectEv @ 77 NONAME

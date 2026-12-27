@@ -1,0 +1,5 @@
+target customapi.lib
+targettype implib
+deffile ./customapi.def
+uid 0x1000008d 0
+linkas customapi.dll

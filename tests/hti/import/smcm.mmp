@@ -1,0 +1,5 @@
+target smcm.lib
+targettype implib
+deffile ./smcm.def
+uid 0x1000008d 0
+linkas smcm.dll

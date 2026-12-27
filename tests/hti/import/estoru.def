@@ -1,0 +1,4 @@
+EXPORTS
+	_ZN11RReadStream7ReleaseEv @ 112 NONAME
+	_ZN14RBufReadStream4OpenERK8CBufBasei @ 254 NONAME
+	_ZN7TBufBufC1Ev @ 499 NONAME

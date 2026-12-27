@@ -1,0 +1,5 @@
+target btdevice.lib
+targettype implib
+deffile ./btdevice.def
+uid 0x1000008d 0
+linkas btdevice.dll

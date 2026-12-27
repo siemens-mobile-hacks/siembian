@@ -1,0 +1,5 @@
+target avkon.lib
+targettype implib
+deffile ./avkon.def
+uid 0x1000008d 0
+linkas avkon.dll

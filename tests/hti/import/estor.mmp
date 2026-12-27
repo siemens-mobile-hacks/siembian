@@ -1,0 +1,5 @@
+target estor.lib
+targettype implib
+deffile ./estor.def
+uid 0x1000008d 0
+linkas estor.dll

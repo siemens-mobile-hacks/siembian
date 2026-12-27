@@ -1,0 +1,5 @@
+target centralrepository.lib
+targettype implib
+deffile ./centralrepository.def
+uid 0x1000008d 0
+linkas centralrepository.dll

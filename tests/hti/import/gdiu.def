@@ -1,0 +1,9 @@
+EXPORTS
+	_ZN10TFontStyle10SetPostureE12TFontPosture @ 12 NONAME
+	_ZN10TFontStyle15SetStrokeWeightE17TFontStrokeWeight @ 14 NONAME
+	_ZN10TFontStyle16SetPrintPositionE18TFontPrintPosition @ 15 NONAME
+	_ZN9TFontSpecC1Ev @ 170 NONAME
+	_ZNK4TRgb7Gray256Ev @ 218 NONAME
+	_ZNK5CFont11MeasureTextERK7TDesC16PKNS_17TMeasureTextInputEPNS_18TMeasureTextOutputE @ 223 NONAME
+	_ZNK5CFont14HeightInPixelsEv @ 311 NONAME
+	_ZNK5CFont26MaxNormalCharWidthInPixelsEv @ 317 NONAME

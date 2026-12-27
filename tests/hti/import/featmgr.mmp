@@ -1,0 +1,5 @@
+target featmgr.lib
+targettype implib
+deffile ./featmgr.def
+uid 0x1000008d 0
+linkas featmgr.dll

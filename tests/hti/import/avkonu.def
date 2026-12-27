@@ -1,0 +1,6 @@
+EXPORTS
+	_ZN11RAknKeyLock13EnableKeyLockEv @ 90 NONAME
+	_ZN11RAknKeyLock14DisableKeyLockEv @ 91 NONAME
+	_ZN11RAknKeyLock16IsKeyLockEnabledEv @ 92 NONAME
+	_ZN11RAknKeyLock17EnableWithoutNoteEv @ 93 NONAME
+	_ZN11RAknKeyLock18DisableWithoutNoteEv @ 94 NONAME

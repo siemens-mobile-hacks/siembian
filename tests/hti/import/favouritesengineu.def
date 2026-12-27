@@ -1,0 +1,19 @@
+EXPORTS
+	_ZN13RFavouritesDb3AddER15CFavouritesItemi @ 21 NONAME
+	_ZN13RFavouritesDb4OpenER18RFavouritesSessionRK7TDesC16 @ 23 NONAME
+	_ZN13RFavouritesDb5CountERiiN15CFavouritesItem5TTypeEPK7TDesC16l @ 25 NONAME
+	_ZN13RFavouritesDb6DeleteEi @ 27 NONAME
+	_ZN13RFavouritesDb6GetAllER19CFavouritesItemListiN15CFavouritesItem5TTypeEPK7TDesC16l @ 28 NONAME
+	_ZN13RFavouritesDb7GetUidsER9CArrayFixIiEiN15CFavouritesItem5TTypeEPK7TDesC16l @ 32 NONAME
+	_ZN15CFavouritesItem12SetPasswordLERK7TDesC16 @ 38 NONAME
+	_ZN15CFavouritesItem12SetUserNameLERK7TDesC16 @ 39 NONAME
+	_ZN15CFavouritesItem15SetParentFolderEi @ 40 NONAME
+	_ZN15CFavouritesItem5NewLCEv @ 42 NONAME
+	_ZN15CFavouritesItem7SetTypeENS_5TTypeE @ 44 NONAME
+	_ZN15CFavouritesItem7SetUrlLERK7TDesC16 @ 45 NONAME
+	_ZN15CFavouritesItem8SetNameLERK7TDesC16 @ 46 NONAME
+	_ZN17RFavouritesHandle5CloseEv @ 63 NONAME
+	_ZN18RFavouritesSession7ConnectEv @ 69 NONAME
+	_ZN19CFavouritesItemListC1Ev @ 74 NONAME
+	_ZNK15CFavouritesItem3UidEv @ 99 NONAME
+	_ZNK15CFavouritesItem4NameEv @ 101 NONAME

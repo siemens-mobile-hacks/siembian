@@ -1,0 +1,5 @@
+target ezlib.lib
+targettype implib
+deffile ./ezlib.def
+uid 0x1000008d 0
+linkas ezlib.dll

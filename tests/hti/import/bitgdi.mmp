@@ -1,0 +1,5 @@
+target bitgdi.lib
+targettype implib
+deffile ./bitgdi.def
+uid 0x1000008d 0
+linkas bitgdi.dll

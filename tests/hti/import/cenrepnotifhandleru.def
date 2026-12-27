@@ -1,0 +1,8 @@
+EXPORTS
+	_ZN20CCenRepNotifyHandler13StopListeningEv @ 1 NONAME
+	_ZN20CCenRepNotifyHandler15StartListeningLEv @ 2 NONAME
+	_ZN28MCenRepNotifyHandlerCallback16HandleNotifyRealEmd @ 11 NONAME
+	_ZN28MCenRepNotifyHandlerCallback18HandleNotifyBinaryEmRK6TDesC8 @ 13 NONAME
+	_ZN28MCenRepNotifyHandlerCallback18HandleNotifyStringEmRK7TDesC16 @ 14 NONAME
+	_ZN28MCenRepNotifyHandlerCallback19HandleNotifyGenericEm @ 15 NONAME
+	_ZTI28MCenRepNotifyHandlerCallback @ 17 NONAME

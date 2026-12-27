@@ -1,0 +1,17 @@
+EXPORTS
+	_ZN12CSmsSettings5CopyLERKS_ @ 5 NONAME
+	_ZN10CSmsHeader4NewLEN7CSmsPDU11TSmsPDUTypeER13CEditableText @ 20 NONAME
+	_ZN12CSmsSettings4NewLEv @ 23 NONAME
+	_ZN10CSmsHeader15SetSmsSettingsLERK19CSmsMessageSettings @ 31 NONAME
+	_ZNK10CSmsHeader6StoreLER9CMsvStore @ 32 NONAME
+	_ZN11CSmsAccount13LoadSettingsLER12CSmsSettings @ 258 NONAME
+	_ZN11CSmsAccount5NewLCEv @ 263 NONAME
+	_ZN12CSmsSettings17AddServiceCenterLERK7TDesC16S2_ @ 267 NONAME
+	_ZN12CSmsSettings19RemoveServiceCenterEi @ 268 NONAME
+	_ZN12CSmsSettings23SetDefaultServiceCenterEi @ 269 NONAME
+	_ZN12CSmsSettings5NewLCEv @ 270 NONAME
+	_ZNK11CSmsAccount13SaveSettingsLERK12CSmsSettings @ 279 NONAME
+	_ZNK12CSmsSettings16GetServiceCenterEi @ 281 NONAME
+	_ZNK12CSmsSettings18ServiceCenterCountEv @ 282 NONAME
+	_ZNK17CSmsServiceCenter4NameEv @ 284 NONAME
+	_ZNK17CSmsServiceCenter7AddressEv @ 285 NONAME

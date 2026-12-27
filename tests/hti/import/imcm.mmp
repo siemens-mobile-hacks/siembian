@@ -1,0 +1,5 @@
+target imcm.lib
+targettype implib
+deffile ./imcm.def
+uid 0x1000008d 0
+linkas imcm.dll

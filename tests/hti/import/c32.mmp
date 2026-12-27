@@ -1,0 +1,5 @@
+target c32.lib
+targettype implib
+deffile ./c32.def
+uid 0x1000008d 0
+linkas c32.dll

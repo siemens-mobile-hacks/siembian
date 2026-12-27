@@ -1,0 +1,12 @@
+EXPORTS
+	_ZN10TAknsPkgID11SetFromDesLERK7TDesC16 @ 1 NONAME
+	_ZN15RAknsSrvSession20SetAllDefinitionSetsE10TAknsPkgID @ 19 NONAME
+	_ZN15RAknsSrvSession22EnumerateSkinPackagesLE30TAknSkinSrvSkinPackageLocation @ 23 NONAME
+	_ZN15RAknsSrvSession5CloseEv @ 25 NONAME
+	_ZN15RAknsSrvSession7ConnectEP23MAknsSkinChangeObserveri @ 26 NONAME
+	_ZN15RAknsSrvSessionC1Ev @ 32 NONAME
+	_ZNK10TAknsPkgID9CopyToDesER6TDes16 @ 111 NONAME
+	_ZNK26CAknsSrvSkinInformationPkg3PIDEv @ 168 NONAME
+	_ZNK26CAknsSrvSkinInformationPkg4NameEv @ 169 NONAME
+	_ZNK26CAknsSrvSkinInformationPkg8FullNameEv @ 170 NONAME
+	_ZNK26CAknsSrvSkinInformationPkg9DirectoryEv @ 171 NONAME

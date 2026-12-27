@@ -1,8 +1,24 @@
 EXPORTS
 	_Z10FbsStartupv @ 1 NONAME
-	_ZN11RFbsSession7ConnectEv @ 41 NONAME
+	_ZN10CFbsBitmap5ResetEv @ 25 NONAME
+	_ZN10CFbsBitmap6CreateERK5TSize12TDisplayMode @ 26 NONAME
+	_ZN10CFbsBitmap9DuplicateEi @ 30 NONAME
+	_ZN10CFbsBitmapC1Ev @ 31 NONAME
 	_ZN11RFbsSession10DisconnectEv @ 36 NONAME
+	_ZN11RFbsSession7ConnectEv @ 41 NONAME
+	_ZN11TBitmapUtil3EndEv @ 46 NONAME
+	_ZN11TBitmapUtil5BeginERK6TPoint @ 47 NONAME
+	_ZN11TBitmapUtil5BeginERK6TPointRKS_ @ 48 NONAME
+	_ZN11TBitmapUtil6SetPosERK6TPoint @ 49 NONAME
+	_ZN11TBitmapUtil7DecXPosEv @ 50 NONAME
+	_ZN11TBitmapUtil7IncXPosEv @ 52 NONAME
+	_ZN11TBitmapUtil7IncYPosEv @ 53 NONAME
+	_ZN11TBitmapUtil8SetPixelEm @ 55 NONAME
+	_ZN11TBitmapUtilC1EP10CFbsBitmap @ 56 NONAME
 	_ZNK10CFbsBitmap10UnlockHeapEi @ 107 NONAME
 	_ZNK10CFbsBitmap11DataAddressEv @ 108 NONAME
+	_ZNK10CFbsBitmap11DisplayModeEv @ 109 NONAME
 	_ZNK10CFbsBitmap12SizeInPixelsEv @ 117 NONAME
+	_ZNK10CFbsBitmap6HandleEv @ 130 NONAME
 	_ZNK10CFbsBitmap8LockHeapEi @ 133 NONAME
+	_ZNK11TBitmapUtil8GetPixelEv @ 136 NONAME

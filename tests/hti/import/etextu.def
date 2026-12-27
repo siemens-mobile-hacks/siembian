@@ -1,0 +1,4 @@
+EXPORTS
+	_ZN16CCharFormatLayer4NewLEv @ 117 NONAME
+	_ZN16CParaFormatLayer4NewLEv @ 122 NONAME
+	_ZN9CRichText4NewLEPK16CParaFormatLayerPK16CCharFormatLayerN13CEditableText16TDocumentStorageEiNS_9TParaTypeE @ 178 NONAME

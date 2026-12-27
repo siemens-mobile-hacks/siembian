@@ -1,0 +1,3 @@
+EXPORTS
+	_ZN10CFbsDevice13CreateContextERP9CFbsBitGc @ 14 NONAME
+	_ZN16CFbsBitmapDevice4NewLEP10CFbsBitmap @ 44 NONAME

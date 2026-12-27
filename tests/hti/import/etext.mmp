@@ -1,0 +1,5 @@
+target etext.lib
+targettype implib
+deffile ./etext.def
+uid 0x1000008d 0
+linkas etext.dll

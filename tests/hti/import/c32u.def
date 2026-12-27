@@ -1,0 +1,21 @@
+EXPORTS
+	_Z8StartC32v @ 3 NONAME
+	_ZN5RComm10ReadCancelEv @ 21 NONAME
+	_ZN5RComm11WriteCancelEv @ 23 NONAME
+	_ZN5RComm13ReadOneOrMoreER14TRequestStatusR5TDes8 @ 25 NONAME
+	_ZN5RComm16SetSignalsToMarkEj @ 27 NONAME
+	_ZN5RComm17SetSignalsToSpaceEj @ 30 NONAME
+	_ZN5RComm22SetReceiveBufferLengthEi @ 32 NONAME
+	_ZN5RComm4OpenER9RCommServRK7TDesC1611TCommAccess @ 35 NONAME
+	_ZN5RComm4ReadER14TRequestStatusR5TDes8i @ 40 NONAME
+	_ZN5RComm5CloseEv @ 42 NONAME
+	_ZN5RComm5WriteER14TRequestStatusRK6TDesC8 @ 45 NONAME
+	_ZN5RComm9SetConfigERK6TDesC8 @ 49 NONAME
+	_ZN5RCommC1Ev @ 50 NONAME
+	_ZN9RCommServ11GetPortInfoEiR6TDes16R11TSerialInfo @ 61 NONAME
+	_ZN9RCommServ14LoadCommModuleERK7TDesC16 @ 65 NONAME
+	_ZN9RCommServ7ConnectEv @ 70 NONAME
+	_ZN9RCommServ8NumPortsERi @ 71 NONAME
+	_ZN9RCommServC1Ev @ 72 NONAME
+	_ZNK5RComm4CapsER5TDes8 @ 89 NONAME
+	_ZNK5RComm6ConfigER5TDes8 @ 91 NONAME

@@ -1,0 +1,5 @@
+target hwrmlightclient.lib
+targettype implib
+deffile ./hwrmlightclient.def
+uid 0x1000008d 0
+linkas hwrmlightclient.dll

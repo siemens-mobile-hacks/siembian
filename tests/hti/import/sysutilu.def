@@ -1,0 +1,4 @@
+EXPORTS
+	_ZN7SysUtil12GetSWVersionER6TDes16 @ 9 NONAME
+	_ZN7SysUtil14GetLangVersionER6TDes16 @ 10 NONAME
+	_ZN7SysUtil16GetLangSWVersionER6TDes16 @ 11 NONAME

@@ -1,0 +1,5 @@
+target npdlib.lib
+targettype implib
+deffile ./npdlib.def
+uid 0x1000008d 0
+linkas npdlib.dll

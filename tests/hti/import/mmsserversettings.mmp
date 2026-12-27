@@ -1,0 +1,5 @@
+target mmsserversettings.lib
+targettype implib
+deffile ./mmsserversettings.def
+uid 0x1000008d 0
+linkas mmsserversettings.dll

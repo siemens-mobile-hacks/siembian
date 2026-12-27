@@ -1,0 +1,5 @@
+target drmserverinterfaces.lib
+targettype implib
+deffile ./drmserverinterfaces.def
+uid 0x1000008d 0
+linkas drmserverinterfaces.dll

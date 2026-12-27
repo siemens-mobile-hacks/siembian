@@ -1,0 +1,6 @@
+EXPORTS
+	_ZN12RMmCustomAPI4OpenER12RMobilePhone @ 50 NONAME
+	_ZN12RMmCustomAPI5CloseEv @ 51 NONAME
+	_ZN12RMmCustomAPIC1Ev @ 55 NONAME
+	_ZN12RMmCustomAPI20SetSystemNetworkModeENS_16TNetworkModeCapsE @ 86 NONAME
+	_ZNK12RMmCustomAPI28GetCurrentSystemNetworkModesERm @ 91 NONAME

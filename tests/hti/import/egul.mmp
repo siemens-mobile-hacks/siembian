@@ -1,0 +1,5 @@
+target egul.lib
+targettype implib
+deffile ./egul.def
+uid 0x1000008d 0
+linkas egul.dll

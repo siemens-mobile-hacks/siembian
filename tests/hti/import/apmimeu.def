@@ -1,0 +1,8 @@
+EXPORTS
+	_ZN22CApaDataRecognizerType10Reserved_1Ev @ 33 NONAME
+	_ZN22CApaDataRecognizerTypeC2E4TUidi @ 41 NONAME
+	_ZN22CApaDataRecognizerTypeD2Ev @ 44 NONAME
+	_ZN9TDataTypeC1Ev @ 61 NONAME
+	_ZNK9TDataType3DesEv @ 77 NONAME
+	_ZNK9TDataType4Des8Ev @ 79 NONAME
+	_ZTI22CApaDataRecognizerType @ 84 NONAME

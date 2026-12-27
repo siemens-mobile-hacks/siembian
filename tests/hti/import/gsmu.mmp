@@ -1,0 +1,5 @@
+target gsmu.lib
+targettype implib
+deffile ./gsmu.def
+uid 0x1000008d 0
+linkas gsmu.dll

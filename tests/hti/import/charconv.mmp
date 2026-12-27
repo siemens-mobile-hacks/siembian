@@ -1,0 +1,5 @@
+target charconv.lib
+targettype implib
+deffile ./charconv.def
+uid 0x1000008d 0
+linkas charconv.dll

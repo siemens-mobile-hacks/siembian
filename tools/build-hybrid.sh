@@ -23,11 +23,16 @@ if [ "$#" -eq 1 ] && [ "$1" = --rm170-tests ]; then
 	tests=yes
 	set -- --rm170
 fi
+e2e=
+if [ "$#" -eq 1 ] && [ "$1" = --rm170-e2e ]; then
+	e2e=yes
+	set -- --rm170
+fi
 if [ "$#" -eq 1 ] && [ "$1" = --rm170 ]; then
 	production=yes
 	server=simba
 	standalone=--standalone
-	SIMBA_AUDIO_TEST_DIR=build/hybrid-rm170${tests:+-tests}
+	SIMBA_AUDIO_TEST_DIR=build/hybrid-rm170${tests:+-tests}${e2e:+-e2e}
 elif [ "$#" -eq 1 ] && [ "$1" = --rm170-donor ]; then
 	set -- --rm170
 elif [ "$#" -eq 1 ] && [ "$1" = --rm170-simba ]; then
@@ -62,7 +67,7 @@ if [ "$#" -eq 1 ] && { [ "$1" = --rm170 ] || [ "$1" = --rm170-48k ]; }; then
 		native=--rm170-amr
 		set -- --rm170
 	fi
-	NAME="hybrid-${1#--}${tests:+-tests}"
+	NAME="hybrid-${1#--}${tests:+-tests}${e2e:+-e2e}"
 	OUT="${SIMBA_AUDIO_TEST_DIR:-$PWD/build/$NAME}"
 	DONOR="$OUT/donor"
 	python3 tools/donor-extract.py --rm170 "$SIMBA_DONOR" "$DONOR"
@@ -99,7 +104,7 @@ elif [ "$#" -eq 0 ]; then
 	cat "$ROM/system.oby" "$OUT/donor.oby" > "$OUT/files.oby"
 	set -- --drop usbuinotif.dll --drop drmbb5keystorage.dll
 else
-	echo "usage: tools/build-hybrid.sh [--rm170 | --rm170-tests | --rm170-donor | --rm170-48k | --rm170-native | --rm170-simba]" >&2
+	echo "usage: tools/build-hybrid.sh [--rm170 | --rm170-tests | --rm170-e2e | --rm170-donor | --rm170-48k | --rm170-native | --rm170-simba]" >&2
 	exit 1
 fi
 python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/controller.mmp"
@@ -117,6 +122,9 @@ printf '%s\n' 'device[0x09880001]= build/epoc32/release/armv5/urel/btpower.ldd \
 printf '%s\n' 'file= build/epoc32/release/armv5/urel/hci.dll \sys\bin\hci.dll' >> "$OUT/files.oby"
 if [ -n "$tests" ]; then
 	. tools/hybrid-tests.sh
+fi
+if [ -n "$e2e" ]; then
+	. tools/hybrid-e2e.sh
 fi
 OURS_SIZE=$(printf "0x%X" $((ROM_SIZE - CORE_SIZE)))
 OURS_BASE=$(printf "0x%X" $((0xF8000000 + CORE_SIZE)))

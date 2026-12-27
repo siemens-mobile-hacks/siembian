@@ -1,0 +1,5 @@
+target cenrepnotifhandler.lib
+targettype implib
+deffile ./cenrepnotifhandler.def
+uid 0x1000008d 0
+linkas cenrepnotifhandler.dll

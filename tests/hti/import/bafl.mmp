@@ -1,0 +1,5 @@
+target bafl.lib
+targettype implib
+deffile ./bafl.def
+uid 0x1000008d 0
+linkas bafl.dll

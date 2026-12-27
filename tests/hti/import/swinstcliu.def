@@ -1,0 +1,7 @@
+EXPORTS
+	_ZN5SwiUI15RSWInstLauncher13SilentInstallERK7TDesC16RK6TDesC8 @ 8 NONAME
+	_ZN5SwiUI15RSWInstLauncher15SilentUninstallERK4TUidRK6TDesC8S6_ @ 11 NONAME
+	_ZN5SwiUI15RSWInstLauncher5CloseEv @ 13 NONAME
+	_ZN5SwiUI21RSWInstSilentLauncher7ConnectEv @ 31 NONAME
+	_ZN5SwiUI21RSWInstSilentLauncherC1Ev @ 32 NONAME
+	_ZN5SwiUI15RSWInstLauncher21SilentCustomUninstallENS_10TOperationERK6TDesC8S4_S4_ @ 36 NONAME

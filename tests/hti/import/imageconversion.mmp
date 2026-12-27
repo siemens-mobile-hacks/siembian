@@ -1,0 +1,5 @@
+target imageconversion.lib
+targettype implib
+deffile ./imageconversion.def
+uid 0x1000008d 0
+linkas imageconversion.dll

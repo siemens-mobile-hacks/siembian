@@ -1,0 +1,3 @@
+EXPORTS
+	_ZN7CCamera16CamerasAvailableEv @ 2 NONAME
+	_ZN7CCamera4NewLER15MCameraObserveri @ 3 NONAME

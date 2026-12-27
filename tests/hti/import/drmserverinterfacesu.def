@@ -1,0 +1,6 @@
+EXPORTS
+	_ZN16RDRMRightsClient5CloseEv @ 81 NONAME
+	_ZN16RDRMRightsClient7ConnectEv @ 84 NONAME
+	_ZN16RDRMRightsClient9DeleteAllEv @ 91 NONAME
+	_ZN16RDRMRightsClientC1Ev @ 94 NONAME
+	_ZN16RDRMRightsClientD1Ev @ 97 NONAME

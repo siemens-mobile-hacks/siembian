@@ -1,0 +1,6 @@
+EXPORTS
+	_ZN11TApaAppInfoC1Ev @ 22 NONAME
+	_ZN15CApaCommandLine11SetCommandLE11TApaCommand @ 56 NONAME
+	_ZN15CApaCommandLine16SetDocumentNameLERK7TDesC16 @ 59 NONAME
+	_ZN15CApaCommandLine5NewLCEv @ 67 NONAME
+	_ZN15CApaCommandLine18SetExecutableNameLERK7TDesC16 @ 239 NONAME

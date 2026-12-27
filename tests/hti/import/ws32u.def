@@ -1,0 +1,21 @@
+EXPORTS
+	_ZN10RWsSession16SimulateRawEventE9TRawEvent @ 28 NONAME
+	_ZNK10RWsSession19GetFocusWindowGroupEv @ 32 NONAME
+	_ZN10RWsSession22SendEventToWindowGroupEiRK8TWsEvent @ 45 NONAME
+	_ZNK10RWsSession32GetWindowGroupNameFromIdentifierEiR6TDes16 @ 64 NONAME
+	_ZN10RWsSession5CloseEv @ 68 NONAME
+	_ZN10RWsSession5FlushEv @ 69 NONAME
+	_ZN10RWsSession7ConnectEv @ 70 NONAME
+	_ZN10RWsSessionC1Ev @ 76 NONAME
+	_ZN15CWsScreenDevice24SetScreenSizeAndRotationERK18TPixelsAndRotation @ 181 NONAME
+	_ZN15CWsScreenDevice9ConstructEv @ 184 NONAME
+	_ZN15CWsScreenDeviceC1ER10RWsSession @ 185 NONAME
+	_ZNK15CWsScreenDevice17CurrentScreenModeEv @ 401 NONAME
+	_ZNK15CWsScreenDevice18CopyScreenToBitmapEPK10CFbsBitmap @ 404 NONAME
+	_ZNK15CWsScreenDevice18CopyScreenToBitmapEPK10CFbsBitmapRK5TRect @ 405 NONAME
+	_ZNK15CWsScreenDevice28GetScreenModeSizeAndRotationEiR18TPixelsAndRotation @ 414 NONAME
+	_ZNK15CWsScreenDevice31GetDefaultScreenSizeAndRotationER18TPixelsAndRotation @ 416 NONAME
+	_ZN15CWsScreenDevice9ConstructEi @ 468 NONAME
+	_ZNK15CWsScreenDevice15GetScreenNumberEv @ 469 NONAME
+	_ZNK10RWsSession14GetFocusScreenEv @ 470 NONAME
+	_ZNK10RWsSession15WindowGroupListEiP6RArrayINS_21TWindowGroupChainInfoEE @ 473 NONAME

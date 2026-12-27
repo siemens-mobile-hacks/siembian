@@ -1,0 +1,5 @@
+target tzclient.lib
+targettype implib
+deffile ./tzclient.def
+uid 0x1000008d 0
+linkas tzclient.dll

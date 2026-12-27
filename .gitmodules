@@ -24,3 +24,71 @@
 [submodule "third_party/sieffs"]
 	path = third_party/sieffs
 	url = https://github.com/siemens-mobile-hacks/sieffs.git
+[submodule "symbian/oss.API_REF.Public_API"]
+	path = symbian/oss.API_REF.Public_API
+	url = https://github.com/SymbianSource/oss.API_REF.Public_API.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.app.messaging"]
+	path = symbian/oss.FCL.sf.app.messaging
+	url = https://github.com/SymbianSource/oss.FCL.sf.app.messaging.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.mw.appinstall"]
+	path = symbian/oss.FCL.sf.mw.appinstall
+	url = https://github.com/SymbianSource/oss.FCL.sf.mw.appinstall.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.mw.appsupport"]
+	path = symbian/oss.FCL.sf.mw.appsupport
+	url = https://github.com/SymbianSource/oss.FCL.sf.mw.appsupport.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.mw.classicui"]
+	path = symbian/oss.FCL.sf.mw.classicui
+	url = https://github.com/SymbianSource/oss.FCL.sf.mw.classicui.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.mw.drm"]
+	path = symbian/oss.FCL.sf.mw.drm
+	url = https://github.com/SymbianSource/oss.FCL.sf.mw.drm.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.mw.messagingmw"]
+	path = symbian/oss.FCL.sf.mw.messagingmw
+	url = https://github.com/SymbianSource/oss.FCL.sf.mw.messagingmw.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.mw.uiresources"]
+	path = symbian/oss.FCL.sf.mw.uiresources
+	url = https://github.com/SymbianSource/oss.FCL.sf.mw.uiresources.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.os.cellularsrv"]
+	path = symbian/oss.FCL.sf.os.cellularsrv
+	url = https://github.com/SymbianSource/oss.FCL.sf.os.cellularsrv.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.os.commsfw"]
+	path = symbian/oss.FCL.sf.os.commsfw
+	url = https://github.com/SymbianSource/oss.FCL.sf.os.commsfw.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.os.devicesrv"]
+	path = symbian/oss.FCL.sf.os.devicesrv
+	url = https://github.com/SymbianSource/oss.FCL.sf.os.devicesrv.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.os.mmaudio"]
+	path = symbian/oss.FCL.sf.os.mmaudio
+	url = https://github.com/SymbianSource/oss.FCL.sf.os.mmaudio.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.os.persistentdata"]
+	path = symbian/oss.FCL.sf.os.persistentdata
+	url = https://github.com/SymbianSource/oss.FCL.sf.os.persistentdata.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.os.security"]
+	path = symbian/oss.FCL.sf.os.security
+	url = https://github.com/SymbianSource/oss.FCL.sf.os.security.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.os.textandloc"]
+	path = symbian/oss.FCL.sf.os.textandloc
+	url = https://github.com/SymbianSource/oss.FCL.sf.os.textandloc.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.app.testtools"]
+	path = symbian/oss.FCL.sf.app.testtools
+	url = https://github.com/siemens-mobile-hacks/oss.FCL.sf.app.testtools.git
+	branch = main
+[submodule "symbian/oss.FCL.sf.os.ostesttools"]
+	path = symbian/oss.FCL.sf.os.ostesttools
+	url = https://github.com/siemens-mobile-hacks/oss.FCL.sf.os.ostesttools.git
+	branch = main

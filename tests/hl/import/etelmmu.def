@@ -1,16 +1,31 @@
 EXPORTS
+	_ZN12RMobilePhone22TMobilePhoneIdentityV1C1Ev @ 68 NONAME
 	_ZN12RMobilePhoneC1Ev @ 124 NONAME
 	_ZN15RMobileSmsStore20TMobileGsmSmsEntryV1C1Ev @ 152 NONAME
 	_ZN15RMobileSmsStore4OpenER19RMobileSmsMessagingRK7TDesC16 @ 156 NONAME
 	_ZN15RMobileSmsStore5CloseEv @ 157 NONAME
 	_ZN15RMobileSmsStoreC1Ev @ 158 NONAME
+	_ZN16CPhoneBookBuffer14AddNewEntryTagEv @ 162 NONAME
+	_ZN16CPhoneBookBuffer14PutTagAndValueEhRK7TDesC16 @ 164 NONAME
+	_ZN16CPhoneBookBuffer15AddNewNumberTagEv @ 168 NONAME
+	_ZN16CPhoneBookBuffer3SetEP5TDes8 @ 171 NONAME
+	_ZN16CPhoneBookBufferC1Ev @ 179 NONAME
 	_ZN17RMobilePhoneStore23TMobilePhoneStoreInfoV1C1Ev @ 182 NONAME
 	_ZN19RMobileSmsMessaging4OpenER12RMobilePhone @ 220 NONAME
 	_ZN19RMobileSmsMessaging5CloseEv @ 221 NONAME
 	_ZN19RMobileSmsMessagingC1Ev @ 223 NONAME
+	_ZN21RMobilePhoneBookStore4OpenER12RMobilePhoneRK7TDesC16 @ 260 NONAME
+	_ZN21RMobilePhoneBookStore5CloseEv @ 262 NONAME
+	_ZN21RMobilePhoneBookStoreC1Ev @ 263 NONAME
+	_ZNK12RMobilePhone10GetPhoneIdER14TRequestStatusRNS_22TMobilePhoneIdentityV1E @ 425 NONAME
 	_ZNK12RMobilePhone15GetSubscriberIdER14TRequestStatusR4TBufILi15EE @ 462 NONAME
+	_ZNK12RMobilePhone17GetSignalStrengthER14TRequestStatusRlRa @ 481 NONAME
 	_ZNK12RMobilePhone28GetNetworkRegistrationStatusER14TRequestStatusRNS_30TMobilePhoneRegistrationStatusE @ 557 NONAME
 	_ZNK17RMobilePhoneStore4ReadER14TRequestStatusR5TDes8 @ 583 NONAME
 	_ZNK17RMobilePhoneStore5WriteER14TRequestStatusR5TDes8 @ 584 NONAME
 	_ZNK17RMobilePhoneStore6DeleteER14TRequestStatusi @ 585 NONAME
+	_ZNK17RMobilePhoneStore7GetInfoER14TRequestStatusR5TDes8 @ 586 NONAME
+	_ZNK17RMobilePhoneStore9DeleteAllER14TRequestStatus @ 587 NONAME
 	_ZNK19RMobileSmsMessaging19GetMessageStoreInfoER14TRequestStatusiR5TDes8 @ 598 NONAME
+	_ZNK21RMobilePhoneBookStore5WriteER14TRequestStatusRK6TDesC8Ri @ 625 NONAME
+	_ZN21RMobilePhoneBookStore22TMobilePhoneBookInfoV5C1Ev @ 789 NONAME

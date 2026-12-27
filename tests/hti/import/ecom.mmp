@@ -1,0 +1,5 @@
+target ecom.lib
+targettype implib
+deffile ./ecom.def
+uid 0x1000008d 0
+linkas ecom.dll

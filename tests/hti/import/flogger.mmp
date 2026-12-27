@@ -1,0 +1,5 @@
+target flogger.lib
+targettype implib
+deffile ./flogger.def
+uid 0x1000008d 0
+linkas flogger.dll

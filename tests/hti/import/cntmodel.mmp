@@ -1,0 +1,5 @@
+target cntmodel.lib
+targettype implib
+deffile ./cntmodel.def
+uid 0x1000008d 0
+linkas cntmodel.dll

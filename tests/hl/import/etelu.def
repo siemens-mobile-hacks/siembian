@@ -2,8 +2,11 @@ EXPORTS
 	_ZN10RTelServer7ConnectEi @ 29 NONAME
 	_ZN10RTelServerC1Ev @ 30 NONAME
 	_ZN6RPhone10InitialiseER14TRequestStatus @ 106 NONAME
+	_ZN6RPhone10InitialiseEv @ 107 NONAME
 	_ZN6RPhone4OpenER10RTelServerRK7TDesC16 @ 113 NONAME
 	_ZN6RPhone5CloseEv @ 114 NONAME
+	_ZNK10RTelServer10GetTsyNameEiR6TDes16 @ 165 NONAME
 	_ZNK10RTelServer12GetPhoneInfoEiRNS_10TPhoneInfoE @ 166 NONAME
 	_ZNK10RTelServer15EnumeratePhonesERi @ 167 NONAME
 	_ZNK10RTelServer15LoadPhoneModuleERK7TDesC16 @ 168 NONAME
+	_ZNK10RTelServer17UnloadPhoneModuleERK7TDesC16 @ 170 NONAME

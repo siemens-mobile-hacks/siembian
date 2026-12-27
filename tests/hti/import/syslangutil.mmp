@@ -1,0 +1,5 @@
+target syslangutil.lib
+targettype implib
+deffile ./syslangutil.def
+uid 0x1000008d 0
+linkas syslangutil.dll

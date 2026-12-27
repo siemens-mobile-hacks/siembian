@@ -12,7 +12,7 @@ The speaker driver also needs `teak-assembler` from
 <https://github.com/siemens-mobile-hacks/teakra> on PATH.
 
 ```sh
-git clone --recurse-submodules https://github.com/siemens-mobile-hacks/siembian.git
+git clone --recurse-submodules https://github.com/siemens-mobile-hacks/siembian.git   # about 4 GB
 cd siembian
 
 tools/build-hosttools.sh

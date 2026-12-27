@@ -1,0 +1,5 @@
+target ecam.lib
+targettype implib
+deffile ./ecam.def
+uid 0x1000008d 0
+linkas ecam.dll

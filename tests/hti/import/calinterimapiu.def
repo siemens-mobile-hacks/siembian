@@ -1,0 +1,17 @@
+EXPORTS
+	_ZN11CCalSession4NewLEv @ 5 NONAME
+	_ZN13CCalEntryView4NewLER11CCalSessionR20MCalProgressCallBack @ 22 NONAME
+	_ZN13CCalEntryView6StoreLERK13RPointerArrayI9CCalEntryERi @ 23 NONAME
+	_ZN13CCalEntryView7DeleteLERK9CCalEntry @ 25 NONAME
+	_ZN13CCalEntryView7DeleteLERKN9CalCommon13TCalTimeRangeEjR20MCalProgressCallBack @ 26 NONAME
+	_ZN16CCalDataExchange4NewLER11CCalSession @ 31 NONAME
+	_ZN16CCalDataExchange7ImportLE4TUidR11RReadStreamR13RPointerArrayI9CCalEntryE @ 33 NONAME
+	_ZN8TCalTime11SetTimeUtcLERK5TTime @ 63 NONAME
+	_ZN8TCalTime7MaxTimeEv @ 65 NONAME
+	_ZN8TCalTime7MinTimeEv @ 66 NONAME
+	_ZN8TCalTimeC1Ev @ 67 NONAME
+	_ZN9CalCommon13TCalTimeRangeC1E8TCalTimeS1_ @ 105 NONAME
+	_ZNK11CCalSession13ListCalFilesLEv @ 123 NONAME
+	_ZNK11CCalSession5OpenLERK7TDesC16 @ 127 NONAME
+	_ZNK13CCalEntryView6FetchLEm @ 219 NONAME
+	_ZNK9CCalEntry9LocalUidLEv @ 220 NONAME

@@ -1,0 +1,7 @@
+EXPORTS
+	_ZN11CRepository3GetEmR6TDes16 @ 7 NONAME
+	_ZN11CRepository3GetEmRi @ 9 NONAME
+	_ZN11CRepository3SetEmRK7TDesC16 @ 11 NONAME
+	_ZN11CRepository3SetEmi @ 13 NONAME
+	_ZN11CRepository4NewLE4TUid @ 14 NONAME
+	_ZN11CRepository5NewLCE4TUid @ 16 NONAME

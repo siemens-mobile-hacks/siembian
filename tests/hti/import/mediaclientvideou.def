@@ -1,0 +1,20 @@
+EXPORTS
+	_ZN21CVideoRecorderUtility15SetMaxClipSizeLEi @ 35 NONAME
+	_ZN21CVideoRecorderUtility16SetAudioBitRateLEi @ 36 NONAME
+	_ZN21CVideoRecorderUtility16SetAudioEnabledLEi @ 37 NONAME
+	_ZN21CVideoRecorderUtility16SetVideoBitRateLEi @ 38 NONAME
+	_ZN21CVideoRecorderUtility18SetVideoFrameRateLEf @ 44 NONAME
+	_ZN21CVideoRecorderUtility18SetVideoFrameSizeLERK5TSize @ 45 NONAME
+	_ZN21CVideoRecorderUtility4NewLER29MVideoRecorderUtilityObserverii @ 49 NONAME
+	_ZN21CVideoRecorderUtility4StopEv @ 50 NONAME
+	_ZN21CVideoRecorderUtility5CloseEv @ 51 NONAME
+	_ZN21CVideoRecorderUtility6PauseLEv @ 52 NONAME
+	_ZN21CVideoRecorderUtility6RecordEv @ 53 NONAME
+	_ZN21CVideoRecorderUtility7PrepareEv @ 54 NONAME
+	_ZN21CVideoRecorderUtility8SetGainLEi @ 57 NONAME
+	_ZN21CVideoRecorderUtility9OpenFileLERK7TDesC16i4TUidS3_RK6TDesC87TFourCC @ 58 NONAME
+	_ZNK21CVideoRecorderUtility13AudioBitRateLEv @ 79 NONAME
+	_ZNK21CVideoRecorderUtility13AudioEnabledLEv @ 80 NONAME
+	_ZNK21CVideoRecorderUtility19RecordTimeAvailableEv @ 84 NONAME
+	_ZNK21CVideoRecorderUtility5GainLEv @ 89 NONAME
+	_ZNK21CVideoRecorderUtility8MaxGainLEv @ 90 NONAME
