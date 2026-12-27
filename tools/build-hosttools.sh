@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the Symbian host tools rombuild and elf2e32 from oss.FCL.sftools.dev.build with the host g++.
+# Build the Symbian host tools rombuild, elf2e32, rcomp and uidcrc from oss.FCL.sftools.dev.build with the host g++.
 # The flags follow the Raptor TOOLS2 Linux configuration (sbsv2/raptor/lib/config/gcc.xml): a 32-bit build
 # with the mingw prefix header, which toolchain/host_prefix.h extends for the modern libstdc++.
 set -eu
@@ -85,3 +85,17 @@ elf2e32_objects="$(compile "$OUT/obj/elf2e32" \
 # shellcheck disable=SC2086
 g++ -m32 -o "$OUT/elf2e32" $elf2e32_objects
 echo "built $OUT/elf2e32"
+
+# rcomp: the sources of bintools/rcomp/group/rcomp.mmp
+RCOMP="$TOOLS/bintools/rcomp"
+rcomp_objects="$(compile "$OUT/obj/rcomp" "-std=gnu++98 -I$RCOMP/inc -I$RCOMP/src" \
+	"$RCOMP"/src/*.cpp $(ls "$RCOMP"/src/*.CPP | grep -v LINKARRA))"
+# shellcheck disable=SC2086
+g++ -m32 -o "$OUT/rcomp" $rcomp_objects
+echo "built $OUT/rcomp"
+
+# uidcrc: the sources of imgtools/imglib/group/uidcrc.mmp; rcomp runs it
+uidcrc_objects="$(compile "$OUT/obj/uidcrc" "-std=gnu++98" "$IMG"/imglib/e32uid/uidcrc.cpp "$IMG"/imglib/e32uid/e32uid.cpp)"
+# shellcheck disable=SC2086
+g++ -m32 -o "$OUT/uidcrc" $uidcrc_objects
+echo "built $OUT/uidcrc"

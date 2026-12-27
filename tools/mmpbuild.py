@@ -9,7 +9,7 @@ e32postlink.mk. Only the urel variant of ARMV5 is built.
 	                                         runtime the GCCE build links with (compsupp/rt_3_1.zip)
 	mmpbuild.py export BLD.INF...            PRJ_EXPORTS
 	mmpbuild.py extension BLD.INF...         PRJ_EXTENSIONS and gnumakefile MAKMAKE
-	mmpbuild.py build [-I DIR]... MMP...     compile, link and post-link
+	mmpbuild.py build [-I DIR]... MMP...     compile the resources and the sources, link and post-link
 """
 import argparse
 import os
@@ -25,7 +25,9 @@ EPOC32 = os.path.join(BUILD, "epoc32")
 INCLUDE = os.path.join(EPOC32, "include")
 RELEASE = os.path.join(EPOC32, "release", "armv5", "urel")
 LIBDIR = os.path.join(EPOC32, "release", "armv5", "lib")
+DATA = os.path.join(EPOC32, "data")
 ELF2E32 = os.path.join(BUILD, "hosttools", "elf2e32")
+RCOMP = os.path.join(BUILD, "hosttools", "rcomp")
 SYMBIAN_LD = os.path.join(BUILD, "binutils-install", "bin", "arm-none-symbianelf-ld")
 CEDARUTILS = os.path.join(ROOT, "symbian", "oss.FCL.sf.os.deviceplatformrelease", "symbianosbld", "cedarutils")
 KERNELHWSRV = os.path.join(ROOT, "symbian", "oss.FCL.sf.os.kernelhwsrv")
@@ -77,6 +79,8 @@ TARGET_TYPES = {
 	"exexp": dict(postlink="EXEXP", firstlib="eexe.lib", runtime="usrt3_1.lib", defines=["__EXE__"], exports=True),
 	"dll": dict(postlink="DLL", firstlib="edll.lib", stub="edllstub.lib", runtime="usrt3_1.lib", defines=["__DLL__"],
 		exports=True),
+	"plugin": dict(postlink="PLUGIN", firstlib="edll.lib", stub="edllstub.lib", runtime="usrt3_1.lib",
+		defines=["__DLL__"], sysdef="_Z24ImplementationGroupProxyRi,1;", uid2=0x10009d8d, exports="deffile"),
 	"var": dict(postlink="VAR", firstlib="evar.lib", runtime="ksrt3_1.lib", kernel=True, exports=True,
 		defines=["__DLL__"], sysdef="_Z17VariantInitialisev,1;"),
 	"kext": dict(postlink="KEXT", firstlib="eext.lib", runtime="ksrt3_1.lib", kernel=True, exports=True,
@@ -279,6 +283,7 @@ class Mmp:
 		self.systeminclude = []
 		self.macros = []
 		self.linker_options = []
+		self.resources = []
 		self.libraries = []
 		self.staticlibraries = []
 		self.firstlib = None
@@ -324,15 +329,23 @@ class Mmp:
 			keyword = words[0].lower()
 			values = words[1:]
 			base = os.path.dirname(source_file)
+			resolve = lambda value: os.path.normpath(os.path.join(base, value.replace("\\", "/")))
 			if block:
 				if keyword == "end":
 					block = None
+				elif block == "resource" and keyword in ("target", "targetpath", "header"):
+					self.resources[-1][keyword] = values[0] if values else None
+				elif block == "resource":
+					print(f"{os.path.basename(self.path)}: ignoring {line} of a resource")
 				continue
 			if keyword == "start":
 				block = values[0].lower()
-				print(f"{os.path.basename(self.path)}: skipping START {values[0]} block")
+				if block == "resource":
+					source = os.path.join(sourcepath, values[1].replace("\\", "/"))
+					self.resources.append({"source": os.path.normpath(source)})
+				else:
+					print(f"{os.path.basename(self.path)}: skipping START {values[0]} block")
 				continue
-			resolve = lambda value: os.path.normpath(os.path.join(base, value.replace("\\", "/")))
 			if keyword == "target":
 				self.target = values[0]
 			elif keyword == "targettype":
@@ -420,16 +433,51 @@ def compile_source(mmp, kind, source, objdir):
 	return obj
 
 
+def build_resource(mmp, resource, objdir):
+	"""resource.mk: preprocess a resource file of the SC language and compile it, with its header if one is asked for."""
+	source = find_case_insensitive(resource["source"])
+	name = os.path.splitext(resource.get("target") or os.path.basename(source))[0].lower()
+	preprocessed = os.path.join(objdir, name + ".rpp")
+	command = ["cpp", "-undef", "-nostdinc", "-x", "c", "-D_UNICODE", "-DLANGUAGE_SC", "-DLANGUAGE_sc",
+		"-include", VARIANT_HRH]
+	command += [f"-D{macro}" for macro in mmp.macros]
+	for directory in [os.path.dirname(source)] + mmp.userinclude + mmp.systeminclude:
+		command += ["-I", directory]
+	run(command + [source, "-o", preprocessed])
+
+	# raptor_meta.py getDefaultResourceTargetPath
+	target_path = resource.get("targetpath", "resource/plugins" if mmp.targettype == "plugin" else "")
+	target_path = target_path.replace("\\", "/").strip("/").lower()
+	output = os.path.join(DATA, "z" if target_path else "", target_path, name + ".rsc")
+	os.makedirs(os.path.dirname(output), exist_ok=True)
+	compile_command = [RCOMP, "-m045,046,047", "-u", f"-o{output}", f"-s{preprocessed}"]
+	if "header" in resource:
+		compile_command.append(f"-h{os.path.join(INCLUDE, name + '.rsg')}")
+	if os.path.exists(output):
+		os.remove(output)
+	run(compile_command, env=os.environ | {"PATH": os.path.dirname(RCOMP) + os.pathsep + os.environ["PATH"]})
+	if not os.path.exists(output):	# rcomp returns 0 when uidcrc fails
+		sys.exit(f"rcomp did not write {output}")
+	print(f"built {output}")
+
+
+def load_mmp(path, args):
+	mmp = Mmp(path, args.include)
+	mmp.libraries = args.library + mmp.libraries
+	mmp.systeminclude += [os.path.abspath(directory) for directory in args.headers]
+	return mmp
+
+
 def cmd_build(args):
 	if not args.standalone:
 		for path in args.mmp:
-			build_mmp(Mmp(path, args.include), args.keep_going)
+			build_mmp(load_mmp(path, args), args.keep_going)
 		return
 
 	from audio_build import audio_build_directory
 	with audio_build_directory() as output:
 		for path in args.mmp:
-			build_mmp(Mmp(path, args.include), args.keep_going, output)
+			build_mmp(load_mmp(path, args), args.keep_going, output)
 
 
 def target_kind(mmp):
@@ -472,13 +520,15 @@ def build_mmp(mmp, keep_going, output=None):
 		assemble_modules(modules, objdir)
 		mmp.userinclude.insert(0, objdir)
 		mmp.sources = [s for s in mmp.sources if s not in modules]
+	for resource in mmp.resources:
+		build_resource(mmp, resource, objdir)
 	objects = compile_all(mmp, kind, objdir, keep_going)
 
 	# e32abiv2implib.flm: an import library fronts a DLL (REQUESTEDTARGETEXT dll) unless LINKAS names one
 	link_as = mmp.linkas or (stem + ".dll" if mmp.targettype == "implib" else mmp.target)
 	link_as_stem, link_as_ext = os.path.splitext(link_as)
 	link_as_versioned = f"{link_as_stem}{{000a0000}}{link_as_ext}"
-	import_library = mmp.exportlibrary or stem
+	import_library = (mmp.exportlibrary or stem).lower()
 	if not standalone:
 		os.makedirs(LIBDIR, exist_ok=True)
 
@@ -523,7 +573,7 @@ def build_mmp(mmp, keep_going, output=None):
 	runtime = [os.path.join(RELEASE, kind["runtime"])]
 	if kind.get("kernel"):
 		runtime.append(os.path.join(RELEASE, KERNEL_GCCE_RUNTIME))
-	imports = [os.path.splitext(library)[0] for library in mmp.libraries]
+	imports = [os.path.splitext(library)[0].lower() for library in mmp.libraries]
 	if not kind.get("kernel"):
 		# e32abiv2.flm: a runtime DLL does not link its own import library, nor the new and delete library
 		if stem not in USER_RUNTIME_LIBS and stem != USER_NEWLIB:
@@ -587,6 +637,9 @@ def main():
 	build = commands.add_parser("build")
 	build.add_argument("--standalone", action="store_true", help="link images in SIMBA_AUDIO_TEST_DIR (default build/audio) against the main build libraries")
 	build.add_argument("-I", dest="include", action="append", default=[], help="include directory for the metadata")
+	build.add_argument("--headers", action="append", default=[],
+		help="directory of headers that are not exported to the build tree, searched after those of the .mmp")
+	build.add_argument("--library", action="append", default=[], help="import library to link before those of the .mmp")
 	build.add_argument("-k", "--keep-going", action="store_true", help="compile every source before stopping")
 	build.add_argument("mmp", nargs="+")
 	build.set_defaults(handler=cmd_build)
