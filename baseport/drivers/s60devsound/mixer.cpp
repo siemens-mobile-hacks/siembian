@@ -56,7 +56,7 @@ private:
 	CSource* iSecondSource;
 	CSource* iCapture;
 	CSource* iTone;
-	TBool iFiniteTone;
+	CSource* iNextTone;
 	CPeriodic* iIdle;
 	TInt iHistory[KTaps];
 	TInt iMonoCount;
@@ -92,6 +92,7 @@ private:
 	TInt iCount;
 	TInt iVolume;
 	TInt iBalance;
+	TBool iFiniteTone;
 	TBool iQueued;
 	TInt iPrimeWrites;
 	TBool iPrebuffer;
@@ -371,13 +372,17 @@ CSession2* CMixer::NewSessionL(const TVersion&, const RMessage2& aMessage) const
 }
 
 // The driver cuts a tone when the playback under it closes. So a tone keeps the speaker open and waits for one
-// that is closing already.
+// that is closing already. Tones do not mix: the next one waits for the end of a finite tone.
 void CMixer::ReserveToneL(CSource* aSource, const RMessage2& aMessage) {
-	if (iTone || iCapture || aSource->iPacketBytes)
+	if (iNextTone || iCapture || aSource == iTone || aSource->iPacketBytes || (iTone && !iTone->iFiniteTone))
 		User::Leave(KErrInUse);
+	aSource->iFiniteTone = aMessage.Int0();
+	aSource->iRequest = aMessage;
+	if (iTone) {
+		iNextTone = aSource;
+		return;
+	}
 	iTone = aSource;
-	iFiniteTone = aMessage.Int0();
-	iTone->iRequest = aMessage;
 	if (!iSpeaker->IsStopping())
 		AdmitTone();
 }
@@ -388,7 +393,9 @@ void CMixer::AdmitTone() {
 }
 
 void CMixer::ReserveCaptureL(CSource* aSource, const RMessage2& aMessage) {
-	if (iCapture || aSource->iPacketBytes || (iTone && (!iFiniteTone || iTone == aSource)))
+	if (iCapture || aSource->iPacketBytes || aSource == iTone || aSource == iNextTone)
+		User::Leave(KErrInUse);
+	if ((iTone && !iTone->iFiniteTone) || (iNextTone && !iNextTone->iFiniteTone))
 		User::Leave(KErrInUse);
 	for (TInt i = 0; i < iSources.Count(); ++i) {
 		CSource& source = *iSources[i];
@@ -555,9 +562,12 @@ void CMixer::Remove(CSource* aSource) {
 			PublishEffect(effect, effect.iState);
 		}
 	}
+	if (aSource == iNextTone)
+		iNextTone = NULL;
 	if (aSource == iTone) {
-		iTone = NULL;
-		if (!iSources.Count())
+		iTone = iNextTone;
+		iNextTone = NULL;
+		if (!iSources.Count() && !iTone)
 			iSpeaker->Stop();
 		Stopped();
 	}
@@ -581,7 +591,7 @@ void CMixer::Remove(CSource* aSource) {
 }
 
 void CMixer::ConfigureL(CSource* aSource, TInt aRate) {
-	if (iCapture || aSource == iTone)
+	if (iCapture || aSource == iTone || aSource == iNextTone)
 		User::Leave(KErrInUse);
 	if (aRate != ERate8000 && aRate != ERate32000 && aRate != ERate44100 && aRate != ERate48000)
 		User::Leave(KErrNotSupported);

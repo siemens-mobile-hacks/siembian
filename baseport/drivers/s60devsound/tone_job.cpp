@@ -158,9 +158,13 @@ void CToneJob::StartL(TRequestStatus& aStatus, TInt aVolume) {
 	iPacket[5] = (iPacket.Length() - 6) >> 8;
 	if (iHold || (iRepeats && iSilence))
 		User::LeaveIfError(iTimer.CreateLocal());
-	iReservation.ReserveToneL(iFinite);
-	iIsc.AttachL(KSimbaToneChannel);
 	iVolume = aVolume;
+	iState = EReserve;
+	iReservation.ReserveToneL(iFinite, aStatus);
+}
+
+void CToneJob::OpenL(TRequestStatus& aStatus) {
+	iIsc.AttachL(KSimbaToneChannel);
 	iStandalone = UserSvr::HalFunction(EHalGroupSound, KSoundHalSpeakerRateHz, NULL, NULL) <= 0;
 	if (iStandalone) {
 		iState = EOpen;
@@ -171,7 +175,9 @@ void CToneJob::StartL(TRequestStatus& aStatus, TInt aVolume) {
 }
 
 void CToneJob::Cancel() {
-	if (iState == EGap || iState == EHolding) {
+	if (iState == EReserve) {
+		iReservation.Stop();
+	} else if (iState == EGap || iState == EHolding) {
 		iTimer.Cancel();
 	} else {
 		iIsc.DoControl(RAudioIsc::ECancelReceive);
@@ -193,6 +199,9 @@ TBool CToneJob::ContinueL(TRequestStatus& aStatus) {
 		iState = EGap;
 	}
 	switch (iState) {
+		case EReserve:
+			OpenL(aStatus);
+			break;
 		case EOpen: {
 			TBuf8<28> packet(KVolume);
 			packet[21] = KMaxVolume;

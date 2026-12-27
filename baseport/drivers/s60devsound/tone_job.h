@@ -24,8 +24,9 @@ public:
 private:
 	void Begin(TInt aUnit);
 	void AppendDigitL(TUint8 aDigit, TInt aDuration);
+	void OpenL(TRequestStatus& aStatus);
 	void PlayL(TRequestStatus& aStatus);
-	enum TState { EOpen, EVolume, EEnable, EStart, EPlaying, EDisable, EStopping, EGap, EHolding };
+	enum TState { EOpen, EVolume, EEnable, EStart, EPlaying, EDisable, EStopping, EGap, EHolding, EReserve };
 	TBool iFinite;
 	TInt iRepeats;
 	TInt64 iSilence;

@@ -265,6 +265,34 @@ static void TestTonesL() {
 	Tap::Equal(user.Wait(), KErrNone, "a tone over a shorter sound ends");
 	CheckDuration(start, KSecondUs / 2, "the end of the sound does not cut the tone");
 	Tap::Equal(sound.Wait(), KErrUnderflow, "the sound under the tone plays to the end");
+
+	TSoundUser other;
+	other.OpenL(EMMFStateTonePlaying);
+	start.UniversalTime();
+	user.iDevice->PlayToneL(1000, TTimeIntervalMicroSeconds(KSecondUs / 2));
+	other.iDevice->PlayToneL(800, TTimeIntervalMicroSeconds(KSecondUs / 2));
+	TInt userResult = user.Wait();
+	TInt otherResult = other.Wait();
+	Tap::Equal(userResult, KErrNone, "the first of two tones ends");
+	Tap::Equal(otherResult, KErrNone, "the second tone ends");
+	CheckDuration(start, KSecondUs, "the second tone waits for the first");
+
+	sound.OpenL(KFormats[0], 2500);
+	sound.iDevice->PlayInitL();
+	start.UniversalTime();
+	user.iDevice->PlayToneL(1000, TTimeIntervalMicroSeconds(KSecondUs / 2));
+	other.iDevice->PlayToneL(800, TTimeIntervalMicroSeconds(KSecondUs / 2));
+	user.Wait();
+	Tap::Equal(other.Wait(), KErrNone, "the second of two tones over a sound ends");
+	CheckDuration(start, KSecondUs, "it does not wait for the end of the sound");
+	Tap::Equal(sound.Wait(), KErrUnderflow, "the sound under both tones plays to the end");
+
+	user.iDevice->PlayToneL(1000, TTimeIntervalMicroSeconds(KSecondUs / 2));
+	other.iDevice->PlayToneL(800, TTimeIntervalMicroSeconds(KSecondUs / 2));
+	other.iDevice->Stop();
+	Tap::Equal(user.Wait(), KErrNone, "a tone ends after a stop of the next one");
+	user.iDevice->PlayToneL(1000, TTimeIntervalMicroSeconds(KSecondUs / 5));
+	Tap::Equal(user.Wait(), KErrNone, "the stopped tone does not hold the speaker");
 }
 
 static void TestAmrRecordingL() {

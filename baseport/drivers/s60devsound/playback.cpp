@@ -30,9 +30,9 @@ TInt RPlayback::Connect() {
 	return CreateSession(KMixerName, TVersion(), 3, EIpcSession_Unsharable, &host);
 }
 
-void RPlayback::ReserveToneL(TBool aFinite) {
+void RPlayback::ReserveToneL(TBool aFinite, TRequestStatus& aStatus) {
 	User::LeaveIfError(Connect());
-	User::LeaveIfError(SendReceive(EReserveTone, TIpcArgs(aFinite)));
+	SendReceive(EReserveTone, TIpcArgs(aFinite), aStatus);
 }
 
 void RPlayback::ReserveCaptureL(TRequestStatus& aStatus) {

@@ -86,7 +86,7 @@ const TInt KUnity = 16384;
 class RPlayback : public RSessionBase {
 public:
 	TInt Open(TInt aRate, TInt aChannels, TBool aPrebuffer);
-	void ReserveToneL(TBool aFinite);
+	void ReserveToneL(TBool aFinite, TRequestStatus& aStatus);
 	void ReserveCaptureL(TRequestStatus& aStatus);
 	void Submit(const TDesC8& aSamples, TBool aLast, TRequestStatus& aStatus);
 	void WaitForDrain(TRequestStatus& aStatus);
