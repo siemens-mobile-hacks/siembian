@@ -1,6 +1,7 @@
 #include <kernel/kernel.h>
 #include <kernel/kpower.h>
 #include <pasic.h>
+#include <accessory.h>
 #include <battery.h>
 #include <systempower.h>
 #include <siemens_board.h>
@@ -19,7 +20,7 @@ public:
 
 // With a power controller the kernel passes the power HAL group to the registered power HAL; the text window server
 // reads any error from it as a test boot and does not start the shell. The supply information comes from the battery
-// gauge; there is no charger model yet and no backup battery.
+// gauge and the accessory detection; there is no backup battery.
 NONSHARABLE_CLASS(DSiemensPowerHal) : public DPowerHal {
 public:
 	DSiemensPowerHal();
@@ -38,7 +39,7 @@ static TInt GetSupplyInfo(TDes8& aInfo) {
 	info.iMainBatteryStatus = battery.iLow ? ELow : EGood;
 	info.iMainBatteryMilliVolts = battery.iMilliVolts;
 	info.iBackupBatteryStatus = EZero;
-	info.iExternalPowerPresent = EFalse;
+	info.iExternalPowerPresent = PhyWas::State().iChargerPresent;
 	Kern::InfoCopy(aInfo, reinterpret_cast<const TUint8*>(&info), sizeof(info));
 	return KErrNone;
 }

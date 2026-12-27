@@ -5,6 +5,9 @@
 
 class TDfc;
 
+extern const TUint16 KUsbBoardVendorId;
+extern const TUint16 KUsbBoardProductId;
+
 // The supplies are switched over I2C, so these calls block.
 TInt UsbBoardSetTransceiverPower(TBool aOn);
 TInt UsbBoardSetPullUp(TBool aOn);

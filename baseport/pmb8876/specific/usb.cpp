@@ -11,8 +11,6 @@ const TInt KBusDfcPriority = 1;
 _LIT(KQueueName, "Usb");
 _LIT(KBusLockName, "UsbBus");
 
-const TUint16 KVendorId = 0x1209;
-const TUint16 KProductId = 0x0001;
 const TUint16 KDeviceRelease = 0x0100;
 const TUint16 KEnglishUs = 0x0409;
 
@@ -260,8 +258,8 @@ TInt DPmb8876Usb::Create() {
 	if (r != KErrNone)
 		return r;
 
-	TUsbcDeviceDescriptor* device = TUsbcDeviceDescriptor::New(0, 0, 0, KEp0PacketSize, KVendorId, KProductId,
-		KDeviceRelease, 1);
+	TUsbcDeviceDescriptor* device = TUsbcDeviceDescriptor::New(0, 0, 0, KEp0PacketSize, KUsbBoardVendorId,
+		KUsbBoardProductId, KDeviceRelease, 1);
 	TUsbcConfigDescriptor* config = TUsbcConfigDescriptor::New(1, ETrue, EFalse, 0);
 	TUsbcLangIdDescriptor* language = TUsbcLangIdDescriptor::New(KEnglishUs);
 	if (!device || !config || !language) {

@@ -11,6 +11,7 @@ import { ROOT } from "./paths.ts";
 const STOP_TIMEOUT_MS = 5000;
 const CONNECTOR = "/machine/peripheral/IO_CONNECTOR";
 const SLIDER = "/machine/peripheral/SLIDER";
+const PMIC = "/machine/peripheral/PMIC";
 const KEY_PRESS_MS = 100;
 /* STM_TIM0, which Simba runs at 1 MHz. */
 const GUEST_CLOCK = 0xF4B00010;
@@ -125,6 +126,10 @@ export class EmulatorProcess {
 
 	async setSliderOpen(value: boolean) {
 		await this.monitor.execute("qom-set", { path: SLIDER, property: "open", value });
+	}
+
+	async setChargerConnected(value: boolean) {
+		await this.monitor.execute("qom-set", { path: PMIC, property: "charger", value });
 	}
 
 	async takeScreenshot() {

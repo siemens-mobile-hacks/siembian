@@ -12,7 +12,6 @@ import argparse
 import bisect
 import re
 import struct
-import sys
 
 import rofs
 
@@ -192,6 +191,8 @@ def main() -> None:
 	parser.add_argument("--rename-prefix", default="simba_")
 	parser.add_argument("--share", action="append", nargs=3, default=[], metavar=("FILE", "DONOR_DEF", "OUR_DEF"),
 		help="a --keep-both file whose donor exports with a name in both .def files go to our export of that name")
+	parser.add_argument("--show-unknown", action="store_true",
+		help="list the words that look like an address in a dropped DLL but match none of its exports")
 	args = parser.parse_args()
 
 	donor = Rom(open(args.donor, "rb").read(), ROM_BASE)
@@ -279,6 +280,7 @@ def main() -> None:
 		put32(slot, value)
 
 	unresolved = {}
+	unknown = {}
 	patched = 0
 	kept = [f for f in donor_files if f[3] not in dropped]
 	sorted_exports = sorted(v for v in target_exports if v)
@@ -308,7 +310,7 @@ def main() -> None:
 			i = bisect.bisect_right(sorted_exports, value) - 1
 			if i < 0 or value - sorted_exports[i] > VTABLE_ADDEND_MAX:
 				if not shared:
-					unresolved.setdefault("/".join(path), set()).add(f"{value:#x} (not an export)")
+					unknown.setdefault("/".join(path), set()).add(f"{value:#x}")
 				continue
 			target = sorted_exports[i]
 			if target in redirect:
@@ -316,6 +318,10 @@ def main() -> None:
 				patched += 1
 			elif not shared:
 				unresolved.setdefault("/".join(path), set()).add(target_exports[target])
+
+	if unresolved:
+		missing = "; ".join(f"{path} -> {', '.join(sorted(names))}" for path, names in sorted(unresolved.items()))
+		raise SystemExit(f"our DLLs lack exports that donor files use: {missing}")
 
 	# Merged root directory: the donor tree without dropped files, then ours, our --keep-both names renamed.
 	tree = {}
@@ -415,8 +421,9 @@ def main() -> None:
 
 	print(f"donor files kept {len(kept)}, dropped {len(dropped)} ({len(replaced)} replaced by ours); "
 		f"our files {len(ours_files)}; references redirected {patched}; size {total:#x}")
-	for path, names in sorted(unresolved.items()):
-		print(f"unresolved: {path} -> {', '.join(sorted(names))}", file=sys.stderr)
+	if args.show_unknown:
+		for path, values in sorted(unknown.items()):
+			print(f"not an export: {path} -> {', '.join(sorted(values))}")
 
 
 if __name__ == "__main__":

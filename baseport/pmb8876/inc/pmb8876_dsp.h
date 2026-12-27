@@ -72,7 +72,6 @@ public:
 	IMPORT_C static TInt OpenPlayback();
 	IMPORT_C static TInt OpenReceiver();
 	IMPORT_C static TInt OpenHandsetSpeech();
-	IMPORT_C static TInt OpenSpeechCapture();
 	IMPORT_C static TInt CloseHandsetSpeech();
 	IMPORT_C static TInt SetPlaybackVolume(TInt aSpeaker, TInt aReceiver);
 	IMPORT_C static TInt PreparePlayback(TUint aChannel, const TUint16* aSamples, TInt aWords);
@@ -80,15 +79,12 @@ public:
 	IMPORT_C static TInt WritePlayback(const TUint16* aSamples, TInt aWords);
 	IMPORT_C static TBool PlaybackReady();
 	IMPORT_C static TInt ClosePlayback();
-	IMPORT_C static TInt SetPlaybackGain(TUint aChannel, TInt aGainQ15);
 	IMPORT_C static TInt OpenPlayback(TUint aChannel, TInt aRateHz);
 	IMPORT_C static TInt WritePlayback(TUint aChannel, const TUint16* aSamples, TInt aWords);
 	IMPORT_C static TBool PlaybackReady(TUint aChannel);
 	IMPORT_C static TInt SetPlaybackEqualizer(const TInt (&aGainQ12)[5]);
 	IMPORT_C static TInt SetPlaybackEqualizer(const TInt (&aGainQ12)[5], TDspEqualizerBank aBank);
-	IMPORT_C static TInt SetPlaybackFilter(const TInt16 (*aSections)[3][6], TBool aRestoreGain);
 	IMPORT_C static TInt OpenStereoOverlay();
-	IMPORT_C static TInt ChangeSecondaryRate(TInt aRateHz);
 	IMPORT_C static TInt CheckPlaybackProcessed(TUint aChannel);
 	IMPORT_C static TInt ClosePlayback(TUint aChannel);
 	IMPORT_C static TInt ReadData(TUint16 aAddress, TUint16* aResult, TInt aWords);

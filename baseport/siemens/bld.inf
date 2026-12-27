@@ -21,8 +21,8 @@ end
 PRJ_MMPFILES
 gnumakefile dsp/firmware.mke
 ecust
-power
 phywas
+power
 uart
 btpower
 camera

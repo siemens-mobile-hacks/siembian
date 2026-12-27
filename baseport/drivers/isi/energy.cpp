@@ -1,11 +1,13 @@
+#include <accessory.h>
 #include <battery.h>
 #include "isi.h"
 
-// Energy management (resource 0x17) as the N73 core ROM uses it (NokiaTSY and SAEmService): requests carry a mask
+// Energy management (resource 0x17) as the donor uses it (NokiaTSY and SAEmService): requests carry a mask
 // in data byte 0, each set bit selects one 4-byte sub-block {id, length 4, value, value}; the response is the request
 // id + 1 with status 01, the sub-block count and the sub-blocks; a zero mask or a bit beyond the request's list
-// fails with 02. Indication 0x21 reports changes by a big-endian mask. The phone shows 7 bars; there is no charger
-// model yet, so the phone is always on battery and not charging.
+// fails with 02. Indication 0x21 reports changes by a big-endian mask; NokiaTSY reads the power source again after
+// KChangePowerSource. The phone shows 7 bars. The battery is never charged, so the charging status stays
+// "not connected" even with a charger.
 const TUint8 KResourceEnergy = 0x17;
 const TInt KSubBlockSize = 4;
 const TInt KMaxSubBlocks = 5;
@@ -32,7 +34,8 @@ enum TEnergySubBlock {
 };
 
 enum TPowerSource {
-	EPowerSourceBattery = 0
+	EPowerSourceBattery = 0,
+	EPowerSourceExternal = 1
 };
 
 enum TChargingStatus {
@@ -44,6 +47,7 @@ enum TBatteryStatus {
 	EBatteryLow = 2
 };
 
+const TUint16 KChangePowerSource = 0x0001;
 const TUint16 KChangeBattery = 0x0008;
 const TInt KChangeIndHeaderSize = 6;
 
@@ -58,9 +62,12 @@ public:
 	virtual void HandleRequest(const TIsiFrame& aRequest);
 private:
 	static void BatteryChanged(TAny* aServer);
+	static void AccessoryChanged(TAny* aServer);
 	void Respond(const TIsiFrame& aRequest, const TUint8* aSubBlocks, TInt aCount);
 private:
 	TDfc iChangeDfc;
+	TDfc iAccessoryDfc;
+	TBool iChargerPresent;
 	TUint8 iBars;
 	TUint8 iBatteryStatus;
 };
@@ -78,7 +85,7 @@ static void AppendSubBlock(TDes8& aData, TUint8 aId, const TBatteryInfo& aBatter
 	TUint8 second = 0;
 	switch (aId) {
 		case ESubBlockPowerSource:
-			first = EPowerSourceBattery;
+			first = PhyWas::State().iChargerPresent ? EPowerSourceExternal : EPowerSourceBattery;
 			break;
 		case ESubBlockChargingStatus:
 			first = EChargingNotConnected;
@@ -102,7 +109,8 @@ static void AppendSubBlock(TDes8& aData, TUint8 aId, const TBatteryInfo& aBatter
 }
 
 DEnergyServer::DEnergyServer()
-	: iChangeDfc(BatteryChanged, this, Kern::DfcQue0(), 1) {
+	: iChangeDfc(BatteryChanged, this, Kern::DfcQue0(), 1),
+	iAccessoryDfc(AccessoryChanged, this, Kern::DfcQue0(), 1) {
 }
 
 TInt DEnergyServer::Start() {
@@ -110,6 +118,9 @@ TInt DEnergyServer::Start() {
 	Battery::GetState(battery);
 	iBars = Bars(battery);
 	iBatteryStatus = BatteryStatus(battery);
+	TInt r = PhyWas::Subscribe(iAccessoryDfc);
+	if (r != KErrNone)
+		return r;
 	IsiRouter::Register(KResourceEnergy, this);
 	Battery::NotifyChange(&iChangeDfc);
 	return KErrNone;
@@ -156,8 +167,15 @@ void DEnergyServer::HandleRequest(const TIsiFrame& aRequest) {
 	}
 }
 
-// The bars and the battery status in indication 0x21, when either changed: the mask, three zero bytes, the count and
-// the sub-blocks
+// Indication 0x21 starts with the mask, three zero bytes and the count of the sub-blocks
+static void AppendChangeHeader(TDes8& aData, TUint16 aChange, TInt aSubBlocks) {
+	aData.Append(aChange >> 8);
+	aData.Append(aChange & 0xFF);
+	for (TInt i = 0; i < 3; ++i)
+		aData.Append(0);
+	aData.Append(aSubBlocks);
+}
+
 void DEnergyServer::BatteryChanged(TAny* aServer) {
 	DEnergyServer& server = *static_cast<DEnergyServer*>(aServer);
 	TBatteryInfo battery;
@@ -168,13 +186,21 @@ void DEnergyServer::BatteryChanged(TAny* aServer) {
 	server.iBatteryStatus = BatteryStatus(battery);
 
 	TBuf8<KChangeIndHeaderSize + 2 * KSubBlockSize> data;
-	data.Append(KChangeBattery >> 8);
-	data.Append(KChangeBattery & 0xFF);
-	for (TInt i = 0; i < 3; ++i)
-		data.Append(0);
-	data.Append(2);
+	AppendChangeHeader(data, KChangeBattery, 2);
 	AppendSubBlock(data, ESubBlockBars, battery);
 	AppendSubBlock(data, ESubBlockBatteryStatus, battery);
+	IsiRouter::Indicate(KResourceEnergy, EEnergyChangeInd, data);
+}
+
+void DEnergyServer::AccessoryChanged(TAny* aServer) {
+	DEnergyServer& server = *static_cast<DEnergyServer*>(aServer);
+	TBool chargerPresent = PhyWas::State().iChargerPresent;
+	if (chargerPresent == server.iChargerPresent)
+		return;
+	server.iChargerPresent = chargerPresent;
+
+	TBuf8<KChangeIndHeaderSize> data;
+	AppendChangeHeader(data, KChangePowerSource, 0);
 	IsiRouter::Indicate(KResourceEnergy, EEnergyChangeInd, data);
 }
 
@@ -182,5 +208,8 @@ TInt EnergyStart() {
 	DEnergyServer* server = new DEnergyServer;
 	if (server == NULL)
 		return KErrNoMemory;
-	return server->Start();
+	TInt r = server->Start();
+	if (r != KErrNone)
+		delete server;
+	return r;
 }

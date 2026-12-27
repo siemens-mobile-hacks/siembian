@@ -1,13 +1,14 @@
-// PMB8876 (S-Gold2) variant HAL values for the EL71, after template_variant/hal/values.hda.
-EManufacturer=psion
-EManufacturerHardwareRev=0
-EManufacturerSoftwareRev=0
-EManufacturerSoftwareBuild=0
-EModel=0
-EMachineUid=0
+// HAL values, after template_variant/hal/values.hda. S60 and its applications are those of the Nokia E50, so the
+// machine is named as the hal.dll of RM-170 v07.36 names it.
+EManufacturer=nokia
+EManufacturerHardwareRev=0x100
+EManufacturerSoftwareRev=0x100
+EManufacturerSoftwareBuild=0x100
+EModel=0x20002495
+EMachineUid=0x20002495
 ECpuProfilingDefaultInterruptBase=0
-EDeviceFamily=crystal
-EDeviceFamilyRev=0
+EDeviceFamily=pearl
+EDeviceFamilyRev=0x910
 ECPU=arm
 ECPUArch=0
 ECPUABI=arm5t
@@ -15,7 +16,7 @@ ESystemTickPeriod=15625
 EMemoryPageSize=0x1000
 ECaseState=0
 ECaseSwitch=0
-EIntegratedPhone=0
+EIntegratedPhone=1
 EKeyboardBacklightState=0
 ELanguageIndex=0
 EKeyboardIndex=0

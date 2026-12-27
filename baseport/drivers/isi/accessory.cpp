@@ -40,7 +40,7 @@ private:
 
 void DAccessoryServer::AccessoryChanged(TAny* aServer) {
 	DAccessoryServer& self = *static_cast<DAccessoryServer*>(aServer);
-	TPhyWasEvent state;
+	TPhyWasState state;
 	for (;;) {
 		TInt r = PhyWas::NextChange(self.iChanged, state);
 		if (r != KErrNone && r != KErrOverflow)

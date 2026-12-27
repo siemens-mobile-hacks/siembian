@@ -56,13 +56,10 @@ struct TPcmConfig {
 	TInt iGainQ15;
 	TUint8 iRateSelector;
 	TBool iMidi;
-	TBool iFilter;
 	TBool iEqualizer;
 	TBool iWidening;
 	TDspEqualizerBank iBank;
-	TBool iRestoreGain;
 	TBool iPrepared;
-	TBool iWrapping;
 	TBool iStarted;
 	TBool iOpen;
 };
@@ -369,11 +366,11 @@ EXPORT_C TInt Pmb8876Dsp::InitAudio(TDfcQue* aQueue, TAudioOpened aOpened) {
 	return r;
 }
 
-enum TScriptMode { EFullScript, ERestorePcm, ERestoreWired, EFilterSpeaker, EEqualizedSpeaker };
+enum TScriptMode { EFullScript, ERestorePcm, ERestoreWired, EEqualizedSpeaker };
 
 static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TScriptMode aMode = EFullScript) {
-	TUint16 slot = aMode == EEqualizedSpeaker ? 0x6200 : 0x6400;
-	TBool speaker = aMode == EFilterSpeaker || aMode == EEqualizedSpeaker;
+	TUint16 slot = 0x6200;
+	TBool speaker = aMode == EEqualizedSpeaker;
 	TInt source = script.iSelectors[TAudioScript::EFormat];
 	TBool addPcm = aMode == EFullScript && aEntry == TAudioScript::EAdd && (source == KPcm0 || source == KPcm0 + 1);
 	TBool addVoice = addPcm && source == KPcm0 + 1 && script.iSelectors[TAudioScript::ESMVoice] == KFreq8;
@@ -398,9 +395,6 @@ static TInt ExecuteScript(TAudioScript& script, TAudioScript::TEntry aEntry, TSc
 			if (command.iOpcode != EDConfJTab || (command.iArgs[1] >> 13) != 3)
 				continue;
 			TUint16& selector = command.iArgs[1];
-			TUint16 job = selector & 0x7f;
-			if (aMode == EFilterSpeaker && (job == 0x59 || job == 0x5a))
-				continue;
 			selector = slot | (selector & 0xff);
 			slot += 0x100;
 		}
@@ -958,19 +952,6 @@ EXPORT_C TInt Pmb8876Dsp::OpenHandsetSpeech() {
 	return r;
 }
 
-EXPORT_C TInt Pmb8876Dsp::OpenSpeechCapture() {
-	if (!ThePlaybackOpen || TheRoute != EHandsetSpeech)
-		return KErrNotReady;
-	if (TheCaptureFlag)
-		return KErrInUse;
-	const TUint16 start[7] = { KPcmRecord, KPcmRecordGain };
-	DSP_COM_CLEAR = KPcmCaptureFlag;
-	TInt r = DspCommand(2, KConfAux, start, 7);
-	if (r == KErrNone)
-		TheCaptureFlag = KPcmCaptureFlag;
-	return r;
-}
-
 EXPORT_C TInt Pmb8876Dsp::CloseHandsetSpeech() {
 	if (!ThePlaybackOpen || TheRoute != EHandsetSpeech)
 		return KErrNotReady;
@@ -1066,7 +1047,7 @@ EXPORT_C TInt Pmb8876Dsp::SetPlaybackEqualizer(const TInt (&aGainQ12)[5], TDspEq
 	TPcmConfig& pcm = ThePcm[0];
 	if (!pcm.iOpen || (TheWait && TheWait->iOpening))
 		return KErrNotReady;
-	if (TheOutput != EDspLoudspeaker || TheRoute != ESpeakerPcm || pcm.iMidi || pcm.iFilter)
+	if (TheOutput != EDspLoudspeaker || TheRoute != ESpeakerPcm || pcm.iMidi)
 		return KErrNotSupported;
 	for (TInt i = 0; i < 5; ++i)
 		if (aGainQ12[i] < 512 || aGainQ12[i] > 16384)
@@ -1113,87 +1094,6 @@ EXPORT_C TInt Pmb8876Dsp::SetPlaybackEqualizer(const TInt (&aGainQ12)[5], TDspEq
 #else
 	return KErrNotSupported;
 #endif
-}
-
-EXPORT_C TInt Pmb8876Dsp::SetPlaybackFilter(const TInt16 (*aSections)[3][6], TBool aRestoreGain) {
-	TPcmConfig& pcm = ThePcm[0];
-	if (!pcm.iOpen || (TheWait && TheWait->iOpening))
-		return KErrNotReady;
-	if (TheOutput != EDspLoudspeaker || TheRoute != ESpeakerPcm || pcm.iMidi || pcm.iEqualizer || (!pcm.iFilter && (pcm.iStarted || ThePcm[1].iOpen)))
-		return KErrNotSupported;
-	if (pcm.iPrepared)
-		return KErrInUse;
-	TInt r = KErrNone;
-	if (pcm.iStarted) {
-		r = CheckPlaybackProcessed(0);
-		if (r != KErrNone)
-			return r;
-	}
-
-	TUint16 job[] = {
-		TUint16(pcm.iFilter ? -21 : 21), 0x60d9, 0,
-		0x2000, 0, 0, 0, 0, 0x7fff,
-		0x2000, 0, 0, 0, 0, 0x7fff,
-		0x2000, 0, 0, 0, 0, 0x7fff, 0
-	};
-	if (aSections)
-		memcpy(job + 3, *aSections, sizeof(*aSections));
-	else if (aRestoreGain)
-		job[3] = 0x1000;
-	if (!pcm.iFilter) {
-		TUint16 clear[] = { 1, 0x6021 };
-		r = DspConfigureAudioJob(clear, 2);
-		if (r != KErrNone)
-			return r;
-	}
-	r = DspConfigureAudioJob(job, 22);
-	if (r != KErrNone)
-		return r;
-	if (!pcm.iFilter) {
-		job[1] = 0x61da;
-		r = DspConfigureAudioJob(job, 22);
-		if (r != KErrNone)
-			return r;
-	}
-
-	if (!pcm.iFilter || pcm.iRestoreGain != aRestoreGain) {
-		TInt words = TheModel == TAudioScript::EE71 ? 11 : 6;
-		TUint16 selector = TheModel == TAudioScript::EE71 ? 0x628a : 0x628d;
-		for (TInt i = 0; i < 2; ++i) {
-			TUint16 gain[] = {
-				TUint16(pcm.iFilter ? -words : words), selector,
-				0, 0, 0, 0, 0x7fff, 0, 0, 0, 0, 0x7fff
-			};
-			if (aRestoreGain) {
-				gain[2] = 0x7fff;
-				gain[6] = 0;
-			}
-			r = DspConfigureAudioJob(gain, words + 1);
-			if (r != KErrNone)
-				return r;
-			selector += 0x101;
-		}
-	}
-	if (!pcm.iFilter) {
-		r = RunScript(TAudioScript::EOpen, 0, EFilterSpeaker);
-		if (r != KErrNone)
-			return r;
-		pcm.iFilter = ETrue;
-	}
-	pcm.iRestoreGain = aRestoreGain;
-	return KErrNone;
-}
-
-EXPORT_C TInt Pmb8876Dsp::SetPlaybackGain(TUint aChannel, TInt aGainQ15) {
-	if (aChannel >= 2 || aGainQ15 < 0 || aGainQ15 > 32768)
-		return KErrArgument;
-	const TPcmConfig& config = ThePcm[aChannel];
-	if (!config.iOpen || (TheWait && TheWait->iOpening))
-		return KErrNotReady;
-	if (config.iMidi || (TheRoute != ESpeakerPcm && TheRoute != EMidi))
-		return KErrNotSupported;
-	ThePcm[aChannel].iGainQ15 = aGainQ15;
-	return KErrNone;
 }
 
 EXPORT_C TInt Pmb8876Dsp::OpenTone() {
@@ -1244,52 +1144,6 @@ EXPORT_C TInt Pmb8876Dsp::CheckPlaybackProcessed(TUint aChannel) {
 	if (r != KErrNone)
 		return r;
 	return (pending & (1 << aChannel)) ? KErrInUse : KErrNone;
-}
-
-EXPORT_C TInt Pmb8876Dsp::ChangeSecondaryRate(TInt aRateHz) {
-	TPcmConfig& pcm = ThePcm[1];
-	if (TheRoute != ESpeakerPcm || TheOutputRate != KFreq48 || !ThePcm[0].iOpen || ThePcm[0].iMidi)
-		return KErrNotReady;
-	if (aRateHz != 8000 && aRateHz != 48000)
-		return KErrNotSupported;
-	if (pcm.iPrepared)
-		return KErrInUse;
-	TInt r = CheckPlaybackProcessed(1);
-	if (r != KErrNone)
-		return r;
-	if (pcm.iRateSelector == (aRateHz == 8000 ? KFreq8 : KFreq32))
-		return KErrNone;
-
-	if (aRateHz == 48000) {
-		// 0801 P:0B84 can leave PCM1 one word past the ring. P:4D99 would
-		// enter the unity mixer with zero iterations. Let P:03C2 wrap first.
-		TUint16 cursor;
-		r = ReadData(0x5218, &cursor, 1);
-		if (r != KErrNone)
-			return r;
-		TUint16 end;
-		r = ReadData(0x7dcc, &end, 1);
-		if (r != KErrNone)
-			return r;
-		if (cursor > end) {
-			if (cursor != end + 1 || pcm.iWrapping)
-				return KErrCorrupt;
-			r = WritePlayback(1, NULL, 0);
-			if (r != KErrNone)
-				return r;
-			pcm.iWrapping = ETrue;
-			return KRequestPending;
-		}
-	}
-
-	TInt gain = pcm.iGainQ15;
-	r = ClosePlayback(1);
-	if (r != KErrNone)
-		return r;
-	r = OpenPlayback(1, aRateHz);
-	if (r == KErrNone)
-		pcm.iGainQ15 = gain;
-	return r;
 }
 
 EXPORT_C TInt Pmb8876Dsp::WritePlayback(const TUint16* aSamples, TInt aWords) {

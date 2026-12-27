@@ -75,6 +75,12 @@ export class HostCommands {
 					throw new Error(`SLIDER needs open or closed: ${line}`);
 				return this.#control(emulator => emulator.setSliderOpen(state == "open"));
 			}
+			case "CHARGER": {
+				const state = text(0);
+				if (state != "on" && state != "off")
+					throw new Error(`CHARGER needs on or off: ${line}`);
+				return this.#control(emulator => emulator.setChargerConnected(state == "on"));
+			}
 			case "ACCESSORY": {
 				/* The answer goes first, because the serial line is dead without the cable. */
 				const problem = await this.#control(async () => {});

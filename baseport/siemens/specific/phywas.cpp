@@ -15,7 +15,7 @@ public:
 
 static DSubscription* TheSubscribers;
 const TUint KHistorySize = 32;
-static TPhyWasEvent TheHistory[KHistorySize];
+static TPhyWasState TheHistory[KHistorySize];
 static TUint TheChange;
 
 EXPORT_C TPhyWasState PhyWas::State() {
@@ -25,7 +25,7 @@ EXPORT_C TPhyWasState PhyWas::State() {
 	return state;
 }
 
-EXPORT_C TInt PhyWas::NextChange(TDfc& aDfc, TPhyWasEvent& aState) {
+EXPORT_C TInt PhyWas::NextChange(TDfc& aDfc, TPhyWasState& aState) {
 	NKern::Lock();
 	TInt result = KErrNotFound;
 	for (DSubscription* sub = TheSubscribers; sub; sub = sub->iNext) {
@@ -84,7 +84,7 @@ EXPORT_C void PhyWas::Unsubscribe(TDfc& aDfc) {
 
 static void Publish(TWiredAccessory aAccessory, TBool aButtonDown, TBool aChargerPresent) {
 	NKern::Lock();
-	TPhyWasEvent& state = TheHistory[++TheChange % KHistorySize];
+	TPhyWasState& state = TheHistory[++TheChange % KHistorySize];
 	state.iAccessory = aAccessory;
 	state.iButtonDown = aButtonDown;
 	state.iChargerPresent = aChargerPresent;

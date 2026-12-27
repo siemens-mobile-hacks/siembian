@@ -1,5 +1,6 @@
 #include <e32std.h>
 #include <hal.h>
+#include "hostlink.h"
 #include "isichannel.h"
 #include "tap.h"
 
@@ -10,9 +11,11 @@ const TUint8 KResourceLights = 0x3A;
 const TInt KBars = 7;
 const TInt KStatusOffset = 5;
 const TInt KBlinkUs = 500000;
+const TInt KChargerTimeoutUs = 3000000;
 
 enum TMessage {
 	EPowerReq = 0x00,
+	EChargingReq = 0x08,
 	EBatteryReq = 0x0A,
 	ELightsSettingsReq = 0x03,
 	ELightsSettingsResp = 0x04,
@@ -33,7 +36,12 @@ struct TRequest {
 _LIT8(KBatteryMask, "\x03\x00");
 _LIT8(KNoMask, "\x00\x00");
 _LIT8(KPowerMask, "\x01\x00");
+_LIT8(KChargingMask, "\x01\x00");
 _LIT8(KOnBattery, "\x01\x01\x01\x00\x04\x00\x00");
+_LIT8(KOnCharger, "\x01\x01\x01\x00\x04\x01\x00");
+_LIT8(KNotCharging, "\x09\x01\x01\x13\x04\x01\x00");
+_LIT8(KEnergyChanges, "\x17\x21");
+_LIT8(KPowerSourceChanged, "\x21\x00\x01\x00\x00\x00\x00");
 _LIT8(KBatteryState, "\x0b\x01\x02\x15\x04\x00\x00\x16\x04\x07");
 _LIT8(KNoAnswer, "\x0b\x02\x00");
 
@@ -69,8 +77,43 @@ static void TestBattery(RIsiChannel& aChannel) {
 	Tap::InRange(bars, 1, KBars, "at least one bar is left");
 	aChannel.Ask(KResourceEnergy, 2, EBatteryReq, KNoMask, reply);
 	Tap::Equal(RIsiChannel::Tail(reply, EIsiMessage), KNoAnswer, "a request for nothing fails");
+}
+
+static void CheckPowerSource(RIsiChannel& aChannel, const TDesC8& aExpected, const char* aName) {
+	TFrame reply;
 	aChannel.Ask(KResourceEnergy, 3, EPowerReq, KPowerMask, reply);
-	Tap::Equal(RIsiChannel::Tail(reply, EIsiMessage), KOnBattery, "the phone runs on the battery");
+	Tap::Equal(RIsiChannel::Tail(reply, EIsiMessage), aExpected, aName);
+}
+
+static void ChangeCharger(RIsiChannel& aChannel, const char* aCommand, const char* aName) {
+	HostLink::Run(aCommand);
+	TFrame indication;
+	aChannel.ReceiveWithin(indication, KChargerTimeoutUs);
+	Tap::Equal(RIsiChannel::Tail(indication, EIsiMessage), KPowerSourceChanged, aName);
+}
+
+static void TestCharger(RIsiChannel& aChannel) {
+	TInt external = KErrNotFound;
+	Tap::Equal(HAL::Get(HAL::EPowerExternal, external), KErrNone, "read the external power");
+	if (!HostLink::IsEmulator()) {
+		CheckPowerSource(aChannel, external ? KOnCharger() : KOnBattery(), "the services name the same power source");
+		Tap::Skip("charger", "only the emulator can connect the charger");
+		return;
+	}
+	Tap::Equal(external, 0, "no charger is connected");
+	CheckPowerSource(aChannel, KOnBattery, "the phone runs on the battery");
+
+	Tap::Equal(aChannel.Subscribe(KEnergyChanges), KErrNone, "subscribe to the changes");
+	ChangeCharger(aChannel, "CHARGER on", "the charger is reported");
+	CheckPowerSource(aChannel, KOnCharger, "the phone has external power");
+	TFrame reply;
+	aChannel.Ask(KResourceEnergy, 4, EChargingReq, KChargingMask, reply);
+	Tap::Equal(RIsiChannel::Tail(reply, EIsiMessage), KNotCharging, "the battery is not charged");
+	HAL::Get(HAL::EPowerExternal, external);
+	Tap::Equal(external, 1, "the kernel sees the charger");
+
+	ChangeCharger(aChannel, "CHARGER off", "its removal is reported");
+	CheckPowerSource(aChannel, KOnBattery, "the phone runs on the battery again");
 }
 
 static void TestRequests(RIsiChannel& aChannel, TUint8 aResource, TUint8 aRequest, TUint8 aResponse,
@@ -137,6 +180,7 @@ GLDEF_C TInt E32Main() {
 	if (r != KErrNone)
 		return Tap::Finish();
 	TestBattery(channel);
+	TestCharger(channel);
 	TestBrightness();
 	TestLights(channel);
 	TestVibra(channel);

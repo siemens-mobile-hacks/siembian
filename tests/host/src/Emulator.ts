@@ -74,6 +74,10 @@ export class Emulator {
 		await this.#process.setSliderOpen(value);
 	}
 
+	async setChargerConnected(value: boolean) {
+		await this.#process.setChargerConnected(value);
+	}
+
 	/** Plugs another accessory in place of the data cable for a while. The serial line is dead meanwhile. */
 	async replaceCable(accessory: string, durationMs: number) {
 		await this.#process.setAccessory(accessory);

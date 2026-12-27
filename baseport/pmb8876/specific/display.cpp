@@ -17,9 +17,6 @@ const TInt KConfigLcdMaxDisplayColors = 65536;
 const TInt KConfigLcdNumberOfDisplayModes = 1;
 const TInt KConfigLcdDisplayMode = 0;
 
-const TInt KConfigInitialDisplayContrast = 128;
-const TInt KConfigLcdMinDisplayContrast = 1;
-const TInt KConfigLcdMaxDisplayContrast = 255;
 const TInt KConfigInitialDisplayBrightness = 128;
 const TInt KConfigLcdMinDisplayBrightness = 1;
 const TInt KConfigLcdMaxDisplayBrightness = 255;
@@ -72,9 +69,7 @@ private:
 	void PowerDownLcd();
 	void SendMessage(TLcdMessage aMessage, TInt aFirstRow = 0, TInt aEndRow = 0, TInt aLeft = 0, TInt aRight = 0);
 	void ScreenInfo(TScreenInfoV01& aInfo);
-	TInt SetContrast(TInt aContrast);
 	TInt SetBrightness(TInt aBrightness);
-	void SplashScreen();
 	void UpdateRegion(TInt aFirstRow, TInt aEndRow, TInt aLeft, TInt aRight, TBool aDefer);
 	void SendFrame();
 	TInt StartFill(TThreadMessage& aMessage);
@@ -111,7 +106,6 @@ private:
 	TBool iPanelOn;
 	TBool iWsSwitchOnScreen;
 	TBool iBacklightOn;
-	TInt iContrast;
 	TInt iBrightness;
 	friend class DisplayFrame;
 };
@@ -168,7 +162,6 @@ DLcdPowerHandler::DLcdPowerHandler()
 	iBacklightDfc(backlightDfc, this, 3),
 	iFillTimeout(fillTimeout, this, 2),
 	iBacklightOn(ETrue),
-	iContrast(KConfigInitialDisplayContrast),
 	iBrightness(KConfigInitialDisplayBrightness) {
 }
 
@@ -217,7 +210,7 @@ TInt DLcdPowerHandler::Create() {
 	iVideoInfo.iIsPixelOrderRGB = ETrue;
 	iVideoInfo.iIsPixelOrderLandscape = EFalse;
 	iVideoInfo.iDisplayMode = KConfigLcdDisplayMode;
-	SplashScreen();
+	memclr(reinterpret_cast<TAny*>(iChunk->LinearAddress()), videoRamSize);
 
 	r = Kern::AddHalEntry(EHalGroupDisplay, halFunction, this);
 	if (r != KErrNone)
@@ -420,35 +413,6 @@ void DLcdPowerHandler::FrameSent(DDmaRequest::TResult aResult) {
 		iFrameTimer.OneShot(NKern::TimerTicks(KRefreshIntervalMs), iFrameDfc);
 }
 
-void DLcdPowerHandler::SplashScreen() {
-	static const TUint16 KBars[] = {
-		0xFFFF, 0xFFE0, 0x07FF, 0x07E0, 0xF81F, 0xF800, 0x001F, 0x0000
-	};
-	const TInt KBarCount = sizeof(KBars) / sizeof(KBars[0]);
-	const TInt barsHeight = iVideoInfo.iSizeInPixels.iHeight * 3 / 4;
-
-	TUint8* line = reinterpret_cast<TUint8*>(iVideoInfo.iVideoAddress + iVideoInfo.iOffsetToFirstPixel);
-	for (TInt y = 0; y < iVideoInfo.iSizeInPixels.iHeight; ++y) {
-		TUint16* pixel = reinterpret_cast<TUint16*>(line);
-		for (TInt x = 0; x < iVideoInfo.iSizeInPixels.iWidth; ++x) {
-			if (y < barsHeight) {
-				pixel[x] = KBars[x * KBarCount / iVideoInfo.iSizeInPixels.iWidth];
-			} else {
-				TUint grey = x * 32 / iVideoInfo.iSizeInPixels.iWidth;
-				pixel[x] = static_cast<TUint16>((grey << 11) | (grey << 6) | grey);
-			}
-		}
-		line += iVideoInfo.iOffsetBetweenLines;
-	}
-}
-
-TInt DLcdPowerHandler::SetContrast(TInt aContrast) {
-	if (aContrast < KConfigLcdMinDisplayContrast || aContrast > KConfigLcdMaxDisplayContrast)
-		return KErrArgument;
-	iContrast = aContrast;
-	return KErrNone;
-}
-
 TInt DLcdPowerHandler::SetBrightness(TInt aBrightness) {
 	if (aBrightness < KConfigLcdMinDisplayBrightness || aBrightness > KConfigLcdMaxDisplayBrightness)
 		return KErrArgument;
@@ -611,20 +575,6 @@ TInt DLcdPowerHandler::HalFunction(TInt aFunction, TAny* a1, TAny* a2) {
 			break;
 		case EDisplayHalWsSwitchOnScreen:
 			SendMessage(ELcdOn);
-			break;
-		case EDisplayHalMaxDisplayContrast: {
-			TInt contrast = KConfigLcdMaxDisplayContrast;
-			kumemput32(a1, &contrast, sizeof(contrast));
-			break;
-		}
-		case EDisplayHalSetDisplayContrast:
-			if (!Kern::CurrentThreadHasCapability(ECapabilityWriteDeviceData,
-					__PLATSEC_DIAGNOSTIC_STRING("Checked by Hal function EDisplayHalSetDisplayContrast")))
-				return KErrPermissionDenied;
-			r = SetContrast(reinterpret_cast<TInt>(a1));
-			break;
-		case EDisplayHalDisplayContrast:
-			kumemput32(a1, &iContrast, sizeof(iContrast));
 			break;
 		case EDisplayHalMaxDisplayBrightness: {
 			TInt brightness = KConfigLcdMaxDisplayBrightness;
