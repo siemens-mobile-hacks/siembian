@@ -2,9 +2,6 @@
 
 Symbian OS for PMB8876 phones.
 
-[PMB8876 clocks](CLOCKS.md) covers the kernel request API, CPU floors,
-standby constraints, hardware evidence and diagnostic tests.
-
 ## Build on Linux
 
 Requires g++ with 32-bit support, Arm GNU Toolchain 14.2 (`arm-none-eabi`), Python 3, Perl, GNU Make, curl and xxd.
@@ -151,10 +148,6 @@ An I/O error can occur after the new name is already durable.
 
 ### Nokia E50 (RM-170)
 
-See [SIM support](SIM.md) for virtual card profiles and supported services.
-
-The research documents mention tests that no longer exist. Commit 137e5f3 still has all of them.
-
 Requires `liblz4.so.1` and the firmware files `RM170p_0736.C01` and `RM170p_0736.L14`.
 
 ```sh
@@ -203,23 +196,17 @@ also supports mono PCM at 8 kHz. Direct screen access,
 manual image adjustments, zoom, flash and other sensor types are unsupported.
 Physical handset operation has not been verified.
 
-See the [microphone implementation and test plan](MICROPHONE.md) for Voice Recorder and
-video with sound, and the [wired accessory plan](ACCESSORIES.md) for
-headset detection, routing and button handling.
-
 #### Voice Recorder
 
 The RM-170 recorder needs the D: RAM drive. Rebuild the kernel drivers
 with `tools/build-kernel.sh` to include `medint.pdd`. The stock app saves
 AMR-NB files under `C:\Data\Sounds\Digital`. The default uses DevSoundAudioInput for final frames. Both donor builds include
-the [AMR controller adaptation](MICROPHONE.md#rm-170-voice-recorder)
+the AMR controller adaptation
 for complete frames on stop.
 
 #### Native playback
 
-The [native audio study](AUDIO_NATIVE.md) covers rate selection and donor patches.
-The [DevSound implementation plan](DEVSOUND.md#implementation-plan) tracks
-the source-built DevSound endpoint in the stock MMF host and its separate
+The stock MMF host uses a source-built DevSound endpoint with a separate
 `simbaplayback.exe` mixer.
 
 Use `tools/build-hybrid.sh --rm170-simba` to build a standalone
@@ -227,19 +214,16 @@ S60 image in `build/audio/test.bin` with the same server and no
 native playback or AMR controller adaptations. This uses the regular
 S60 startup. The next standalone build overwrites the image.
 Stock Camera saved H.263 and AMR-NB on E71. DevSound accounts for
-the [RM-170 controller preroll](MICROPHONE.md#video-capture-preroll)
+the RM-170 controller preroll
 when the client selects the video AMR recording preference. The source-built
-[recording input](MICROPHONE.md#voice-recorder-with-simba-devsound)
+recording input
 flushed the final AMR block on Stop, Pause then Stop and timeout.
 
 Simba accepts the E50 five-band equalizer through the stock DevSound
 custom interface at 44.1 and 48 kHz. Playback clients share the
-[media equalizer](E50_EQ.md). The [Simba MP3 plug-in](DEVSOUND.md#active-mp3-seek-in-simba)
+media equalizer. The Simba MP3 plug-in
 uses the Nokia controller through its factory and flushes queued audio
 on an active seek. The stock player uses Stop, SetPosition and Play.
-
-The [mixer and resampler plan](AUDIO_MIXER.md) prioritizes Siemens DSP
-mixing and rate conversion, with ARM926 fallback for unsupported routes.
 
 For a standalone rebuild of the audio drivers and emulator image,
 use the same RM-170 v07.36 inputs with `--rm170-native`.
@@ -308,17 +292,15 @@ MIDI uses the independent DSP synthesizer. Its pitch and event timing
 follow the active PCM clock during mixed playback. Starting MIDI first
 keeps the speaker at 48 kHz when music joins.
 
-The [five-band DSP EQ](DSP_EQ.md) runs before the factory speaker
+The five-band DSP EQ runs before the factory speaker
 jobs on compatible PCM0 streams at 44.1 and 48 kHz. The Simba
-server shares one [media profile](E50_EQ.md) across playback clients.
+server shares one media profile across playback clients.
 An existing PCM1 overlay follows that profile in software.
 Bypass preserves the factory speaker script and ASP calibration.
 Speaker captures include level-dependent factory processing
 and differ between rates.
 
 #### EL71 keys in S60
-
-See [S60 keypad on Siemens phones](KEYPAD.md) for the proposed compact layout, donor findings and model survey.
 
 | Phone key | pmb887x-emu | S60 action |
 | --- | --- | --- |
