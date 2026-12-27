@@ -35,15 +35,13 @@ public:
 	IMPORT_C virtual void DebugOutput(TUint aChar);
 	IMPORT_C virtual void Idle();
 	IMPORT_C virtual TInt MsTickPeriod();
-	IMPORT_C virtual TInt SystemTimeInSecondsFrom2000(TInt& aTime);
-	IMPORT_C virtual TInt SetSystemTimeInSecondsFrom2000(TInt aTime);
 	IMPORT_C virtual TUint32 NanoWaitCalibration();
 public:
-	IMPORT_C TInt SetPowerOnAlarm(TInt aSecondsFrom2000);
 	IMPORT_C static TUint CpuClockInKHz();
 	IMPORT_C static TInt ClockSnapshot(TClockNodeInfo* aNodes, TInt& aCount);
 	IMPORT_C static TUint16 RunNorCommand(TNorCommand& aCommand);
-	IMPORT_C static TUint32 NorFlashSize();
+	IMPORT_C static TUint32 NorFlashSize(TUint aChipSelect);
+	IMPORT_C static TInt ReadNorUserOtp(TUint aChipSelect, TPhysAddr aBase, TUint16* aData, TInt aWords);
 	IMPORT_C static void SetClockActive(TPmb8876Clock aClock, TBool aActive);
 	IMPORT_C static TInt ClaimDebugUart();
 	IMPORT_C static void ReleaseDebugUart();

@@ -4,6 +4,9 @@
 #include <pmb8876_assp.h>
 #include "siemens_wadog.h"
 
+const TUint KNorChipSelect = 0;
+const TPhysAddr KNorBase = 0xA0000000;
+
 struct TSiemensBootData {
 	TUint32 iWatchdogTime;
 };
@@ -48,6 +51,9 @@ public:
 	virtual TPtr8 MachineConfiguration();
 	virtual void Init1();
 	virtual void Init3();
+	virtual TInt SystemTimeInSecondsFrom2000(TInt& aTime);
+	virtual TInt SetSystemTimeInSecondsFrom2000(TInt aTime);
+	virtual TInt SetPowerOnAlarm(TInt aSecondsFrom2000);
 	virtual void RequestRestart();
 	virtual void StartTerminalWatchdog();
 public:

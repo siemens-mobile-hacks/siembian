@@ -14,6 +14,11 @@ struct TKeypadMatrix {
 	TInt iAppsKeys;
 };
 
-const TKeypadMatrix& KeypadBoardSetUp(TInt& aSliderOpenPin);
+// Provided by the board
+TInt KeypadBoardCreate(const TKeypadMatrix*& aMatrix);
+// The board's other keys, such as a slider, report only while the keyboard is on
+void KeypadBoardStateChanged(TBool aOn);
+// The functions of the keyboard HAL group that the keypad driver does not know
+TInt KeypadBoardHalFunction(TInt aFunction, TAny* a1, TAny* a2);
 
 #endif

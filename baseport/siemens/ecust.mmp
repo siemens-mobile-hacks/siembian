@@ -12,7 +12,7 @@ SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			specific
-source				siemens_board.cpp siemens_identity.cpp siemens_eeprom.cpp
+source				siemens_board.cpp siemens_identity.cpp siemens_eeprom.cpp siemens_rtc.cpp
 source				siemens_battery.cpp siemens_battery_tables.cpp
 
 deffile				./~/ecust.def

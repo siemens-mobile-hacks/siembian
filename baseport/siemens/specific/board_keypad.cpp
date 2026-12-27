@@ -3,6 +3,8 @@
 #include <e32keys.h>
 #include <pmb8876.h>
 #include <pmb8876_keypad.h>
+#include <drivers/slider.h>
+#include "siemens_slider.h"
 
 const TUint32 KKeypadInputConfig = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN | GPIO_PDPU_PULLUP | GPIO_ENAQ_ON;
 const TUint32 KKeypadOutputConfig = GPIO_OS_ALT0 | GPIO_PS_ALT | GPIO_PPEN_OPENDRAIN;
@@ -33,15 +35,38 @@ static const TKeypadMatrix KSg2Keypad = {
 	4
 };
 
-const TKeypadMatrix& KeypadBoardSetUp(TInt& aSliderOpenPin) {
-	aSliderOpenPin = static_cast<SiemensBoard*>(Arch::TheAsic())->iModel->iSliderOpenPin;
-	if (aSliderOpenPin != KErrNotFound)
-		GPIO_PIN(aSliderOpenPin) = GPIO_PS_MANUAL | GPIO_DIR_IN | GPIO_ENAQ_ON;
+static DSlider* TheSlider;
 
+TInt KeypadBoardCreate(const TKeypadMatrix*& aMatrix) {
 	for (TInt pin = GPIO_KP_IN0; pin <= GPIO_KP_IN4; ++pin)
 		GPIO_PIN(pin) = KKeypadInputConfig;
 	for (TInt pin = GPIO_KP_OUT0; pin <= GPIO_KP_OUT3; ++pin)
 		GPIO_PIN(pin) = KKeypadOutputConfig;
 	GPIO_PIN(GPIO_KP_IN5) = KKeypadIn5Out6Config;
-	return KSg2Keypad;
+	aMatrix = &KSg2Keypad;
+
+	TInt sliderOpenPin = static_cast<SiemensBoard*>(Arch::TheAsic())->iModel->iSliderOpenPin;
+	if (sliderOpenPin == KErrNotFound)
+		return KErrNone;
+	TheSlider = new DSlider(sliderOpenPin);
+	if (TheSlider == NULL)
+		return KErrNoMemory;
+	return TheSlider->Create();
+}
+
+void KeypadBoardStateChanged(TBool aOn) {
+	if (TheSlider == NULL)
+		return;
+	if (aOn)
+		TheSlider->Enable();
+	else
+		TheSlider->Disable();
+}
+
+TInt KeypadBoardHalFunction(TInt aFunction, TAny* a1, TAny* /*a2*/) {
+	if (aFunction != KKeyboardHalSliderState || TheSlider == NULL)
+		return KErrNotSupported;
+	TUint32 state = TheSlider->State();
+	kumemput32(a1, &state, sizeof(state));
+	return KErrNone;
 }

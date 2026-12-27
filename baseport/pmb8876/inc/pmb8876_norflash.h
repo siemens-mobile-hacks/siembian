@@ -4,8 +4,8 @@
 #include <e32def.h>
 
 // One command to an Intel or ST NOR flash, run by NorFlashRun from SRAM: iSetup at iAddress, then for a buffer
-// program the word count and iWords words of iData from iAddress on, then iConfirm; for a CFI query (iConfirm 0)
-// iWords words read from iAddress on into iData
+// program the word count and iWords words of iData from iAddress on, then iConfirm; for a CFI query or an
+// identifier read (iConfirm 0) iWords words read from iAddress on into iData
 struct TNorCommand {
 	volatile TUint16* iAddress;
 	TUint16* iData;
@@ -19,6 +19,7 @@ enum TNorFlashCommand {
 	ENorProgramBuffer = 0xE9,
 	ENorErase = 0x20,
 	ENorUnlock = 0x60,
+	ENorReadIdentifier = 0x90,
 	ENorQueryCfi = 0x98,
 	ENorConfirm = 0xD0,
 	ENorUnlockConfirm = 0xD0

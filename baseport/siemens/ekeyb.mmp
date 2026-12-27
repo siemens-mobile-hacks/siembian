@@ -11,11 +11,12 @@ SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 sourcepath			../pmb8876/specific
 source				keypad.cpp
 sourcepath			specific
-source				board_keypad.cpp
+source				board_keypad.cpp siemens_slider.cpp
 
 library				VariantTarget(gpio,lib)
 library				VariantTarget(kapmb8876,lib)
 noexportlibrary
+epocallowdlldata
 deffile				../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/~/empty.def
 uid					0x100039cf 0x100000db
 capability			all

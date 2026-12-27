@@ -10,6 +10,8 @@ const TUint32 KGpioInput = GPIO_PS_MANUAL | GPIO_DIR_IN;
 const TUint32 KGpioDifAlt = GPIO_IS_ALT0 | GPIO_OS_ALT0 | GPIO_PS_ALT;
 const TInt KPanelProbeSettleMs = 19;
 
+static const TDifWiring KPanelWiring = {DIF_CSREG_CS1, GPIO_DIF_CS1, GPIO_DIF_RESET1};
+
 static TJbt6k71 ThePanelJbt6k71;
 static TPd161971a ThePanelPd161971a;
 
@@ -53,7 +55,12 @@ static TSiemensPanel DetectPanel(TSiemensPanel aPanelWithCdBridge, TInt& aSubvar
 	return EPanelJbt6k71;
 }
 
+const TDifWiring& DisplayBoardWiring() {
+	return KPanelWiring;
+}
+
 MDisplayPanel* DisplayBoardPanel() {
+	GPIO_PIN(GPIO_DIF_VD) = GPIO_PS_MANUAL;
 	const TSiemensModel& model = *static_cast<SiemensBoard*>(Arch::TheAsic())->iModel;
 	TInt subvariant;
 	TSiemensPanel panel = DetectPanel(model.iPanelWithCdBridge, subvariant);

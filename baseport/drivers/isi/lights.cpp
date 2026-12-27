@@ -1,3 +1,4 @@
+#include <display_frame.h>
 #include <notification_light.h>
 #include <pmic.h>
 #include "isi.h"
@@ -84,8 +85,12 @@ TInt TLightState::Set(TBool aLit) {
 	iLit = aLit;
 	if (iMask == ENotificationMask)
 		return BoardSetNotificationLight(aLit);
-	Pmic::TLight light = iMask == EDisplayMask ? Pmic::EDisplayLight : Pmic::EKeypadLight;
-	return Pmic::SetLight(light, aLit ? iIntensity : 0);
+	TInt percent = aLit ? iIntensity : 0;
+	if (iMask == EDisplayMask) {
+		DisplayFrame::SetBacklight(percent);
+		return KErrNone;
+	}
+	return Pmic::SetLight(Pmic::EKeypadLight, percent);
 }
 
 TInt TLightState::Control(TUint8 aMode, TInt aIntensity, const TLightSettings& aSettings) {

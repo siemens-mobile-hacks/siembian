@@ -49,11 +49,12 @@ static void SetDifTransfer(TUint32 aCsReg, TUint32 aTxFifoCfg, const TUint32* aB
 	DIF_RUNCTRL = DIF_RUNCTRL_RUN;
 }
 
-void TDifBus::Configure(const TDisplayBusTiming& aTiming) {
+void TDifBus::Configure(const TDifWiring& aWiring, const TDisplayBusTiming& aTiming) {
+	iWiring = aWiring;
 	iWriteFailed = EFalse;
 	GPIO_CLC = KModClcRmc1;
 	GPIO_PIN(GPIO_DIF_CD) = KGpioDifControl;
-	GPIO_PIN(GPIO_DIF_CS1) = KGpioDifControl;
+	GPIO_PIN(iWiring.iChipSelectPin) = KGpioDifControl;
 	GPIO_PIN(GPIO_DIF_WR) = KGpioDifControl;
 	GPIO_PIN(GPIO_DIF_RD) = KGpioDifControl;
 	GPIO_PIN(GPIO_DIF_D0) = KGpioDifAlt;
@@ -64,7 +65,6 @@ void TDifBus::Configure(const TDisplayBusTiming& aTiming) {
 	GPIO_PIN(GPIO_DIF_D5) = KGpioDifData;
 	GPIO_PIN(GPIO_DIF_D6) = KGpioDifData;
 	GPIO_PIN(GPIO_DIF_D7) = KGpioDifData;
-	GPIO_PIN(GPIO_DIF_VD) = GPIO_PS_MANUAL;
 	SetReset(ETrue);
 
 	DIF_CLC = KModClcRmc1;
@@ -77,12 +77,12 @@ void TDifBus::Configure(const TDisplayBusTiming& aTiming) {
 		(aTiming.iChipSelectInactive << DIF_LCDTIM2_CSDEACT_SHIFT) |
 		(aTiming.iStrobeActive << DIF_LCDTIM2_WRRDACT_SHIFT) |
 		(aTiming.iStrobeInactive << DIF_LCDTIM2_WRRDDEACT_SHIFT);
-	SetDifTransfer(DIF_CSREG_CS1 | DIF_CSREG_CD | DIF_CSREG_BSCONF_1x8BIT, KDifTxFifoCfgPio, KDifBmRegIdentity);
+	SetDifTransfer(iWiring.iChipSelect | DIF_CSREG_CD | DIF_CSREG_BSCONF_1x8BIT, KDifTxFifoCfgPio, KDifBmRegIdentity);
 }
 
 void TDifBus::WriteByte(TBool aCommand, TUint8 aValue) {
 	DIF_RUNCTRL = 0;
-	DIF_CSREG = DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT | (aCommand ? DIF_CSREG_CD : 0);
+	DIF_CSREG = iWiring.iChipSelect | DIF_CSREG_BSCONF_1x8BIT | (aCommand ? DIF_CSREG_CD : 0);
 	DIF_RUNCTRL = DIF_RUNCTRL_RUN;
 	DIF_TXD = aValue;
 	if (!WaitDifIdle())
@@ -108,7 +108,7 @@ void TDifBus::ReleaseControlLines() {
 }
 
 void TDifBus::SetReset(TBool aAsserted) {
-	SetPinOutput(GPIO_DIF_RESET1, !aAsserted);
+	SetPinOutput(iWiring.iResetPin, !aAsserted);
 }
 
 TBool TDifBus::StartFrameTransfer() {
@@ -122,7 +122,7 @@ TBool TDifBus::StartFrameTransfer() {
 		iClock.Close();
 		return EFalse;
 	}
-	SetDifTransfer(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_4x8BIT, KDifTxFifoCfgDma, KDifBmRegPixelByteSwap);
+	SetDifTransfer(iWiring.iChipSelect | DIF_CSREG_BSCONF_4x8BIT, KDifTxFifoCfgDma, KDifBmRegPixelByteSwap);
 	return ETrue;
 }
 
@@ -136,7 +136,7 @@ TBool TDifBus::EndFrameTransfer() {
 	DIF_DMAE = 0;
 	DIF_IMSC = 0;
 	TBool idle = WaitDifIdle();
-	SetDifTransfer(DIF_CSREG_CS1 | DIF_CSREG_BSCONF_1x8BIT, KDifTxFifoCfgPio, KDifBmRegIdentity);
+	SetDifTransfer(iWiring.iChipSelect | DIF_CSREG_BSCONF_1x8BIT, KDifTxFifoCfgPio, KDifBmRegIdentity);
 	iClock.Close();
 	return idle;
 }

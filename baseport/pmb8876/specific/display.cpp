@@ -42,7 +42,8 @@ enum TRefreshMode {
 };
 
 const TInt KLcdDfcQPriority = 27;
-const TInt KDmaDesCount = 16;
+const TInt KMaxDmaRows = 160;
+const TInt KFillDesCount = 16;
 const TUint8 KDmaDfcPriority = 3;
 
 _LIT(KLitLcd, "LCD");
@@ -70,6 +71,7 @@ private:
 	void SendMessage(TLcdMessage aMessage, TInt aFirstRow = 0, TInt aEndRow = 0, TInt aLeft = 0, TInt aRight = 0);
 	void ScreenInfo(TScreenInfoV01& aInfo);
 	TInt SetBrightness(TInt aBrightness);
+	void SetBacklight(TInt aPercent);
 	void UpdateRegion(TInt aFirstRow, TInt aEndRow, TInt aLeft, TInt aRight, TBool aDefer);
 	void SendFrame();
 	TInt StartFill(TThreadMessage& aMessage);
@@ -187,7 +189,7 @@ TInt DLcdPowerHandler::Create() {
 
 	TDmaChannel::SCreateInfo dmaInfo;
 	dmaInfo.iCookie = EDmaChannelDifTx;
-	dmaInfo.iDesCount = KMaxDifDmaRows;
+	dmaInfo.iDesCount = KMaxDmaRows;
 	dmaInfo.iDfcQ = iDfcQ;
 	dmaInfo.iDfcPriority = KDmaDfcPriority;
 	r = TDmaChannel::Open(dmaInfo, iDmaChannel);
@@ -262,7 +264,7 @@ void DLcdPowerHandler::PowerUp() {
 }
 
 void DLcdPowerHandler::PowerUpLcd() {
-	iBus.Configure(iPanel->BusTiming());
+	iBus.Configure(DisplayBoardWiring(), iPanel->BusTiming());
 	iPanel->Initialise(iBus);
 	Refresh();
 }
@@ -346,7 +348,7 @@ TInt DLcdPowerHandler::StartTransfer(const TDisplayDamage& aRegion) {
 	const TInt KPixelsPerBurst = 16;
 	TInt left = aRegion.iLeft & ~(KPixelsPerBurst - 1);
 	TInt right = (aRegion.iRight + KPixelsPerBurst - 1) & ~(KPixelsPerBurst - 1);
-	if (height > KMaxDifDmaRows || right > iVideoInfo.iSizeInPixels.iWidth) {
+	if (height > KMaxDmaRows || right > iVideoInfo.iSizeInPixels.iWidth) {
 		left = 0;
 		right = iVideoInfo.iSizeInPixels.iWidth;
 	}
@@ -421,9 +423,19 @@ TInt DLcdPowerHandler::SetBrightness(TInt aBrightness) {
 	return KErrNone;
 }
 
+// The brightness rounds up, so that UpdateBacklight gives the same percentage back
+void DLcdPowerHandler::SetBacklight(TInt aPercent) {
+	iBacklightOn = aPercent > 0;
+	if (iBacklightOn)
+		iBrightness = (aPercent * KConfigLcdMaxDisplayBrightness + 99) / 100;
+	iBacklightDfc.Enque();
+}
+
 void DLcdPowerHandler::UpdateBacklight() {
 	TInt percent = iPanelOn && iBacklightOn ? iBrightness * 100 / KConfigLcdMaxDisplayBrightness : 0;
-	Pmic::SetLight(Pmic::EDisplayLight, percent);
+	TInt r = Pmic::SetLight(Pmic::EDisplayLight, percent);
+	if (r != KErrNone)
+		Kern::Printf("LCD: backlight failed %d", r);
 }
 
 void DLcdPowerHandler::ScreenInfo(TScreenInfoV01& aInfo) {
@@ -439,7 +451,7 @@ TInt DLcdPowerHandler::StartFill(TThreadMessage& aMessage) {
 	if (!iFillRequest) {
 		TDmaChannel::SCreateInfo info;
 		info.iCookie = EDmaChannelFill;
-		info.iDesCount = KDmaDesCount;
+		info.iDesCount = KFillDesCount;
 		info.iDfcQ = iDfcQ;
 		info.iDfcPriority = KDmaDfcPriority;
 		TInt r = TDmaChannel::Open(info, iFillChannel);
@@ -675,6 +687,10 @@ EXPORT_C void DisplayFrame::Update(TInt aFirstRow, TInt aEndRow) {
 
 EXPORT_C void DisplayFrame::UpdateRect(const TDisplayDamage& aDamage) {
 	TheLcdPowerHandler->SendMessage(ELcdUpdate, aDamage.iTop, aDamage.iBottom, aDamage.iLeft, aDamage.iRight);
+}
+
+EXPORT_C void DisplayFrame::SetBacklight(TInt aPercent) {
+	TheLcdPowerHandler->SetBacklight(aPercent);
 }
 
 DECLARE_STANDARD_EXTENSION() {

@@ -24,6 +24,7 @@ library				VariantTarget(ecust,lib)
 library				VariantTarget(power,lib)
 library				VariantTarget(phywas,lib)
 library				VariantTarget(pmic,lib)
+library				VariantTarget(lcd,lib)
 library				VariantTarget(dsp,lib)
 library				VariantTarget(kapmb8876,lib)
 library				dma2.lib

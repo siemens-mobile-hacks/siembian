@@ -1,6 +1,6 @@
 #include <kernel/kernel.h>
 #include <platform.h>
-#include <pmb8876_assp.h>
+#include <siemens_board.h>
 #include <siemens_eeprom.h>
 
 // The SG2 layout, as pmb887x-emu src/siemens/eeprom.cpp parses it: each partition of 256 KiB ends with a 32-byte
@@ -9,7 +9,6 @@
 // (EEFULL) is stored just below its entry, 16 bytes in every 32, a larger one linearly at the offset the entry gives.
 // EELITE keeps the version of a block in its entry; EEFULL blocks start with it, followed by 5 more bytes of metadata
 // when its top bit is set. A later valid entry replaces an earlier one, also across partitions in address order.
-const TUint32 KFlashBase = 0xA0000000;
 const TInt KScanWindow = 0x100000;
 const TInt KScanStep = 0x10000;
 const TInt KPartitionSize = 0x40000;
@@ -60,7 +59,7 @@ static TInt PartitionCount;
 
 static TInt MapFlash(TUint32 aOffset, TInt aSize, DPlatChunkHw*& aChunk) {
 	NKern::ThreadEnterCS();
-	TInt r = DPlatChunkHw::New(aChunk, KFlashBase + aOffset, aSize, EMapAttrSupRo | EMapAttrFullyBlocking);
+	TInt r = DPlatChunkHw::New(aChunk, KNorBase + aOffset, aSize, EMapAttrSupRo | EMapAttrFullyBlocking);
 	NKern::ThreadLeaveCS();
 	return r;
 }
@@ -89,23 +88,23 @@ static TPartitionType HeaderType(const TUint8* aHeader) {
 
 static void AddPartition(TUint32 aOffset, TPartitionType aType) {
 	if (PartitionCount == KMaxPartitions) {
-		Kern::Printf("EEPROM: more than %d partitions, %08X skipped", KMaxPartitions, KFlashBase + aOffset);
+		Kern::Printf("EEPROM: more than %d partitions, %08X skipped", KMaxPartitions, KNorBase + aOffset);
 		return;
 	}
 	DPlatChunkHw* chunk;
 	TInt r = MapFlash(aOffset, KPartitionSize, chunk);
 	if (r != KErrNone) {
-		Kern::Printf("EEPROM: partition %08X not mapped: %d", KFlashBase + aOffset, r);
+		Kern::Printf("EEPROM: partition %08X not mapped: %d", KNorBase + aOffset, r);
 		return;
 	}
 	Partitions[PartitionCount].iBase = reinterpret_cast<const TUint8*>(chunk->LinearAddress());
 	Partitions[PartitionCount].iType = aType;
 	++PartitionCount;
-	Kern::Printf("EEPROM: %s at %08X", aType == EPartitionEeLite ? "EELITE" : "EEFULL", KFlashBase + aOffset);
+	Kern::Printf("EEPROM: %s at %08X", aType == EPartitionEeLite ? "EELITE" : "EEFULL", KNorBase + aOffset);
 }
 
 void SiemensEeprom::Init() {
-	TUint32 flashSize = Pmb8876Assp::NorFlashSize();
+	TUint32 flashSize = Pmb8876Assp::NorFlashSize(KNorChipSelect);
 	for (TUint32 window = 0; window < flashSize; window += KScanWindow) {
 		DPlatChunkHw* chunk;
 		if (MapFlash(window, KScanWindow, chunk) != KErrNone)

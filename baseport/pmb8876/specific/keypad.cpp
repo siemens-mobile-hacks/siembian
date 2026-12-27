@@ -2,8 +2,6 @@
 #include <kernel/kpower.h>
 #include <assp.h>
 #include <e32keys.h>
-#include <drivers/gpio.h>
-#include <drivers/slider.h>
 #include <pmb8876.h>
 #include <pmb8876_keypad.h>
 
@@ -27,7 +25,6 @@ public:
 	virtual void PowerDown(TPowerState);
 private:
 	static void Isr(TAny* aPtr);
-	static void SliderIsr(TAny* aPtr);
 	static void KeysDfcFn(TAny* aPtr);
 	static void PowerUpDfcFn(TAny* aPtr);
 	static void PowerDownDfcFn(TAny* aPtr);
@@ -47,8 +44,6 @@ private:
 	TUint32 iPorts[KKeypadPortCount];
 	TUint32 iKeys;
 	TBool iKeyboardOn;
-	TInt iSliderOpenPin;
-	TUint32 iSliderState;
 };
 
 static TInt halFunction(TAny* aPtr, TInt aFunction, TAny* a1, TAny* a2) {
@@ -71,7 +66,9 @@ DKeyboardPmb8876::DKeyboardPmb8876()
 }
 
 TInt DKeyboardPmb8876::Create() {
-	iMatrix = &KeypadBoardSetUp(iSliderOpenPin);
+	TInt r = KeypadBoardCreate(iMatrix);
+	if (r != KErrNone)
+		return r;
 	if ((iMatrix->iColumnCount + 1) * iMatrix->iInputCount > KMaxKeys)
 		return KErrNotSupported;
 
@@ -81,7 +78,7 @@ TInt DKeyboardPmb8876::Create() {
 	iPowerDownDfc.SetDfcQ(iDfcQ);
 	iMsgQ.SetDfcQ(iDfcQ);
 
-	TInt r = Interrupt::Bind(VIC_KEYPAD_INT0_IRQ, Isr, this);
+	r = Interrupt::Bind(VIC_KEYPAD_INT0_IRQ, Isr, this);
 	if (r != KErrNone)
 		return r;
 	r = Interrupt::Bind(VIC_KEYPAD_INT3_IRQ, Isr, this);
@@ -90,25 +87,8 @@ TInt DKeyboardPmb8876::Create() {
 		return r;
 	}
 
-	if (iSliderOpenPin >= 0) {
-		r = GPIO::BindInterrupt(iSliderOpenPin, SliderIsr, this);
-		if (r != KErrNone) {
-			Interrupt::Unbind(VIC_KEYPAD_INT3_IRQ);
-			Interrupt::Unbind(VIC_KEYPAD_INT0_IRQ);
-			return r;
-		}
-		r = GPIO::SetInterruptTrigger(iSliderOpenPin, GPIO::EEdgeBoth);
-		GPIO::TGpioState state;
-		if (r == KErrNone)
-			r = GPIO::GetInputState(iSliderOpenPin, state);
-		if (r == KErrNone)
-			iSliderState = state == GPIO::ELow ? KSliderOpen : 0;
-	}
-	if (r == KErrNone)
-		r = Kern::AddHalEntry(EHalGroupKeyboard, halFunction, this);
+	r = Kern::AddHalEntry(EHalGroupKeyboard, halFunction, this);
 	if (r != KErrNone) {
-		if (iSliderOpenPin >= 0)
-			GPIO::UnbindInterrupt(iSliderOpenPin);
 		Interrupt::Unbind(VIC_KEYPAD_INT3_IRQ);
 		Interrupt::Unbind(VIC_KEYPAD_INT0_IRQ);
 		return r;
@@ -140,10 +120,6 @@ void DKeyboardPmb8876::Isr(TAny* aPtr) {
 	keyboard.iKeysDfc.Add();
 }
 
-void DKeyboardPmb8876::SliderIsr(TAny* aPtr) {
-	static_cast<DKeyboardPmb8876*>(aPtr)->iKeysDfc.Add();
-}
-
 void DKeyboardPmb8876::KeysDfcFn(TAny* aPtr) {
 	DKeyboardPmb8876& keyboard = *static_cast<DKeyboardPmb8876*>(aPtr);
 	if (!keyboard.iKeyboardOn)
@@ -154,22 +130,6 @@ void DKeyboardPmb8876::KeysDfcFn(TAny* aPtr) {
 		ports[i] = keyboard.iPorts[i];
 	NKern::RestoreInterrupts(irq);
 	keyboard.ReportKeys(keyboard.DecodeKeys(ports));
-	if (keyboard.iSliderOpenPin < 0)
-		return;
-	GPIO::TGpioState state;
-	if (GPIO::GetInputState(keyboard.iSliderOpenPin, state) != KErrNone)
-		return;
-	TBool open = state == GPIO::ELow;
-	TBool wasOpen = keyboard.iSliderState & KSliderOpen;
-	if (open == wasOpen)
-		return;
-	++keyboard.iSliderState;
-	TInt code = open ? EStdKeySliderUp : EStdKeySliderDown;
-	TRawEvent event;
-	event.Set(TRawEvent::EKeyDown, code, 0);
-	Kern::AddEvent(event);
-	event.Set(TRawEvent::EKeyUp, code, 0);
-	Kern::AddEvent(event);
 }
 
 TUint32 DKeyboardPmb8876::DecodeKeys(const TUint32 aPorts[KKeypadPortCount]) const {
@@ -208,24 +168,20 @@ void DKeyboardPmb8876::KeyboardOn() {
 	if (iKeyboardOn)
 		return;
 	iKeyboardOn = ETrue;
-	if (iSliderOpenPin >= 0) {
-		GPIO::ClearInterrupt(iSliderOpenPin);
-		GPIO::EnableInterrupt(iSliderOpenPin);
-	}
 	for (TInt i = 0; i < KKeypadPortCount; ++i)
 		iPorts[i] = KEYPAD_PORT(i);
 	ClearInterrupts();
 	Interrupt::Enable(VIC_KEYPAD_INT0_IRQ);
 	Interrupt::Enable(VIC_KEYPAD_INT3_IRQ);
 	iKeysDfc.Enque();
+	KeypadBoardStateChanged(ETrue);
 }
 
 void DKeyboardPmb8876::KeyboardOff() {
 	if (!iKeyboardOn)
 		return;
 	iKeyboardOn = EFalse;
-	if (iSliderOpenPin >= 0)
-		GPIO::DisableInterrupt(iSliderOpenPin);
+	KeypadBoardStateChanged(EFalse);
 	Interrupt::Disable(VIC_KEYPAD_INT0_IRQ);
 	Interrupt::Disable(VIC_KEYPAD_INT3_IRQ);
 	iKeysDfc.Cancel();
@@ -260,7 +216,7 @@ void DKeyboardPmb8876::HandleMsg(TMessageBase* aMsg) {
 	aMsg->Complete(KErrNone, ETrue);
 }
 
-TInt DKeyboardPmb8876::HalFunction(TInt aFunction, TAny* a1, TAny* /*a2*/) {
+TInt DKeyboardPmb8876::HalFunction(TInt aFunction, TAny* a1, TAny* a2) {
 	switch (aFunction) {
 		case EKeyboardHalKeyboardInfo: {
 			TPckgBuf<TKeyboardInfoV01> info;
@@ -279,16 +235,11 @@ TInt DKeyboardPmb8876::HalFunction(TInt aFunction, TAny* a1, TAny* /*a2*/) {
 			m.SendReceive(&iMsgQ);
 			return KErrNone;
 		}
-		case KKeyboardHalSliderState:
-			if (iSliderOpenPin < 0)
-				return KErrNotSupported;
-			kumemput32(a1, &iSliderState, sizeof(iSliderState));
-			return KErrNone;
 		case EKeyboardHalKeyboardState:
 			kumemput32(a1, &iKeyboardOn, sizeof(iKeyboardOn));
 			return KErrNone;
 		default:
-			return KErrNotSupported;
+			return KeypadBoardHalFunction(aFunction, a1, a2);
 	}
 }
 

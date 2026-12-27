@@ -4,9 +4,17 @@
 #include <display_panel.h>
 #include <pmb8876_clock_client.h>
 
+// How the board wires the panel to the DIF: iChipSelect is the CS bit of DIF_CSREG
+struct TDifWiring {
+	TUint32 iChipSelect;
+	TInt iChipSelectPin;
+	TInt iResetPin;
+};
+
+// The DIF as an 8-bit parallel bus
 class TDifBus : public MDisplayBus {
 public:
-	void Configure(const TDisplayBusTiming& aTiming);
+	void Configure(const TDifWiring& aWiring, const TDisplayBusTiming& aTiming);
 	TBool StartFrameTransfer();
 	void RequestFrameData();
 	TBool EndFrameTransfer();
@@ -18,6 +26,7 @@ public:
 private:
 	void WriteByte(TBool aCommand, TUint8 aValue);
 private:
+	TDifWiring iWiring;
 	RPmb8876Clock iClock;
 	TBool iWriteFailed;
 };

@@ -27,9 +27,6 @@ const TUint32 KMciCommandDone = MCI_STATUS_CMDCRCFAIL | MCI_STATUS_CMDTIMEOUT | 
 	MCI_STATUS_CMDSENT;
 const TUint32 KMciDataErrors = MCI_STATUS_DATACRCFAIL | MCI_STATUS_DATATIMEOUT | MCI_STATUS_TXUNDERRUN |
 	MCI_STATUS_RXOVERRUN | MCI_STATUS_STARTBITERR;
-// The card supplies 2.8 V to 3.0 V
-const TUint KMciOcrWindow = KBit16 | KBit17;
-const TInt KMciMaxCurrentUa = 100000;
 const TInt KMciInactivitySeconds = 5;
 const TInt KMciNotLockedSeconds = 5;
 _LIT(KMciDeviceName, "SDCard0");
@@ -543,8 +540,9 @@ void DPmb8876MciPsu::DoCheckVoltage() {
 }
 
 void DPmb8876MciPsu::PsuInfo(TPBusPsuInfo& aInfo) {
-	aInfo.iVoltageSupported = KMciOcrWindow;
-	aInfo.iMaxCurrentInMicroAmps = KMciMaxCurrentUa;
+	const TMciSupply& supply = MciBoardSupply();
+	aInfo.iVoltageSupported = supply.iOcrVoltages;
+	aInfo.iMaxCurrentInMicroAmps = supply.iMaxCurrentUa;
 	aInfo.iVoltCheckInterval = 0;
 	aInfo.iVoltCheckMethod = EPsuChkComparator;
 	aInfo.iNotLockedTimeOut = KMciNotLockedSeconds;

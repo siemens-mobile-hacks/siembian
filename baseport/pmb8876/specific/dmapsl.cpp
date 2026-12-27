@@ -9,7 +9,8 @@
 const TUint KWordSize = 4;
 const TUint KMaxDifTransferLength = 0xFF0 * KWordSize;
 const TUint KMaxTransferLength = DMAC_CH_CONTROL_TRANSFER_SIZE * KWordSize;
-const TInt KDesCount = KMaxDifDmaRows + 32;
+// Shared by the channels: opening a channel reserves the descriptors its client asks for
+const TInt KDesCount = 192;
 
 // Memory is on AHB master 1. A peripheral that ends the transfer itself (flow controller) gets one descriptor for the
 // whole transfer, since the DMAC ignores the transfer size then.

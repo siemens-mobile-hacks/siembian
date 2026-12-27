@@ -6,6 +6,7 @@ targettype			pdd
 romtarget			mednor.pdd
 
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 USERINCLUDE			inc
 USERINCLUDE			../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/include/drivers

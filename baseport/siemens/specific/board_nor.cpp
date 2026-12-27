@@ -2,6 +2,7 @@
 #include <platform.h>
 #include <pmb8876.h>
 #include <pmb8876_nor.h>
+#include <siemens_board.h>
 
 const TInt KFlashBlockSize = 0x40000;
 const TUint32 KRomBase = 0xA0080000;
@@ -16,7 +17,7 @@ TInt NorBoardArea(TNorArea& aArea) {
 		Kern::Printf("NOR: the ROM ends at %08X, inside C: at %08X", romEnd, driveBase);
 		return KErrCorrupt;
 	}
-	aArea.iChipSelect = 0;
+	aArea.iChipSelect = KNorChipSelect;
 	aArea.iBase = driveBase;
 	aArea.iSize = KDriveEnd - driveBase;
 	aArea.iBlockSize = KFlashBlockSize;

@@ -4,3 +4,4 @@ EXPORTS
 	_ZN13SiemensEeprom9ReadBlockEiR5TDes8Ri @ 3 NONAME
 	_ZN7Battery8GetStateER12TBatteryInfo @ 4 NONAME
 	_ZN7Battery12NotifyChangeEP4TDfc @ 5 NONAME
+	_ZN13RealTimeClock9IsTimeSetEv @ 6 NONAME
