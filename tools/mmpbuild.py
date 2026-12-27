@@ -7,7 +7,7 @@ e32postlink.mk. Only the urel variant of ARMV5 is built.
 
 	mmpbuild.py prepare                      the product configuration (tools_utils_cedar) and the compiler
 	                                         runtime the GCCE build links with (compsupp/rt_3_1.zip)
-	mmpbuild.py export BLD.INF...            PRJ_EXPORTS
+	mmpbuild.py export [--to DIR] BLD.INF... PRJ_EXPORTS
 	mmpbuild.py extension BLD.INF...         PRJ_EXTENSIONS and gnumakefile MAKMAKE
 	mmpbuild.py build [-I DIR]... MMP...     compile the resources and the sources, link and post-link
 """
@@ -136,7 +136,7 @@ def preprocess(path, include_dirs):
 	if output.returncode != 0:
 		sys.exit(f"cpp failed for {path}:\n{output.stderr}")
 
-	protected = re.compile(r"([\\/ ]|) ?_____(" + "|".join(PLATMACROS) + r")\s*")
+	protected = re.compile(r"([\\/ ]|) ?_____(" + "|".join(PLATMACROS) + r")")
 	current = path
 	lines = []
 	for line in output.stdout.splitlines():
@@ -162,9 +162,9 @@ def find_case_insensitive(path):
 	sys.exit(f"missing {path}")
 
 
-def epoc_path(path):
+def epoc_path(path, epocroot=BUILD):
 	"""Map an /epoc32/... path of the metadata into the build tree."""
-	return os.path.join(BUILD, path.replace("\\", "/").lstrip("/"))
+	return os.path.join(epocroot, path.replace("\\", "/").lstrip("/"))
 
 
 def cmd_prepare(_args):
@@ -183,6 +183,7 @@ def cmd_prepare(_args):
 
 
 def cmd_export(args):
+	include = epoc_path("/epoc32/include", args.to)
 	for bldinf in args.bldinf:
 		bldinf = os.path.abspath(bldinf)
 		section = None
@@ -196,16 +197,16 @@ def cmd_export(args):
 			words = line.split()
 			if words[0].lower() == ":zip":
 				with zipfile.ZipFile(os.path.join(base, words[1])) as archive:
-					target = epoc_path(words[2]) if len(words) > 2 else BUILD
+					target = epoc_path(words[2], args.to) if len(words) > 2 else args.to
 					archive.extractall(target)
 				continue
 			source = os.path.normpath(os.path.join(base, words[0].replace("\\", "/")))
 			if len(words) == 1:
-				destination = os.path.join(INCLUDE, os.path.basename(source))
+				destination = os.path.join(include, os.path.basename(source))
 			elif words[1].startswith(("/", "\\")):
-				destination = epoc_path(words[1])
+				destination = epoc_path(words[1], args.to)
 			else:
-				destination = os.path.join(INCLUDE, words[1].replace("\\", "/"))
+				destination = os.path.join(include, words[1].replace("\\", "/"))
 			if destination.endswith("/"):
 				destination = os.path.join(destination, os.path.basename(source))
 			os.makedirs(os.path.dirname(destination), exist_ok=True)
@@ -282,6 +283,7 @@ class Mmp:
 		self.userinclude = []
 		self.systeminclude = []
 		self.macros = []
+		self.compiler_options = []
 		self.linker_options = []
 		self.resources = []
 		self.libraries = []
@@ -362,6 +364,8 @@ class Mmp:
 					for value in values]
 			elif keyword == "macro":
 				self.macros += values
+			elif keyword == "option" and values[0].lower() == "gcce":
+				self.compiler_options += values[1:]
 			elif keyword == "linkeroption" and values[0].lower() == "gcce":
 				self.linker_options += values[1:]
 			elif keyword == "library":
@@ -427,6 +431,7 @@ def compile_source(mmp, kind, source, objdir):
 		systeminclude += [os.path.join(INCLUDE, directory) for directory in KERNEL_SYSTEMINCLUDE]
 	for directory in systeminclude + [os.path.join(INCLUDE, "variant")]:
 		command += ["-I", directory]
+	command += mmp.compiler_options
 	command += (C_LANG if source.lower().endswith(".c") else CPP_LANG)
 	obj = os.path.join(objdir, os.path.basename(source) + ".o")
 	run(command + ["-c", source, "-o", obj])
@@ -629,6 +634,7 @@ def main():
 	commands = parser.add_subparsers(dest="command", required=True)
 	commands.add_parser("prepare").set_defaults(handler=cmd_prepare)
 	export = commands.add_parser("export")
+	export.add_argument("--to", default=BUILD, help="directory that holds the epoc32 tree (default build)")
 	export.add_argument("bldinf", nargs="+")
 	export.set_defaults(handler=cmd_export)
 	extension = commands.add_parser("extension")
