@@ -1,9 +1,5 @@
-# Sourced by the audio runners after selecting the board.
-if [ "$(cat build/bootstrap/board 2>/dev/null)" != "$IMAGE_NAME" ]; then
-	echo "Run tools/build-bootstrap.sh for $IMAGE_NAME first" >&2
-	exit 1
-fi
-testdir=${SIMBA_AUDIO_TEST_DIR:-build/audio}
+# Sourced by build-hybrid.sh: create and lock the output directory SIMBA_AUDIO_TEST_DIR and make its path absolute.
+testdir=$SIMBA_AUDIO_TEST_DIR
 case "$testdir" in
 	/*) ;;
 	*) testdir="$PWD/$testdir" ;;

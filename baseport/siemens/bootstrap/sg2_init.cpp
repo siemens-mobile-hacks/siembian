@@ -1,7 +1,6 @@
 #include <pmb8876_init.h>
 #include BOARD_HEADER
 
-const TUint32 KFlashChipSize = 0x04000000;
 const TUint32 KEl71FlashBusCon = 0x80502600;
 
 const TUint32 KEl71SdramBusCon = 0x30720200;
@@ -29,9 +28,7 @@ TUint32 BoardInitialiseHardware(TUint32 aRomAddress) {
 	bool fromPreloader = aRomAddress >= KHwRamBaseAddr;
 	if (!fromPreloader)
 		Pmb8876StopWatchdog();
-	Pmb8876StartFlash(0, KHwFlashBaseAddr, KFlashChipSize, KEl71FlashBusCon);
-	if (KHwFlashSize > KFlashChipSize)
-		Pmb8876StartFlash(2, KHwFlashBaseAddr + KFlashChipSize, KFlashChipSize, KEl71FlashBusCon);
+	Pmb8876StartFlash(0, KHwFlashBaseAddr, KHwFlashSize, KEl71FlashBusCon);
 	if (fromPreloader) {
 		TunePreloaderSdram();
 		while (USART_FSTAT(USART0) & USART_FSTAT_TXFFL)

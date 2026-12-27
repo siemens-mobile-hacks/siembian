@@ -17,6 +17,6 @@ mkdir -p "$OUT"
 sed "s/^romsize=.*/romsize=$ROM_SIZE/" "$VARIANT_DIR/rom/textshell.oby" | cat - "$VARIANT_DIR/rom/system.oby" \
 	> "$OUT/textshell.oby"
 build/hosttools/rombuild -logfile="$OUT/rombuild.log" "$OUT/textshell.oby"
-python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/$VARIANT.img" "$IMAGE" --flash-size "$FLASH_SIZE" \
+python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/$VARIANT.img" "$IMAGE" \
 	--rom-size "$ROM_SIZE"
 echo "built $IMAGE"

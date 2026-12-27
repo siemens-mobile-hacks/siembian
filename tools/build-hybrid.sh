@@ -1,8 +1,16 @@
 #!/bin/sh
-# Build the N73 or E50 hybrid with rombuild, the Siemens base port and the donor's S60 user side.
+# Build the RM-170 hybrid with rombuild, the Siemens base port and the donor's S60 user side.
 set -eu
 cd "$(dirname "$0")/.."
 . tools/board.sh
+tests=
+e2e=
+case "$*" in
+	"") ;;
+	--tests) tests=yes ;;
+	--e2e) e2e=yes ;;
+	*) echo "usage: tools/build-hybrid.sh [--tests | --e2e]" >&2; exit 1 ;;
+esac
 if [ "$(cat build/bootstrap/board 2>/dev/null)" != "$IMAGE_NAME" ]; then
 	echo "build/bootstrap/bootstrap.bin is not built for $IMAGE_NAME: run tools/build-bootstrap.sh first" >&2
 	exit 1
@@ -15,115 +23,59 @@ if [ ! -d "${SIMBA_DONOR:-}" ]; then
 	echo "SIMBA_DONOR must name the directory of the donor firmware's FPSX files" >&2
 	exit 1
 fi
-server=donor
-standalone=
-production=
-tests=
-if [ "$#" -eq 1 ] && [ "$1" = --rm170-tests ]; then
-	tests=yes
-	set -- --rm170
-fi
-e2e=
-if [ "$#" -eq 1 ] && [ "$1" = --rm170-e2e ]; then
-	e2e=yes
-	set -- --rm170
-fi
-if [ "$#" -eq 1 ] && [ "$1" = --rm170 ]; then
-	production=yes
-	server=simba
-	standalone=--standalone
-	SIMBA_AUDIO_TEST_DIR=build/hybrid-rm170${tests:+-tests}${e2e:+-e2e}
-elif [ "$#" -eq 1 ] && [ "$1" = --rm170-donor ]; then
-	set -- --rm170
-elif [ "$#" -eq 1 ] && [ "$1" = --rm170-simba ]; then
-	server=simba
-	standalone=--standalone
-	set -- --rm170
-elif [ "$#" -eq 1 ] && [ "$1" = --rm170-native ]; then
-	standalone=--standalone
-	set -- --rm170
-fi
-include=build/epoc32/include
-if [ -n "$standalone" ]; then
-	. tools/audio-build.sh
-	include="$testdir/include"
-	mkdir -p "$include"
-	python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp.mmp" "$VARIANT_DIR/isi.mmp"
-else
-	unset SIMBA_AUDIO_TEST_DIR
-fi
-COMPSUPP=symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/compsupp/eabi
+
+ROM_SIZE=0x3680000
+CORE_SIZE=0x1A30000
+NAME="hybrid-rm170${tests:+-tests}${e2e:+-e2e}"
+SIMBA_AUDIO_TEST_DIR="build/$NAME"
+. tools/audio-build.sh
+OUT="$SIMBA_AUDIO_TEST_DIR"
+DONOR="$OUT/donor"
 ROM="$VARIANT_DIR/rom"
-python3 tools/brf6150.py "$SIMBA_BASE_FULLFLASH" "$include/brf6150.inc"
-python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/btpower.mmp"
-python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" baseport/drivers/bt/hci.mmp
-if [ "$#" -eq 1 ] && { [ "$1" = --rm170 ] || [ "$1" = --rm170-48k ]; }; then
-	native=--rm170-native
-	if [ "$server" = simba ]; then native=; fi
-	if [ -n "$standalone" ]; then
-		python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" "$VARIANT_DIR/aamdaifdriver.mmp"
-	fi
-	if [ "$1" = --rm170-48k ]; then
-		native=--rm170-amr
-		set -- --rm170
-	fi
-	NAME="hybrid-${1#--}${tests:+-tests}${e2e:+-e2e}"
-	OUT="${SIMBA_AUDIO_TEST_DIR:-$PWD/build/$NAME}"
-	DONOR="$OUT/donor"
-	python3 tools/donor-extract.py --rm170 "$SIMBA_DONOR" "$DONOR"
-	if [ "$MEMORY" = 16m ]; then
-		ROM_SIZE=0x3680000
-	fi
-	CORE_SIZE=0x1A30000
-	cp "$ROM/estart.txt" "$OUT/estart.txt"
-	echo "Z: 2  EROFS Rofs 0 FS_COMPOSITE" >> "$OUT/estart.txt"
-	startup=s60start
-	if [ -n "$tests" ]; then startup=e32strt; fi
-	sed -e "s|/e32strt.exe|/$startup.exe|" -e "s|$ROM/estart.txt|$OUT/estart.txt|" "$ROM/system.oby" > "$OUT/files.oby"
-	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/s60ekdata.mmp"
-	cat "$ROM/rm170.oby" >> "$OUT/files.oby"
-	tools/build-usbphonet.sh
-	usbcsc=symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/drivers/usbcsc
-	fs=symbian/oss.FCL.sf.os.kernelhwsrv/userlibandfileserver/fileserver
-	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" -I "$fs/group" baseport/drivers/s60start/s60start.mmp
-	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/s60start/simstore.mmp baseport/drivers/s60start/slider.mmp
-	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$usbcsc/usbcsc_bil.mmp"
-	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" -I "$fs/smassstorage" -I "$fs/group" "$fs/smassstorage/smassstorage.mmp"
-	printf '%s\n' 'file= build/epoc32/release/armv5/urel/slider.exe \sys\bin\slider.exe' >> "$OUT/files.oby"
-	printf '%s\n' 'file= build/epoc32/release/armv5/urel/simstore.exe \sys\bin\simstore.exe' >> "$OUT/files.oby"
-	python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" baseport/drivers/camera/ecam.mmp
-	printf '%s\n' 'file= build/epoc32/release/armv5/urel/ecam.dll \sys\bin\ecam.dll' >> "$OUT/files.oby"
-	accel=baseport/drivers/s60display/accel
-	python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$accel/scdv.mmp"
-	set -- $native --rofs "$DONOR/rofs.img" --keep-both scdv.dll --share scdv.dll "$accel/donor.def" "$accel/scdvu.def"
-elif [ "$#" -eq 0 ]; then
-	NAME=hybrid
-	DONOR="$PWD/build/donor"
-	OUT="$PWD/build/$NAME"
-	mkdir -p "$OUT"
-	[ -f "$DONOR/core.rom" ] || python3 tools/donor-extract.py "$SIMBA_DONOR" "$DONOR"
-	python3 tools/donor-obey.py "$DONOR" --skip "[A000028F].rsc" --skip usbuinotif.dll --wsini "$OUT/Wsini.ini" --ecom "$OUT/ecom.spi" \
-		> "$OUT/donor.oby"
-	CORE_SIZE=0x1500000
-	cat "$ROM/system.oby" "$OUT/donor.oby" > "$OUT/files.oby"
-	set -- --drop usbuinotif.dll --drop drmbb5keystorage.dll
-else
-	echo "usage: tools/build-hybrid.sh [--rm170 | --rm170-tests | --rm170-e2e | --rm170-donor | --rm170-48k | --rm170-native | --rm170-simba]" >&2
-	exit 1
-fi
-python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp/controller.mmp"
-printf '%s\n' 'file= build/epoc32/release/armv5/urel/baemmfmidicontroller.dll \sys\bin\BAEMmfMidiController.dll' >> "$OUT/files.oby"
-if [ "$server" = simba ]; then
-	python3 tools/devsound-coefficients.py > "$include/devsound-coefficients.inc"
-	python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" baseport/drivers/s60devsound/server.mmp baseport/drivers/s60devsound/mixer.mmp baseport/drivers/s60devsound/input.mmp baseport/drivers/s60devsound/mp3.mmp
-	printf '%s\n' "file= $OUT/urel/mp3audioplaycontrollerplugin.dll \\sys\\bin\\MP3AudioPlayControllerPlugin.DLL" >> "$OUT/files.oby"
-	set -- "$@" --rename-donor MP3AudioPlayControllerPlugin.dll NokiaMp3Controller.dll
-	printf '%s\n' "file= $OUT/urel/devsoundaudioinput.dll \\sys\\bin\\DevSoundAudioInput.dll" >> "$OUT/files.oby"
-	printf '%s\n' "file= $OUT/urel/mmfdevsoundserver.dll \\sys\\bin\\MmfDevSoundServer.dll" >> "$OUT/files.oby"
-	printf '%s\n' "file= $OUT/urel/simbaplayback.exe \\sys\\bin\\simbaplayback.exe" >> "$OUT/files.oby"
-fi
-printf '%s\n' 'device[0x09880001]= build/epoc32/release/armv5/urel/btpower.ldd \sys\bin\btpower.ldd' >> "$OUT/files.oby"
-printf '%s\n' 'file= build/epoc32/release/armv5/urel/hci.dll \sys\bin\hci.dll' >> "$OUT/files.oby"
+RELEASE=build/epoc32/release/armv5/urel
+KERNELHWSRV=symbian/oss.FCL.sf.os.kernelhwsrv
+COMPSUPP="$KERNELHWSRV/kernel/eka/compsupp/eabi"
+USBCSC="$KERNELHWSRV/kernel/eka/drivers/usbcsc"
+FILESERVER="$KERNELHWSRV/userlibandfileserver/fileserver"
+ACCEL=baseport/drivers/s60display/accel
+DEVSOUND=baseport/drivers/s60devsound
+START=baseport/drivers/s60start
+mkdir -p "$OUT/include"
+
+python3 tools/brf6150.py "$SIMBA_BASE_FULLFLASH" "$OUT/include/brf6150.inc"
+python3 tools/devsound-coefficients.py > "$OUT/include/devsound-coefficients.inc"
+python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp.mmp" "$VARIANT_DIR/isi.mmp" \
+	"$VARIANT_DIR/btpower.mmp" baseport/drivers/bt/hci.mmp "$VARIANT_DIR/aamdaifdriver.mmp" \
+	baseport/drivers/camera/ecam.mmp "$ACCEL/scdv.mmp" "$VARIANT_DIR/dsp/controller.mmp" \
+	"$DEVSOUND/server.mmp" "$DEVSOUND/mixer.mmp" "$DEVSOUND/input.mmp" "$DEVSOUND/mp3.mmp"
+tools/build-usbphonet.sh
+python3 tools/mmpbuild.py build -I "$VARIANT_DIR" -I "$FILESERVER/group" "$START/s60start.mmp"
+python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/s60ekdata.mmp" "$START/simstore.mmp" \
+	"$START/slider.mmp" "$USBCSC/usbcsc_bil.mmp"
+python3 tools/mmpbuild.py build -I "$VARIANT_DIR" -I "$FILESERVER/smassstorage" -I "$FILESERVER/group" \
+	"$FILESERVER/smassstorage/smassstorage.mmp"
+
+python3 tools/donor-extract.py "$SIMBA_DONOR" "$DONOR"
+cp "$ROM/estart.txt" "$OUT/estart.txt"
+echo "Z: 2  EROFS Rofs 0 FS_COMPOSITE" >> "$OUT/estart.txt"
+startup=s60start
+if [ -n "$tests" ]; then startup=e32strt; fi
+{
+	sed -e "s|/e32strt.exe|/$startup.exe|" -e "s|$ROM/estart.txt|$OUT/estart.txt|" "$ROM/system.oby"
+	cat "$ROM/rm170.oby"
+	cat <<END
+file= $RELEASE/slider.exe \\sys\\bin\\slider.exe
+file= $RELEASE/simstore.exe \\sys\\bin\\simstore.exe
+file= $OUT/urel/ecam.dll \\sys\\bin\\ecam.dll
+file= $OUT/urel/baemmfmidicontroller.dll \\sys\\bin\\BAEMmfMidiController.dll
+file= $OUT/urel/mp3audioplaycontrollerplugin.dll \\sys\\bin\\MP3AudioPlayControllerPlugin.DLL
+file= $OUT/urel/devsoundaudioinput.dll \\sys\\bin\\DevSoundAudioInput.dll
+file= $OUT/urel/mmfdevsoundserver.dll \\sys\\bin\\MmfDevSoundServer.dll
+file= $OUT/urel/simbaplayback.exe \\sys\\bin\\simbaplayback.exe
+device[0x09880001]= $OUT/urel/btpower.ldd \\sys\\bin\\btpower.ldd
+file= $OUT/urel/hci.dll \\sys\\bin\\hci.dll
+END
+} > "$OUT/files.oby"
 if [ -n "$tests" ]; then
 	. tools/hybrid-tests.sh
 fi
@@ -132,23 +84,16 @@ if [ -n "$e2e" ]; then
 fi
 OURS_SIZE=$(printf "0x%X" $((ROM_SIZE - CORE_SIZE)))
 OURS_BASE=$(printf "0x%X" $((0xF8000000 + CORE_SIZE)))
-sed -e "s/^romsize=.*/romsize=$OURS_SIZE/" -e "s/^romlinearbase=.*/romlinearbase=$OURS_BASE/" \
-	-e "s|^romname=.*|romname=$OUT/ours.img|" \
-	-e "/^romchecksum=/r $OUT/files.oby" "$ROM/hybrid.oby" > "$OUT/ours.oby"
-if [ -n "$standalone" ]; then
-	sed -E -i "s@build/epoc32/release/armv5/urel/(_sg2_dsp.dll|_sg2_isi.dll|aamdaifdriver.ldd|btpower.ldd|ecam.dll|hci.dll|scdv.dll|baemmfmidicontroller.dll)@$OUT/urel/\\1@g" "$OUT/ours.oby"
-fi
+sed -E -e "s/^romsize=.*/romsize=$OURS_SIZE/" -e "s/^romlinearbase=.*/romlinearbase=$OURS_BASE/" \
+	-e "s|^romname=.*|romname=$OUT/ours.img|" -e "/^romchecksum=/r $OUT/files.oby" "$ROM/hybrid.oby" |
+	sed -E "s@$RELEASE/(_sg2_dsp.dll|_sg2_isi.dll|aamdaifdriver.ldd|scdv.dll)@$OUT/urel/\\1@g" > "$OUT/ours.oby"
 build/hosttools/rombuild -logfile="$OUT/rombuild.log" "$OUT/ours.oby"
-python3 tools/romlink.py "$DONOR/core.rom" "$OUT/ours.img" "$OUT/hybrid.img" --keep-both drtaeabi.dll \
-	--keep-both scppnwdl.dll "$@" --share drtaeabi.dll "$COMPSUPP/drtaeabiu.def" "$COMPSUPP/drtaeabi_gcceu.def"
-if [ "$server" = simba ]; then
-	python3 tools/check-devsound-image.py "$OUT/hybrid.img"
-fi
+python3 tools/romlink.py "$DONOR/core.rom" "$OUT/ours.img" "$OUT/hybrid.img" --rofs "$DONOR/rofs.img" \
+	--keep-both drtaeabi.dll --keep-both scppnwdl.dll --keep-both scdv.dll \
+	--share scdv.dll "$ACCEL/donor.def" "$ACCEL/scdvu.def" \
+	--share drtaeabi.dll "$COMPSUPP/drtaeabiu.def" "$COMPSUPP/drtaeabi_gcceu.def" \
+	--rename-donor MP3AudioPlayControllerPlugin.dll NokiaMp3Controller.dll
+python3 tools/check-devsound-image.py "$OUT/hybrid.img"
 flash="build/simba-$NAME-$IMAGE_NAME.bin"
-if [ -n "$standalone" ] && [ -z "$production" ]; then
-	flash="$OUT/test.bin"
-	rm -f "$flash.esn"
-fi
-python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/hybrid.img" "$flash" \
-	--flash-size "$FLASH_SIZE" --rom-size "$ROM_SIZE"
+python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$OUT/hybrid.img" "$flash" --rom-size "$ROM_SIZE"
 echo "built $flash"

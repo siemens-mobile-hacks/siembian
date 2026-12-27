@@ -153,7 +153,7 @@ def def_ordinals(path: str) -> dict:
 	return ordinals
 
 
-def donor_aliases(args, donor, donor_files, ours, ours_files, keep_both, drop_names):
+def donor_aliases(args, donor, donor_files, ours, ours_files, keep_both):
 	aliases = {}
 	if not args.rename_donor:
 		return aliases
@@ -169,7 +169,7 @@ def donor_aliases(args, donor, donor_files, ours, ours_files, keep_both, drop_na
 			if path[-1].lower() == name and is_executable(donor, addr, size)]
 		targets = [addr for path, _, size, addr, _ in ours_files
 			if path[-1].lower() == name and is_executable(ours, addr, size)]
-		if len(sources) != 1 or len(targets) != 1 or name in drop_names or name in keep_both:
+		if len(sources) != 1 or len(targets) != 1 or name in keep_both:
 			raise SystemExit(f"expected a unique pair of executables for {name}")
 		path, addr = sources[0]
 		if path in aliases or is_kernel_side(donor, addr):
@@ -184,16 +184,12 @@ def main() -> None:
 	parser.add_argument("donor", help="donor XIP core ROM linked at 0xF8000000")
 	parser.add_argument("ours", help="our rombuild ROM")
 	parser.add_argument("output")
-	audio = parser.add_mutually_exclusive_group()
-	audio.add_argument("--rm170-native", action="store_true", help="native playback and AMR capture on E50 v07.36")
-	audio.add_argument("--rm170-amr", action="store_true", help="AMR capture with the original E50 v07.36 mixer")
 	parser.add_argument("--rofs", help="ROFS volume to compress and append to the ROM")
 	parser.add_argument("--keep-both", action="append", default=[],
 		help="a file name present in both ROMs that each side keeps for itself; ours gets the --rename prefix")
 	parser.add_argument("--rename-donor", nargs=2, action="append", default=[], metavar=("NAME", "ALIAS"),
 		help="retain a donor executable under a different ROM filename alongside a replacement")
 	parser.add_argument("--rename-prefix", default="simba_")
-	parser.add_argument("--drop", action="append", default=[], help="another donor file name to drop")
 	parser.add_argument("--share", action="append", nargs=3, default=[], metavar=("FILE", "DONOR_DEF", "OUR_DEF"),
 		help="a --keep-both file whose donor exports with a name in both .def files go to our export of that name")
 	args = parser.parse_args()
@@ -215,15 +211,14 @@ def main() -> None:
 	ours_by_name = {f[0][-1].lower(): f for f in ours_files if is_executable(ours, f[3], f[2])}
 	ours_by_path = {"/".join(f[0]).lower(): f for f in ours_files if not is_executable(ours, f[3], f[2])}
 
-	drop_names = {d.lower() for d in args.drop}
-	aliases = donor_aliases(args, donor, donor_files, ours, ours_files, keep_both, drop_names)
+	aliases = donor_aliases(args, donor, donor_files, ours, ours_files, keep_both)
 	dropped = {}
 	replaced = {}
 	for f in donor_files:
 		path, entry, size, addr, att = f
 		name = path[-1].lower()
 		executable = is_executable(donor, addr, size)
-		if (executable and is_kernel_side(donor, addr)) or name in drop_names:
+		if executable and is_kernel_side(donor, addr):
 			dropped[addr] = f
 		elif executable and name in ours_by_name and name not in keep_both and path not in aliases:
 			dropped[addr] = f
@@ -321,20 +316,6 @@ def main() -> None:
 				patched += 1
 			elif not shared:
 				unresolved.setdefault("/".join(path), set()).add(target_exports[target])
-
-	if args.rm170_native or args.rm170_amr:
-		from pathlib import Path
-		import rm170_native
-		hal_function = None
-		if args.rm170_native:
-			euser = ours_by_name.get("euser.dll")
-			if not euser or ours.u32(euser[3] + IMG_EXPORT_DIR_COUNT) < 1213:
-				raise SystemExit("native playback requires euser.dll export 1213 (UserSvr::HalFunction)")
-			hal_function = exports(ours, euser[3])[1213 - 1]
-			code = ours.u32(euser[3] + IMG_CODE_ADDRESS)
-			if not code <= (hal_function & ~1) < code + ours.u32(euser[3] + IMG_CODE_SIZE):
-				raise SystemExit("invalid UserSvr::HalFunction address in euser.dll")
-		rm170_native.install(donor.data, out, dropped, Path(args.output).parent, hal_function)
 
 	# Merged root directory: the donor tree without dropped files, then ours, our --keep-both names renamed.
 	tree = {}

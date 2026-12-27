@@ -55,6 +55,6 @@ data= $ROM/autoexec.bat \\autoexec.bat
 END
 } > "$ROM/tests.oby"
 build/hosttools/rombuild -logfile="$ROM/tests.log" "$ROM/tests.oby"
-python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$ROM/tests.img" build/simba-tests.bin --flash-size "$FLASH_SIZE" \
+python3 tools/mkflash.py "$SIMBA_BASE_FULLFLASH" "$ROM/tests.img" build/simba-tests.bin \
 	--rom-size "$ROM_SIZE"
 echo "built $ROM/tests.img and build/simba-tests.bin"

@@ -1,14 +1,7 @@
 #!/usr/bin/env python3
-"""Unpack a Nokia BB5 S60 firmware package (FPSX files) into what the hybrid ROM build takes.
-
-The N73 RM-133 v4.0839.42 build takes core.rom and the files from the ROFS and ROFx images.
-The E50 RM-170 v07.36 build takes core.rom and one combined ROFS volume.
-"""
+"""Unpack the Nokia E50 RM-170 v07.36 firmware package (FPSX files) into core.rom and one combined ROFS volume."""
 import argparse
-import glob
-import os
 import struct
-import zlib
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
@@ -24,17 +17,6 @@ BLOCK_LENGTH_OFFSET = {
 	BLOCK_CORE_CERT: 37,
 	BLOCK_USER_AREA: 17,
 }
-# The core image is a header of 0x3D0 bytes, then raw deflate; the XIP ROM starts 0x30 bytes into the output
-CORE_HEADER = 0x3D0
-CORE_ROM_START = 0x30
-
-
-class Group:
-	"""The blocks an FPSX certificate block heads: the certificate's data and the code blocks after it."""
-
-	def __init__(self) -> None:
-		self.certificate = b""
-		self.code: list[tuple[int, bytes]] = []
 
 
 def read_blocks(path: str) -> Iterator[tuple[int, bytes, int, bytes]]:
@@ -63,32 +45,6 @@ def read_blocks(path: str) -> Iterator[tuple[int, bytes, int, bytes]]:
 			raise SystemExit(f"{path}: truncated FPSX block")
 		yield block_type, header, offset, data[pos:pos + length]
 		pos += length
-
-
-def read_groups(path: str, groups: dict[str, Group]) -> None:
-	group = Group()
-	for kind, header, offset, data in read_blocks(path):
-		if kind in (BLOCK_CERT, BLOCK_CORE_CERT):
-			group = groups.setdefault(header[20:32].rstrip(b"\0 ").decode("ascii"), Group())
-			group.certificate = data
-		elif kind == BLOCK_CODE:
-			group.code.append((offset, data))
-
-
-def assemble(blocks: list[tuple[int, bytes]]) -> bytes:
-	"""The blocks of one image placed at their flash offsets."""
-	low = min(offset for offset, _ in blocks)
-	high = max(offset + len(data) for offset, data in blocks)
-	image = bytearray(b"\xff" * (high - low))
-	for offset, data in blocks:
-		image[offset - low:offset - low + len(data)] = data
-	return bytes(image)
-
-
-def unpack_core(group: Group) -> bytes:
-	"""The XIP ROM of the core image: its certificate block and code blocks, inflated after the header."""
-	stream = group.certificate + b"".join(data for _, data in group.code)
-	return zlib.decompressobj(-15).decompress(stream[CORE_HEADER:])[CORE_ROM_START:]
 
 
 def rofs_entry(image: bytes, pos: int, end: int) -> tuple[int, int, int, str]:
@@ -136,17 +92,6 @@ def rofs_files(image: bytes, base: int) -> Iterator[tuple[str, int, int, int]]:
 			pos += size
 
 	yield from walk(image[4], "")
-
-
-def write_rofs(image: bytes, out: str) -> int:
-	tree_address, = struct.unpack_from("<I", image, 8)
-	count = 0
-	for path, _, offset, size in rofs_files(image, tree_address - image[4]):
-		target = Path(out + path)
-		target.parent.mkdir(parents=True, exist_ok=True)
-		target.write_bytes(image[offset:offset + size])
-		count += 1
-	return count
 
 
 def fix_sip_push_start(core: bytearray) -> None:
@@ -235,29 +180,12 @@ def extract_rm170(package: Path, out: Path) -> None:
 
 
 def main() -> None:
-	parser = argparse.ArgumentParser()
-	parser.add_argument("package", help="directory containing the donor firmware package")
-	parser.add_argument("out")
-	parser.add_argument("--rm170", action="store_true", help="extract RM-170 v07.36 as core.rom and rofs.img")
+	parser = argparse.ArgumentParser(description=__doc__)
+	parser.add_argument("package", type=Path, help="directory containing the donor firmware package")
+	parser.add_argument("out", type=Path)
 	args = parser.parse_args()
-	os.makedirs(args.out, exist_ok=True)
-	if args.rm170:
-		extract_rm170(Path(args.package), Path(args.out))
-		return
-
-	groups: dict[str, Group] = {}
-	for path in sorted(glob.glob(os.path.join(args.package, "*"))):
-		if os.path.splitext(path)[1].lower() in (".fpsx", ".c00", ".v08"):
-			read_groups(path, groups)
-
-	if not {"SOS*CORE", "SOS+ROFS", "SOS+ROFX"}.issubset(groups):
-		raise SystemExit("missing N73 firmware images, use --rm170 for the E50 package")
-	core = unpack_core(groups["SOS*CORE"])
-	open(os.path.join(args.out, "core.rom"), "wb").write(core)
-	print(f"core.rom: {len(core)} bytes")
-	for name, group in (("rofs", "SOS+ROFS"), ("rofx", "SOS+ROFX")):
-		image = assemble(groups[group].code)
-		print(f"{name}: {write_rofs(image, os.path.join(args.out, name))} files")
+	args.out.mkdir(parents=True, exist_ok=True)
+	extract_rm170(args.package, args.out)
 
 
 if __name__ == "__main__":

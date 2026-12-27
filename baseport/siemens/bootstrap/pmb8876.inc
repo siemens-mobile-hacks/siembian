@@ -45,7 +45,7 @@ KHwLinBaseScu		EQU	KPrimaryIOBase + 4*KHwLinSeparation
 KHwLinBaseCgu		EQU	KPrimaryIOBase + 31*KHwLinSeparation
 KHwLinBaseEbu		EQU	KPrimaryIOBase + 32*KHwLinSeparation
 KHwLinItcm			EQU	KPrimaryIOBase + 50*KHwLinSeparation
-KNextTablePage		EQU	8	; bootstrap cursor follows TSiemensBootData
+KNextTablePage		EQU	4	; bootstrap cursor follows TSiemensBootData
 KHwLinRestartPage	EQU	KPrimaryIOBase + 46*KHwLinSeparation
 
 ; Registers used by RestartEntry

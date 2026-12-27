@@ -1,4 +1,4 @@
-romname=build/hybrid/ours.img
+romname=build/hybrid-rm170/ours.img
 version=0.01
 memmodel moving 0x100000 0x1000
 debugport 0
@@ -7,8 +7,8 @@ nowrapper
 multikernel
 
 bootbinary=build/bootstrap/bootstrap.bin
-romsize=0x01A80000
-romlinearbase=0xF9500000
+romsize=0x01C50000
+romlinearbase=0xF9A30000
 romalign=0x10
 kerneldataaddress=0x64000000
 kernelheapmin=0x1000
@@ -19,7 +19,5 @@ romchecksum=0x12345678
 
 extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_isi.dll			\sys\bin\isi.dll
 data=					baseport/siemens/rom/hybrid/isc_config.ini			\resource\ISC\isc_config.ini
-device[0x09880001]=		build/epoc32/release/armv5/urel/ehwaomap.pdd			\sys\bin\ehwaomap.pdd
-device[0x09880001]=		build/epoc32/release/armv5/urel/ehwa.ldd			\sys\bin\ehwa.ldd
 device[0x09880001]=		build/epoc32/release/armv5/urel/d_display.ldd			\sys\bin\d_display.ldd
 data=					baseport/siemens/rom/hybrid/EComSrvr.ini			\private\10009D8F\EComSrvr.ini

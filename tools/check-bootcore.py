@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 
 
+FLASH_SIZE = 0x4000000
 FIRMWARE_OFFSET = 0x80000
 EL71_SLICE_SIZE = 0x3f40000 - FIRMWARE_OFFSET
 
@@ -14,7 +15,7 @@ def main():
 	args = parser.parse_args()
 	with args.flash.open("rb") as flash:
 		size = args.flash.stat().st_size
-		if size in (0x4000000, 0x8000000):
+		if size == FLASH_SIZE:
 			flash.seek(FIRMWARE_OFFSET)
 			size -= FIRMWARE_OFFSET
 		elif size != EL71_SLICE_SIZE:

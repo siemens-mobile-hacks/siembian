@@ -34,8 +34,7 @@ TextShell output is `build/simba-sg2-16m.bin`.
 
 The SG2 bootstrap reserves the first 64 KiB of the ROM. All SG2 images
 report SIEMENS EL71 version 00 for emulator autodetection. Select
-`--device siemens-e71` or `--device siemens-el71_32m` explicitly when
-running those variants. The Siemens
+`--device siemens-e71` explicitly for an E71. The Siemens
 v2.0 table provides the read-only BKEY callback for EL71 and E71.
 Bootcore handles authorization. The write service remains unavailable.
 Run `python3 tools/check-bootcore.py build/simba-sg2-16m.bin`
@@ -45,7 +44,7 @@ starting at 0xA0080000. A layout pass does not establish that the phone
 can be reflashed. If your recovery procedure depends on the firmware
 BKEY service, keep the stock firmware installed.
 
-On 64 MiB phones the Symbian ROM overlaps the stock file systems. When the
+The Symbian ROM overlaps the stock file systems. When the
 remaining C: area contains only recognized FFS_0, FFS_1, FFS_2 blocks or fully erased blocks,
 mkflash.py erases the stock blocks in the output image so Symbian can format
 FFS_C on first boot. If any block has an FFS_C header or an unrecognized header,
@@ -101,7 +100,7 @@ Build the bootstrap, the kernel and the user side for `siemens-el71` first, with
 The tests of `tests/hl` need Nokia's libraries or the drives of the RM-170 image, so they run inside it, in the place of the S60 start.
 
 ```sh
-tools/build-hybrid.sh --rm170-tests
+tools/build-hybrid.sh --tests
 tools/test.sh --hl
 ```
 
@@ -112,7 +111,7 @@ The image needs the same files as [RM-170](#nokia-e50-rm-170) and `ffmpeg`. It r
 The scenarios of `tests/host/e2e` use the complete RM-170 image as a user does. The runner presses the keys and reads the screen, the sound and the memory card in QEMU. HTI, the Harmonized Test Interface of S60, runs on the phone, prepares data and tells which application is in front. It gives full control over the phone through USART0, so only this image has it.
 
 ```sh
-tools/build-hybrid.sh --rm170-e2e
+tools/build-hybrid.sh --e2e
 tools/e2e.sh                            # every scenario
 tools/e2e.sh music card                 # only these scenarios
 ```
@@ -152,16 +151,14 @@ Requires `liblz4.so.1` and the firmware files `RM170p_0736.C01` and `RM170p_0736
 
 ```sh
 export SIMBA_DONOR=/path/to/RM-170
-tools/build-hybrid.sh --rm170
+tools/build-hybrid.sh
 ```
 
 The RM-170 image uses Simba DevSound. The build recompiles DSP and
 ISI drivers under `build/hybrid-rm170` and verifies the linked audio
-components. `--rm170-donor` restores the previous Nokia comparison with
-native playback adaptations. `--rm170-48k` selects the original 48 kHz
-mixer. All three write `build/simba-hybrid-rm170-sg2-16m.bin` on a
-16 MiB board. The two donor builds reuse the kernel drivers. Refresh
-those after driver changes.
+components. It writes `build/simba-hybrid-rm170-sg2-16m.bin`.
+After a change of the DSP or ISI exports, refresh their import libraries
+first:
 
 ```sh
 python3 tools/mmpbuild.py build -I baseport/siemens baseport/siemens/dsp.mmp baseport/siemens/isi.mmp
@@ -189,7 +186,7 @@ while the owner runs the viewfinder. Return borrowed buffers with Release().
 The recorder can request one or two buffers. The nominal video mode is
 15 fps. Single-shot capture delivered about 6.7 fps in the E71 emulator.
 
-For the stock application build with `tools/build-hybrid.sh --rm170`.
+The image of `tools/build-hybrid.sh` contains the stock application.
 Stock Camera on E71 in QEMU records H.263 video with DSP-encoded AMR-NB
 audio to a 3GP file. Options > Mute records video only. MDAIF slot 3
 also supports mono PCM at 8 kHz. Direct screen access,
@@ -200,19 +197,13 @@ Physical handset operation has not been verified.
 
 The RM-170 recorder needs the D: RAM drive. Rebuild the kernel drivers
 with `tools/build-kernel.sh` to include `medint.pdd`. The stock app saves
-AMR-NB files under `C:\Data\Sounds\Digital`. The default uses DevSoundAudioInput for final frames. Both donor builds include
-the AMR controller adaptation
-for complete frames on stop.
+AMR-NB files under `C:\Data\Sounds\Digital`. Simba's DevSoundAudioInput delivers the final frames on stop.
 
-#### Native playback
+#### Playback
 
 The stock MMF host uses a source-built DevSound endpoint with a separate
 `simbaplayback.exe` mixer.
 
-Use `tools/build-hybrid.sh --rm170-simba` to build a standalone
-S60 image in `build/audio/test.bin` with the same server and no
-native playback or AMR controller adaptations. This uses the regular
-S60 startup. The next standalone build overwrites the image.
 Stock Camera saved H.263 and AMR-NB on E71. DevSound accounts for
 the RM-170 controller preroll
 when the client selects the video AMR recording preference. The source-built
@@ -225,26 +216,9 @@ media equalizer. The Simba MP3 plug-in
 uses the Nokia controller through its factory and flushes queued audio
 on an active seek. The stock player uses Stop, SetPosition and Play.
 
-For a standalone rebuild of the audio drivers and emulator image,
-use the same RM-170 v07.36 inputs with `--rm170-native`.
-After updating the DSP or ISI exports, run `tools/build-kernel.sh` once
-to refresh the import libraries for the standalone audio drivers.
-
-```sh
-tools/build-hybrid.sh --rm170-native
-```
-
-Standalone builds share one locked directory, `build/audio/`
-by default. Set `SIMBA_AUDIO_TEST_DIR` to override it. Each build replaces
-`test.bin`. Keep the bootstrap, host tools and link libraries in `build/`.
-Do not flash the emulator image to a handset.
-
-#### Nokia donor mixer
-
 The read-only MDAIF directory exposes media progress in entry 2.
 It advances by five for every 240 stereo frames released by the DSP
-input at either mixer rate. MMF uses the difference from the EAP
-counter to estimate queued audio. Receiver audio and DSP fill do
+input at either mixer rate. Receiver audio and DSP fill do
 not advance the media counter. DSP input release precedes physical
 speaker output.
 
@@ -254,47 +228,11 @@ once the DSP input is configured. The first buffer with a nonzero
 sample waits for the gain update. Volume changes during active
 playback keep the refill path running.
 
-On an idle mixer, a stereo 44.1 kHz MP3 can use a second EAP engine
-and feed speaker PCM0 at 44.1 kHz without sample rate conversion.
-The second engine costs RAM even while idle. If opening the native
-link fails, the mixer retries once at 48 kHz. A running mixer keeps
-its rate until idle.
-
-| Playback order | Speaker | Conversion |
-| --- | --- | --- |
-| 44.1 kHz stereo MP3 alone or with another such track | 44.1 kHz | Neither track needs conversion |
-| 44.1 kHz stereo MP3 then 48 kHz stereo MP3 | 44.1 kHz | Nokia MMF converts the second track after decoding |
-| 48 kHz stereo MP3 then 44.1 kHz stereo MP3 | 48 kHz | Nokia EAP converts the second track |
-| Native music then 48 kHz PCM16 WAV | 44.1 kHz | MMF converts the alert to 44.1 kHz |
-| Native music then 8 kHz PCM16 WAV with unchanged channel count | 44.1 kHz | MMF requests half a buffer and converts the alert to 11.025 kHz |
-
-The MMF stereo downsampler selects samples without interpolation or
-anti-alias filtering. Other compressed formats and rates have no
-equivalent compatibility path. The speaker rate query is a snapshot.
-Two clients opening simultaneously can race.
-
-During active MP3 playback, seeking restarts that controller's stream.
-Paused players stay paused. The native adapter suspends the stream
-before stopping it while DevSound is still accepting data. After the
-last input buffer, the mixer retains its normal drain. The adapter
-also skips AudioServer's 150 ms wait when the selected stream is MP3.
-MPEG-1 Layer III seeks allow up to 511 bytes of decoder preroll.
-The audible start can differ from the requested time by several frames.
-
-When the last native MP3 stream finishes, AudioServer takes a snapshot
-of the EAP write position and waits for MDAIF to release those frames.
-It checks every 10 ms for up to 16 intervals. This count tracks DSP
-input consumption. It cannot measure the exact speaker output time.
-Paused streams and streams with another mixer client skip this wait.
-The original mixer option keeps the donor's seek and stop behavior.
-
 MIDI uses the independent DSP synthesizer. Its pitch and event timing
-follow the active PCM clock during mixed playback. Starting MIDI first
-keeps the speaker at 48 kHz when music joins.
+follow the active PCM clock during mixed playback.
 
 The five-band DSP EQ runs before the factory speaker
-jobs on compatible PCM0 streams at 44.1 and 48 kHz. The Simba
-server shares one media profile across playback clients.
+jobs on compatible PCM0 streams at 44.1 and 48 kHz.
 An existing PCM1 overlay follows that profile in software.
 Bypass preserves the factory speaker script and ASP calibration.
 Speaker captures include level-dependent factory processing
@@ -335,18 +273,9 @@ After the USB cable is plugged in, choose **Data transfer** to offer the memory 
 
 **PC Suite** gives the computer the Phonet link and the OBEX servers of the phone. The link is built from SymbianSource, in place of Nokia's `USBISA.LDD`. The modem port opens but does not answer AT commands, because Simba has no AT interpreter. The second serial port of the E50, which S60 applications use, is missing: the USB controller has five IN endpoints, and both ports need seven.
 
-### Nokia N73 (RM-133, 32 MiB emulator)
-
-```sh
-export BOARD=siemens-el71_32m
-export SIMBA_DONOR=/path/to/RM-133
-tools/build-bootstrap.sh
-tools/build-hybrid.sh
-```
-
 ### Bluetooth
 
-The E50 and N73 hybrids use Simba's `hci.dll` with the S60 `bt.prt` protocol module and
+The hybrid uses Simba's `hci.dll` with the S60 `bt.prt` protocol module and
 `btpm.dll` power manager. The factory at ordinal 1, the power client ordinals in
 `baseport/drivers/bt/hciu.def` and the virtual method order in `frames.h` and
 `events.h` are part of the S60 binary interface. The DLL sends plain H4 over

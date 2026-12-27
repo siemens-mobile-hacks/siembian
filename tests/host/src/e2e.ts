@@ -13,7 +13,7 @@ const PREPARED_IMAGE = join(RUNS, "prepared.bin");
 const FIRST_START = "first-start";
 const PARALLEL_RUNS = 4;
 
-const USAGE = `Run the user scenarios of tests/host/e2e in the RM-170 image of tools/build-hybrid.sh --rm170-e2e, in QEMU.
+const USAGE = `Run the user scenarios of tests/host/e2e in the RM-170 image of tools/build-hybrid.sh --e2e, in QEMU.
 usage: e2e.sh [SCENARIO...]
   ${FIRST_START} prepares the flash for the other scenarios. It runs when it is selected or when the image is new.`;
 

@@ -50,8 +50,6 @@ CopyBootstrap
 		ldr		r10, =KHwRamBaseAddr + KHwRamSize - 0x2000	; the generic code moves the super page later
 		add		r1, r10, #CpuPageOffset
 		str		r0, [r1]
-		ldr		r0, =KHwFlashSize
-		str		r0, [r1, #4]
 		str		r1, [r10, #SSuperPageBase_iMachineData]
 		ldr		r0, =CFG_HWVD
 		str		r0, [r10, #SSuperPageBase_iActiveVariant]

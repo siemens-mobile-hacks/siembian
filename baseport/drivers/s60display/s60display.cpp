@@ -4,16 +4,14 @@
 _LIT(KDisplayDriverName, "DisplayDriver");
 const TInt KDisplayVersionMajor = 1;
 const TInt KDisplayVersionMinor = 1;
-const TInt KDisplayBuildRm170 = 1063;
-const TInt KDisplayVersionBuild = 1071;
+const TInt KDisplayVersionBuild = 1063;
 
 enum TDisplayControl {
 	EDisplayUpdateScreen = 8,
 	EDisplayUpdateRect = 9,
 	EDisplaySetScreen = 10,
 	EDisplayGetInfo = 11,
-	EDisplayGetRotationRm170 = 25,
-	EDisplayGetRotation = 26,
+	EDisplayGetRotation = 25,
 	EDisplayGetScanLineBytes = 31,
 	EDisplayCancelEvents = 36,
 	EDisplayFreezeUpdates = 0x2B,
@@ -45,17 +43,14 @@ const TUint16 KWholeDimension = 0xFFFF;
 
 enum TDisplayInfoWord {
 	EInfoPresent = 0,
-	EInfoUpdateRectRm170 = 3,
-	EInfoUpdateRowsRm170 = 4,
-	EInfoUpdateRows = 5,
+	EInfoUpdateRect = 3,
+	EInfoUpdateRows = 4,
 	EInfoHeight = 6,
 	EInfoWidth = 7,
-	EInfoColour64KRm170 = 12,
-	EInfoColour64K = 13,
+	EInfoColour64K = 12,
 	EInfoConstant20 = 20,
 	EInfoConstant21 = 21,
-	EInfoWordsRm170 = 0x58 / 4,
-	EInfoWords = 0x5C / 4
+	EInfoWords = 0x58 / 4
 };
 
 class DDisplayDevice : public DLogicalDevice {
@@ -82,7 +77,6 @@ private:
 	TRequestStatus* iEventStatus;
 	TBool iFrozen;
 	TInt iFrozenUpdates;
-	TBool iRm170;
 };
 
 DDisplayDevice::DDisplayDevice() {
@@ -108,9 +102,8 @@ DDisplayChannel::~DDisplayChannel() {
 TInt DDisplayChannel::DoCreate(TInt, const TDesC8*, const TVersion& aVer) {
 	if (aVer.iMajor != KDisplayVersionMajor || aVer.iMinor != KDisplayVersionMinor)
 		return KErrNotSupported;
-	if (aVer.iBuild != KDisplayVersionBuild && aVer.iBuild != KDisplayBuildRm170)
+	if (aVer.iBuild != KDisplayVersionBuild)
 		return KErrNotSupported;
-	iRm170 = aVer.iBuild == KDisplayBuildRm170;
 	return KErrNone;
 }
 
@@ -144,10 +137,7 @@ TInt DDisplayChannel::Control(TInt aFunction, TAny* a1) {
 			return reinterpret_cast<TInt>(a1) == 0 ? KErrNone : KErrNotSupported;
 		case EDisplayGetInfo:
 			return GetInfo(a1);
-		case EDisplayGetRotationRm170:
 		case EDisplayGetRotation: {
-			if (aFunction != (iRm170 ? EDisplayGetRotationRm170 : EDisplayGetRotation))
-				return KErrNotSupported;
 			TInt rotation = 0;
 			kumemput32(a1, &rotation, sizeof(rotation));
 			return KErrNone;
@@ -179,7 +169,7 @@ TInt DDisplayChannel::Control(TInt aFunction, TAny* a1) {
 	}
 }
 
-// An event notification stays pending until it is cancelled, as on the N73: this display raises no events
+// An event notification stays pending until it is cancelled: this display raises no events
 TInt DDisplayChannel::StartRequest(TInt aFunction, TRequestStatus* aStatus, TAny* aArgs) {
 	TAny* args[2];
 	kumemget32(args, aArgs, sizeof(args));
@@ -210,10 +200,8 @@ void DDisplayChannel::UpdateScreen(const TAny* aRect) {
 		if (rect.iX != KWholeDimension && rect.iWidth != KWholeDimension) {
 			if (rect.iX >= damage.iRight)
 				return;
-			if (iRm170) {
-				damage.iLeft = rect.iX;
-				damage.iRight = Min(damage.iRight, damage.iLeft + Max(1, TInt(rect.iWidth)));
-			}
+			damage.iLeft = rect.iX;
+			damage.iRight = Min(damage.iRight, damage.iLeft + Max(1, TInt(rect.iWidth)));
 		}
 		if (rect.iY != KWholeDimension && rect.iHeight != KWholeDimension) {
 			damage.iTop = rect.iY;
@@ -230,16 +218,14 @@ TInt DDisplayChannel::GetInfo(TAny* aInfo) {
 	TUint32 info[EInfoWords];
 	memclr(info, sizeof(info));
 	info[EInfoPresent] = 1;
-	if (iRm170)
-		info[EInfoUpdateRectRm170] = 1;
-	info[iRm170 ? EInfoUpdateRowsRm170 : EInfoUpdateRows] = 1;
+	info[EInfoUpdateRect] = 1;
+	info[EInfoUpdateRows] = 1;
 	info[EInfoHeight] = frame.iSizeInPixels.iHeight;
 	info[EInfoWidth] = frame.iSizeInPixels.iWidth;
-	info[iRm170 ? EInfoColour64KRm170 : EInfoColour64K] = 1;
+	info[EInfoColour64K] = 1;
 	info[EInfoConstant20] = 1;
 	info[EInfoConstant21] = 1;
-	TInt words = iRm170 ? EInfoWordsRm170 : EInfoWords;
-	kumemput32(aInfo, info, words * sizeof(TUint32));
+	kumemput32(aInfo, info, sizeof(info));
 	return KErrNone;
 }
 

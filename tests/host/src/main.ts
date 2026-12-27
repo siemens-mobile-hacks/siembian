@@ -23,7 +23,7 @@ const POWER_OFF_MS = 3000;
 const DEFAULT_TIMEOUT_S = 900;
 
 const USAGE = `Run the low-level test image of tools/build-tests.sh
-or the high-level one of tools/build-hybrid.sh --rm170-tests.
+or the high-level one of tools/build-hybrid.sh --tests.
 usage: test.sh [--nor | --hl | --phone SERIAL] [--timeout SECONDS] [TEST...]
   By default the image starts in QEMU from RAM, loaded through preloader89.
   TEST               run only these tests, for example t_sd
