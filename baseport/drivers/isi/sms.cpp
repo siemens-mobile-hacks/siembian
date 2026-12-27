@@ -183,13 +183,13 @@ void DSmsServer::SessionClosed(TUint aSession) {
 }
 
 static void CommitTpduRouting(const TIsiFrame& aRequest) {
-	TUint owner = aRequest.iData[EIsiData] == ESmsSet ? aRequest.iSenderSession : 0;
+	TUint owner = aRequest.iData[EIsiData] == ESmsSet ? aRequest.iSender.iSession : 0;
 	__e32_atomic_store_rel32(&TpduSession, owner);
 }
 
 static void CommitToolkitRouting(const TIsiFrame& aRequest) {
 	if (aRequest.iData[EIsiData] == ESmsSet)
-		__e32_atomic_store_rel32(&ToolkitSession, aRequest.iSenderSession);
+		__e32_atomic_store_rel32(&ToolkitSession, aRequest.iSender.iSession);
 	else
 		ReleaseToolkitRoute();
 }
@@ -212,7 +212,7 @@ static void HandleRouting(const TIsiFrame& aRequest, const TDesC8& aPayload) {
 	} else {
 		data[0] = ESmsInvalidParameter;
 	}
-	if (owner && owner != aRequest.iSenderSession) {
+	if (owner && owner != aRequest.iSender.iSession) {
 		data[0] = ESmsReserved;
 		commit = NULL;
 	}
@@ -227,7 +227,7 @@ static void CommitBroadcastRouting(const TIsiFrame& aRequest) {
 		return;
 	}
 	BroadcastSubjects.Decode(payload + 6, payload[3]);
-	__e32_atomic_store_rel32(&BroadcastSession, aRequest.iSenderSession);
+	__e32_atomic_store_rel32(&BroadcastSession, aRequest.iSender.iSession);
 }
 
 static void HandleBroadcastRouting(const TIsiFrame& aRequest, const TDesC8& aPayload) {
@@ -240,7 +240,7 @@ static void HandleBroadcastRouting(const TIsiFrame& aRequest, const TDesC8& aPay
 	} else if (aPayload[3] > KMaxBroadcastSubjects || aPayload.Length() != 6 + 2 * aPayload[3] ||
 		(aPayload[0] == ESmsSet && !aPayload[3])) {
 		data[0] = ESmsInvalidParameter;
-	} else if (owner && owner != aRequest.iSenderSession) {
+	} else if (owner && owner != aRequest.iSender.iSession) {
 		data[0] = ESmsServiceReserved;
 	}
 	IsiRouter::Reply(aRequest, ESmsCbRoutingResp, data, data[0] == ESmsOk ? CommitBroadcastRouting : NULL);
@@ -278,7 +278,7 @@ void DSmsServer::HandleRequest(const TIsiFrame& aRequest) {
 			data[0] = ESmsInvalidParameter;
 		} else if (!owner) {
 			data[0] = ESmsRouteNotAvailable;
-		} else if (owner != aRequest.iSenderSession) {
+		} else if (owner != aRequest.iSender.iSession) {
 			data[0] = ESmsReserved;
 		}
 		IsiRouter::Reply(aRequest, ESmsResumeReceptionResp, data);
@@ -295,7 +295,7 @@ void DSmsServer::HandleRequest(const TIsiFrame& aRequest) {
 			data[0] = ESmsInvalidParameter;
 		} else if (iCard.iResult != KErrNone || iCard.iPinRequired) {
 			data[0] = iCard.iResult == KErrNotFound ? ESmsNoSim : ESmsSimNotReady;
-		} else if (!SmsOwnsToolkitRoute(aRequest.iSenderSession)) {
+		} else if (!SmsOwnsToolkitRoute(aRequest.iSender.iSession)) {
 			data[0] = ESmsRouteNotAllowed;
 		} else if ((payload[0] == ESmsMoControlEnabled) != iCard.ServiceActive(EMoSmsControlService)) {
 			data[0] = ESmsInvalidParameter;

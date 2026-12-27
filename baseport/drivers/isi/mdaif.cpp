@@ -318,9 +318,8 @@ TInt TMdaifCapture::Start(const TIsiFrame& aRequest) {
 	iOpen = ETrue;
 	iInput = iRequestedInput;
 	iPosition = 0;
-	iReader.iSenderSession = 0;
-	iRequest.iSenderProcess = aRequest.iSenderProcess;
-	iRequest.iSenderSession = aRequest.iSenderSession;
+	iReader.iSender.iSession = 0;
+	iRequest.iSender = aRequest.iSender;
 	memcpy(iRequest.iData, aRequest.iData, KIsiHeaderSize);
 	r = Arm();
 	if (r != KErrNone)
@@ -338,7 +337,7 @@ TInt TMdaifCapture::Arm() {
 TInt TMdaifCapture::Stop(const TIsiFrame* aRequest) {
 	if (!iOpen)
 		return KErrNone;
-	if (aRequest && (aRequest->iSenderSession != iRequest.iSenderSession ||
+	if (aRequest && (aRequest->iSender.iSession != iRequest.iSender.iSession ||
 		aRequest->iData[EIsiResource] != iRequest.iData[EIsiResource])) {
 		return KErrAccessDenied;
 	}
@@ -346,7 +345,7 @@ TInt TMdaifCapture::Stop(const TIsiFrame* aRequest) {
 	Pmb8876Dsp::NotifyCapture(NULL);
 	iTimer.Cancel();
 	iReady.Cancel();
-	if (iPending && iReader.iSenderSession == iRequest.iSenderSession)
+	if (iPending && iReader.iSender.iSession == iRequest.iSender.iSession)
 		IsiRouter::NotIdentified(iReader);
 	iPending = EFalse;
 	iAvailable = EFalse;
@@ -369,7 +368,7 @@ void TMdaifCapture::CheckOwner(TAny* aSelf) {
 	TBool mapped = stream.iRequest.iData[EIsiResource] == KResourceAmr || stream.iBase != 0;
 	NKern::FMSignal(&TheMapLock);
 	if (stream.iOpen && (!mapped || !IsiRouter::IsAttached(stream.iRequest) ||
-		(stream.iReader.iSenderSession && !IsiRouter::IsAttached(stream.iReader))))
+		(stream.iReader.iSender.iSession && !IsiRouter::IsAttached(stream.iReader))))
 		stream.Stop();
 }
 
@@ -377,21 +376,21 @@ TBool TMdaifCapture::Read(const TIsiFrame& aRequest, TBool aSeparateReader) {
 	const TUint8* data = aRequest.iData + EIsiData;
 	if (!iOpen || iPending || iRequest.iData[EIsiResource] != KResourceMdaif)
 		return EFalse;
-	if (aRequest.iSenderProcess != iRequest.iSenderProcess)
+	if (aRequest.iSender.iProcess != iRequest.iSender.iProcess)
 		return EFalse;
-	if (!aSeparateReader && aRequest.iSenderSession != iRequest.iSenderSession)
+	if (!aSeparateReader && aRequest.iSender.iSession != iRequest.iSender.iSession)
 		return EFalse;
-	if (iReader.iSenderSession && aRequest.iSenderSession != iReader.iSenderSession)
+	if (iReader.iSender.iSession && aRequest.iSender.iSession != iReader.iSender.iSession)
 		return EFalse;
 	if (GetUint16(data) != iSlot)
 		return EFalse;
 	TUint position = GetUint16(data + 4);
 	if (GetUint16(data + 2) || position >= KMdaifBufferSize || position % sizeof(iSamples))
 		return EFalse;
-	if (position != iPosition && (!aSeparateReader || iReader.iSenderSession))
+	if (position != iPosition && (!aSeparateReader || iReader.iSender.iSession))
 		return EFalse;
 	iPosition = position;
-	iReader.iSenderSession = aRequest.iSenderSession;
+	iReader.iSender = aRequest.iSender;
 	memcpy(iReader.iData, aRequest.iData, KIsiHeaderSize);
 	iPending = ETrue;
 	if (iAvailable && !Publish())
@@ -447,7 +446,7 @@ void TMdaifCapture::Ready(TAny* aSelf) {
 }
 
 void TMdaifCapture::Abort() {
-	if (iPending && iReader.iSenderSession != iRequest.iSenderSession)
+	if (iPending && iReader.iSender.iSession != iRequest.iSender.iSession)
 		IsiRouter::NotIdentified(iReader);
 	Stop();
 	if (iRequest.iData[EIsiResource] == KResourceAmr) {
@@ -763,7 +762,7 @@ static TInt16 PlanarToPcm16(TInt32 aSample) {
 
 TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 	const TUint8* data = aRequest.iData + EIsiData;
-	if (GetUint16(data) != iSlot || aRequest.iSenderSession != iRequest.iSenderSession)
+	if (GetUint16(data) != iSlot || aRequest.iSender.iSession != iRequest.iSender.iSession)
 		return EFalse;
 	if (iOpening == EWaitingForOpen || iPending)
 		return EFalse;
@@ -1273,7 +1272,7 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 		TBool useSecond = slot == KMdaifSecondarySlot || iSecondary.iSlot == slot ||
 			(iPrimary.iSlot != slot && Pmb8876Dsp::IsMidiChannel(0));
 		TMdaifPlayback& playback = useSecond ? iSecondary : iPrimary;
-		TBool owner = playback.iSlot == slot && playback.iRequest.iSenderSession == aRequest.iSenderSession;
+		TBool owner = playback.iSlot == slot && playback.iRequest.iSender.iSession == aRequest.iSender.iSession;
 		TUint8 message = aRequest.iData[EIsiMessage];
 		TBool start = message == EMdaifStreamReq && GetUint16(data + 2) == EMdaifStart;
 		if (iSpeech && (message == EMdaifWriteReq || start)) {
@@ -1294,7 +1293,7 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 				playback.Stop(slot);
 			return;
 		}
-		if (message == EMdaifWriteReq && playback.iSlot < 0 && playback.iRequest.iSenderSession == aRequest.iSenderSession) {
+		if (message == EMdaifWriteReq && playback.iSlot < 0 && playback.iRequest.iSender.iSession == aRequest.iSender.iSession) {
 			IsiRouter::Reply(aRequest, KPlaybackDisconnected, KNullDesC8);
 			return;
 		}
@@ -1360,7 +1359,7 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 				(iPrimary.iSlot >= 0 && iPrimary.iSlot != slot);
 			TMdaifPlayback& playback = useSecond ? iSecondary : iPrimary;
 			TUint16 operation = GetUint16(data + 2);
-			if (playback.iSlot == slot && playback.iRequest.iSenderSession != aRequest.iSenderSession) {
+			if (playback.iSlot == slot && playback.iRequest.iSender.iSession != aRequest.iSender.iSession) {
 				ReplyStream(aRequest, EFalse);
 				return;
 			}
@@ -1408,16 +1407,16 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 			IsiRouter::Reply(aRequest, EMdaifCloseResp, reply);
 			return;
 		case EMdaifRoutesReq:
-			if (iPrimary.iSlot == KMdaifVoiceSlot && iReceiverSession != aRequest.iSenderSession)
+			if (iPrimary.iSlot == KMdaifVoiceSlot && iReceiverSession != aRequest.iSender.iSession)
 				break;
 			if (!iPrimary.SetRoutes(data, length, iSecondary.iSlot >= 0 || iCapture.iOpen))
 				break;
 			reply.FillZ(2);
-			iReceiverSession = iPrimary.iRoute == TMdaifPlayback::EReceiver ? aRequest.iSenderSession : 0;
+			iReceiverSession = iPrimary.iRoute == TMdaifPlayback::EReceiver ? aRequest.iSender.iSession : 0;
 			IsiRouter::Reply(aRequest, EMdaifRoutesResp, reply);
 			return;
 		case EMdaifGainReq:
-			if (iPrimary.iSlot == KMdaifVoiceSlot && iReceiverSession != aRequest.iSenderSession)
+			if (iPrimary.iSlot == KMdaifVoiceSlot && iReceiverSession != aRequest.iSender.iSession)
 				break;
 			if (iPrimary.iRoute == TMdaifPlayback::EMicrophone || iPrimary.iRoute == TMdaifPlayback::EPcmMicrophone) {
 				if (length != 26 || GetUint16(data + 8) != 5 || GetUint16(data + 10) != 0x4000 || GetUint16(data + 12) != 1)

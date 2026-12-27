@@ -92,3 +92,11 @@
 	path = symbian/oss.FCL.sf.os.ostesttools
 	url = https://github.com/siemens-mobile-hacks/oss.FCL.sf.os.ostesttools.git
 	branch = main
+[submodule "symbian/FCL.sf.incubator.modemadaptation"]
+	path = symbian/FCL.sf.incubator.modemadaptation
+	url = https://github.com/SymbianSource/FCL.sf.incubator.modemadaptation.git
+	shallow = true
+[submodule "symbian/oss.FCL.sf.os.usb"]
+	path = symbian/oss.FCL.sf.os.usb
+	url = https://github.com/SymbianSource/oss.FCL.sf.os.usb.git
+	shallow = true

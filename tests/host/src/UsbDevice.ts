@@ -171,15 +171,22 @@ function encodeSetup({ type, request, value = 0, index = 0 }: Setup, length: num
 	return setup;
 }
 
-async function readExactly(socket: Socket, length: number): Promise<Buffer> {
-	while (true) {
-		const data: Buffer | null = socket.read(length);
-		if (data?.length == length)
-			return data;
-		if (data || socket.destroyed || socket.readableEnded)
+/** Takes the data as it comes: a stream reports unread data again at once, so waiting for the rest would spin. */
+async function readExactly(socket: Socket, length: number) {
+	const parts: Buffer[] = [];
+	let missing = length;
+	while (missing > 0) {
+		const available = Math.min(missing, socket.readableLength);
+		if (available > 0) {
+			parts.push(socket.read(available) as Buffer);
+			missing -= available;
+		} else if (socket.destroyed || socket.readableEnded) {
 			throw socket.errored ?? new Error("the USB connection is lost");
-		await waitForChange(socket);
+		} else {
+			await waitForChange(socket);
+		}
 	}
+	return Buffer.concat(parts);
 }
 
 async function waitForChange(socket: Socket) {

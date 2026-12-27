@@ -1,0 +1,9 @@
+#include "link.mmh"
+target usbpnclient.dll
+targettype dll
+uid 0x1000008d 0x2000b5cd
+capability ALL -TCB -DRM
+sourcepath PHONET/usbpnclient_dll/src
+source rusbpnclient.cpp
+deffile PHONET/usbpnclient_dll/eabi/usbpnclient.def
+library euser.lib

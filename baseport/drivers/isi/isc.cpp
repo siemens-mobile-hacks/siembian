@@ -19,6 +19,7 @@ const TInt KIscChannelInfoSize = 2;
 enum TIscControl {
 	EIscInitialize = 0,
 	EIscOpen = 1,
+	EIscSendAsync = 3,
 	EIscReceive = 4,
 	EIscNotifyConnectionStatus = 7,
 	EIscCloseAsync = 14,
@@ -61,7 +62,8 @@ public:
 private:
 	TInt Open(TAny* aArgs);
 	TInt Receive(TAny* aArgs);
-	TInt Send(TAny* aArgs);
+	TInt Send(const TAny* aMessage);
+	TInt SendAsync(TAny* aArgs);
 	TInt ChannelInfo(TAny* aArgs);
 	TInt Subscribe(TAny* aArgs);
 	void Park(TRequestStatus*& aSlot, TAny* aArgs);
@@ -146,8 +148,13 @@ TInt DIscChannel::Request(TInt aReqNo, TAny* a1, TAny* /*a2*/) {
 		case EIscClose:
 			Detach();
 			return KErrNone;
-		case EIscSend:
-			return Send(a1);
+		case EIscSend: {
+			TAny* message;
+			kumemget32(&message, a1, sizeof(message));
+			return Send(message);
+		}
+		case EIscSendAsync:
+			return SendAsync(a1);
 		case EIscChannelInfo:
 			return ChannelInfo(a1);
 		case EIscMaxDataSize:
@@ -265,16 +272,22 @@ void DIscChannel::CancelReceive() {
 		Kern::RequestComplete(iClient, status, KErrCancel);
 }
 
-// {message}
-TInt DIscChannel::Send(TAny* aArgs) {
-	TAny* message;
-	kumemget32(&message, aArgs, sizeof(message));
+// {status, message}
+TInt DIscChannel::SendAsync(TAny* aArgs) {
+	TAny* args[2];
+	kumemget32(args, aArgs, sizeof(args));
+	TRequestStatus* status = static_cast<TRequestStatus*>(args[0]);
+	Kern::RequestComplete(status, Send(args[1]));
+	return KErrNone;
+}
+
+TInt DIscChannel::Send(const TAny* aMessage) {
 	NKern::ThreadEnterCS();
 	HBuf8* frame = HBuf8::New(KIsiMaxFrame);
 	NKern::ThreadLeaveCS();
 	if (frame == NULL)
 		return KErrNoMemory;
-	Kern::KUDesGet(*frame, *static_cast<const TDesC8*>(message));
+	Kern::KUDesGet(*frame, *static_cast<const TDesC8*>(aMessage));
 	TInt r = IsiRouter::Send(this, *frame);
 	frame->FillZ();
 	NKern::ThreadEnterCS();

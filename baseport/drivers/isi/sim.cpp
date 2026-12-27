@@ -274,11 +274,11 @@ static TBool Pin2ForDirectory;
 
 static void CommitPin2(const TIsiFrame& aRequest) {
 	Pin2ForDirectory = EFalse;
-	__e32_atomic_store_rel32(&Pin2Session, aRequest.iSenderSession);
+	__e32_atomic_store_rel32(&Pin2Session, aRequest.iSender.iSession);
 }
 
 static TBool AuthorizeFdn(const TIsiFrame& aRequest, TBool aDirectory) {
-	if (__e32_atomic_load_acq32(&Pin2Session) != aRequest.iSenderSession || !IsiRouter::IsAttached(aRequest))
+	if (__e32_atomic_load_acq32(&Pin2Session) != aRequest.iSender.iSession || !IsiRouter::IsAttached(aRequest))
 		return EFalse;
 	if (aDirectory) {
 		Pin2ForDirectory = ETrue;
@@ -604,7 +604,7 @@ void DSimServer::SearchDfc(TAny* aServer) {
 
 void DSimServer::ContinueSearch(const TIsiFrame& aRequest, TInt aIndex) {
 	if (&aRequest != &iSearch) {
-		iSearch.iSenderSession = aRequest.iSenderSession;
+		iSearch.iSender = aRequest.iSender;
 		iSearch.iLength = aRequest.iLength;
 		memcpy(iSearch.iData, aRequest.iData, iSearch.iLength);
 	}

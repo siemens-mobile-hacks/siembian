@@ -1,0 +1,9 @@
+#define MODEM ../../../symbian/FCL.sf.incubator.modemadaptation/connectivitylayer
+#define PHONET MODEM/usbphonetlink
+// The common bridge has neither the media messages of the modem nor the test server, as Simba.
+macro NCP_COMMON_BRIDGE_FAMILY
+OS_LAYER_SYSTEMINCLUDE_SYMBIAN
+systeminclude MODEM/isce/iscapi_dll/inc MODEM/isce/isaaccessextension_dll/inc
+systeminclude MODEM/isimessage/symbianisamacroif/include MODEM/isimessage/symbianisamacroif/include/variation
+userinclude PHONET/usbpnserver_exe/inc PHONET/usbpnclient_dll/inc
+vendorid 0x70000001

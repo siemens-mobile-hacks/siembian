@@ -10,7 +10,9 @@ const TInt KIsiMaxServedResources = 16;
 const TInt KIsiMaxSubscriptions = 512;
 const TInt KIsiResources = 256;
 const TInt KIsiThreadPriority = 27;
+const TInt KUsbPhonetLinkObject = 0x2C;
 const TUint8 KPnDevHost = 0x00;
+const TUint8 KPnDevPc = 0x10;
 const TUint8 KPnDevSos = 0x6C;
 const TUint8 KCommonMessage = 0xF0;
 const TUint8 KCommServiceNotIdentifiedResp = 0x01;
@@ -48,6 +50,7 @@ private:
 	static void RequestDfc(TAny* aRouter);
 	void HandleRequests();
 	void Route(TIsiFrame* aRequest);
+	void SendToComputer(TIsiFrame* aFrame);
 	TIsiEndpointEntry* FindSession(MIsiEndpoint* aEndpoint);
 	TIsiEndpointEntry* FindServing(TUint8 aResource);
 	void Deliver(TIsiEndpointEntry& aEntry, TIsiFrame* aFrame);
@@ -140,7 +143,7 @@ TInt DIsiRouter::Attach(MIsiEndpoint* aEndpoint, TInt aObject, const TDesC8* aSe
 
 TBool DIsiRouter::IsAttached(const TIsiFrame& aRequest) {
 	Lock();
-	TBool attached = iEndpoints[aRequest.iData[EIsiSenderObject]].iSession == aRequest.iSenderSession;
+	TBool attached = iEndpoints[aRequest.iData[EIsiSenderObject]].iSession == aRequest.iSender.iSession;
 	Unlock();
 	return attached;
 }
@@ -213,6 +216,10 @@ TInt DIsiRouter::Subscribe(MIsiEndpoint* aEndpoint, const TDesC8& aIndications) 
 	return KErrNone;
 }
 
+static TBool IsFromComputer(const TIsiFrame& aRequest) {
+	return aRequest.iData[EIsiSenderObject] == KUsbPhonetLinkObject;
+}
+
 // A request leaves the channel as the APE sends it: from the Symbian device and the channel's object
 TInt DIsiRouter::Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame) {
 	if (aFrame.Length() < KIsiHeaderSize || aFrame.Length() > KIsiMaxFrame)
@@ -223,6 +230,8 @@ TInt DIsiRouter::Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame) {
 	frame->iNext = NULL;
 	frame->iLength = aFrame.Length();
 	memcpy(frame->iData, aFrame.Ptr(), frame->iLength);
+	frame->iSender.iDevice = aFrame[EIsiSenderDevice];
+	frame->iSender.iObject = aFrame[EIsiSenderObject];
 	frame->iData[EIsiSenderDevice] = KPnDevSos;
 	SetLength(*frame);
 
@@ -233,8 +242,8 @@ TInt DIsiRouter::Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame) {
 		FreeFrame(frame);
 		return KErrNotReady;
 	}
-	frame->iSenderSession = sender->iSession;
-	frame->iSenderProcess = Kern::CurrentProcess().iId;
+	frame->iSender.iSession = sender->iSession;
+	frame->iSender.iProcess = Kern::CurrentProcess().iId;
 	frame->iData[EIsiSenderObject] = sender->iObject;
 	NKern::FMWait(&iQueueLock);
 	if (iRequestTail != NULL)
@@ -269,6 +278,10 @@ void DIsiRouter::HandleRequests() {
 }
 
 void DIsiRouter::Route(TIsiFrame* aRequest) {
+	if (aRequest->iData[EIsiReceiverDevice] == KPnDevPc && !IsFromComputer(*aRequest)) {
+		SendToComputer(aRequest);
+		return;
+	}
 	TUint8 resource = aRequest->iData[EIsiResource];
 	if (iServers[resource] != NULL) {
 		iServers[resource]->HandleRequest(*aRequest);
@@ -280,6 +293,10 @@ void DIsiRouter::Route(TIsiFrame* aRequest) {
 	if (server != NULL) {
 		aRequest->iData[EIsiReceiverDevice] = KPnDevSos;
 		aRequest->iData[EIsiReceiverObject] = server->iObject;
+		if (IsFromComputer(*aRequest)) {
+			aRequest->iData[EIsiSenderDevice] = aRequest->iSender.iDevice;
+			aRequest->iData[EIsiSenderObject] = aRequest->iSender.iObject;
+		}
 		Deliver(*server, aRequest);
 	}
 	Unlock();
@@ -287,6 +304,17 @@ void DIsiRouter::Route(TIsiFrame* aRequest) {
 		return;
 	NotIdentified(*aRequest);
 	FreeFrame(aRequest);
+}
+
+void DIsiRouter::SendToComputer(TIsiFrame* aFrame) {
+	Lock();
+	TIsiEndpointEntry& link = iEndpoints[KUsbPhonetLinkObject];
+	TBool isConnected = link.iSession != 0;
+	if (isConnected)
+		Deliver(link, aFrame);
+	Unlock();
+	if (!isConnected)
+		FreeFrame(aFrame);
 }
 
 void DIsiRouter::NotIdentified(const TIsiFrame& aRequest) {
@@ -323,10 +351,11 @@ TBool DIsiRouter::SendToSender(const TIsiFrame& aRequest, TUint8 aResource, TUin
 	TInt length = Min(KIsiHeaderSize + aData.Length(), KIsiMaxFrame);
 	frame->iLength = length;
 	frame->iData[EIsiMedia] = 0;
-	frame->iData[EIsiReceiverDevice] = aRequest.iData[EIsiSenderDevice];
+	TBool isFromComputer = IsFromComputer(aRequest);
+	frame->iData[EIsiReceiverDevice] = isFromComputer ? aRequest.iSender.iDevice : aRequest.iData[EIsiSenderDevice];
 	frame->iData[EIsiSenderDevice] = KPnDevHost;
 	frame->iData[EIsiResource] = aResource;
-	frame->iData[EIsiReceiverObject] = aRequest.iData[EIsiSenderObject];
+	frame->iData[EIsiReceiverObject] = isFromComputer ? aRequest.iSender.iObject : aRequest.iData[EIsiSenderObject];
 	frame->iData[EIsiSenderObject] = aRequest.iData[EIsiReceiverObject];
 	frame->iData[EIsiTransaction] = aTransaction;
 	frame->iData[EIsiMessage] = aMessage;
@@ -334,7 +363,7 @@ TBool DIsiRouter::SendToSender(const TIsiFrame& aRequest, TUint8 aResource, TUin
 	SetLength(*frame);
 	Lock();
 	TIsiEndpointEntry& entry = iEndpoints[aRequest.iData[EIsiSenderObject]];
-	if (entry.iSession != aRequest.iSenderSession || (aQueueLimit && !entry.iEndpoint->CanQueue(aQueueLimit))) {
+	if (entry.iSession != aRequest.iSender.iSession || (aQueueLimit && !entry.iEndpoint->CanQueue(aQueueLimit))) {
 		Unlock();
 		FreeFrame(frame);
 		return EFalse;

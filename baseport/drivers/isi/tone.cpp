@@ -141,7 +141,7 @@ TBool TTone::Start(const TIsiFrame& aRequest, TInt aRateHz) {
 			iPosition = pos + 4;
 		}
 	}
-	iRequest.iSenderSession = aRequest.iSenderSession;
+	iRequest.iSender = aRequest.iSender;
 	iRequest.iLength = KSequenceOffset + length;
 	memcpy(iRequest.iData, aRequest.iData, iRequest.iLength);
 	iGainQ15 = 32768;
@@ -251,13 +251,13 @@ void TTone::Stop(TBool aNotify) {
 		data.FillZ(2);
 		IsiRouter::Reply(iRequest, EToneEnded, data);
 	}
-	iRequest.iSenderSession = 0;
+	iRequest.iSender.iSession = 0;
 }
 
 TBool TTone::IsActive() const {
-	return iRequest.iSenderSession != 0;
+	return iRequest.iSender.iSession != 0;
 }
 
 TBool TTone::IsOwner(const TIsiFrame& aRequest) const {
-	return iRequest.iSenderSession == aRequest.iSenderSession;
+	return iRequest.iSender.iSession == aRequest.iSender.iSession;
 }

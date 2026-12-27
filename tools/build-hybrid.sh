@@ -82,6 +82,7 @@ if [ "$#" -eq 1 ] && { [ "$1" = --rm170 ] || [ "$1" = --rm170-48k ]; }; then
 	sed -e "s|/e32strt.exe|/$startup.exe|" -e "s|$ROM/estart.txt|$OUT/estart.txt|" "$ROM/system.oby" > "$OUT/files.oby"
 	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/s60ekdata.mmp"
 	cat "$ROM/rm170.oby" >> "$OUT/files.oby"
+	tools/build-usbphonet.sh
 	usbcsc=symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/drivers/usbcsc
 	fs=symbian/oss.FCL.sf.os.kernelhwsrv/userlibandfileserver/fileserver
 	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" -I "$fs/group" baseport/drivers/s60start/s60start.mmp

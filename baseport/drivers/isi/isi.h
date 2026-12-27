@@ -25,12 +25,19 @@ enum TIsiFrameOffset {
 	EIsiData = 10
 };
 
+// The device and the object are the address that the sender gave: a program on the computer behind the Phonet link
+struct TIsiSender {
+	TUint iSession;
+	TUint iProcess;
+	TUint8 iDevice;
+	TUint8 iObject;
+};
+
 struct TIsiFrame {
 	TIsiFrame* iNext;
 	TInt iLength;
 	TUint8 iData[KIsiMaxFrame];
-	TUint iSenderSession;
-	TUint iSenderProcess;
+	TIsiSender iSender;
 };
 
 // A channel the router delivers to: Deliver runs in the router's thread and takes the frame

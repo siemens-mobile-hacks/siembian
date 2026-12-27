@@ -25,16 +25,16 @@ void DSimToolkit::FinishReset(TBool aAcknowledge) {
 }
 
 void DSimToolkit::Resume() {
-	if (iClient.iSenderSession && SmsOwnsToolkitRoute(iClient.iSenderSession))
+	if (iClient.iSender.iSession && SmsOwnsToolkitRoute(iClient.iSender.iSession))
 		Start(iClient);
 }
 
 void DSimToolkit::Start(const TIsiFrame& aRequest) {
-	if (iResetPending && iOwner == aRequest.iSenderSession)
+	if (iResetPending && iOwner == aRequest.iSender.iSession)
 		return;
 	iResetPending = EFalse;
 	if (&aRequest != &iClient) {
-		iClient.iSenderSession = aRequest.iSenderSession;
+		iClient.iSender = aRequest.iSender;
 		iClient.iLength = KIsiHeaderSize;
 		memcpy(iClient.iData, aRequest.iData, KIsiHeaderSize);
 	}
@@ -44,7 +44,7 @@ void DSimToolkit::Start(const TIsiFrame& aRequest) {
 			return;
 		iStarted = ETrue;
 	}
-	if (iOwner == aRequest.iSenderSession)
+	if (iOwner == aRequest.iSender.iSession)
 		return;
 	DeliverCommand(aRequest);
 }
@@ -66,7 +66,7 @@ TBool DSimToolkit::AwaitingReset() const {
 }
 
 TBool DSimToolkit::MatchesRefresh(const TIsiFrame& aRequest) const {
-	if (iOwner != aRequest.iSenderSession || !SmsOwnsToolkitRoute(iOwner))
+	if (iOwner != aRequest.iSender.iSession || !SmsOwnsToolkitRoute(iOwner))
 		return EFalse;
 	TInt offset = CommandDetails(iCommand);
 	if (offset < 0 || iCommand[offset + 3] != 1)
@@ -139,7 +139,7 @@ void DSimToolkit::DeliverCommand(const TIsiFrame& aRequest) {
 	if (!++iTransaction)
 		++iTransaction;
 	if (IsiRouter::NotifySender(aRequest, KResourceSat, iTransaction, ESatCommand, data))
-		iOwner = aRequest.iSenderSession;
+		iOwner = aRequest.iSender.iSession;
 }
 
 static TBool MatchesCommand(const TDesC8& aCommand, const TDesC8& aResponse) {
@@ -199,7 +199,7 @@ void DSimToolkit::HandleRequest(const TIsiFrame& aRequest) {
 	if (aRequest.iData[EIsiMessage] == ESatEnvelope) {
 		TUint8 item = 0;
 		TBool help = EFalse;
-		if (iOwner || !SmsOwnsToolkitRoute(aRequest.iSenderSession) ||
+		if (iOwner || !SmsOwnsToolkitRoute(aRequest.iSender.iSession) ||
 			!DecodeMenuSelection(data, item, help) || !MenuHasItem(iMenu, item)) {
 			IsiRouter::NotIdentified(aRequest);
 			return;
@@ -210,7 +210,7 @@ void DSimToolkit::HandleRequest(const TIsiFrame& aRequest) {
 			DeliverCommand(aRequest);
 		return;
 	}
-	if (aRequest.iData[EIsiMessage] != ESatTerminalResponse || iOwner != aRequest.iSenderSession ||
+	if (aRequest.iData[EIsiMessage] != ESatTerminalResponse || iOwner != aRequest.iSender.iSession ||
 		!SmsOwnsToolkitRoute(iOwner) || data.Length() < 4 || data[0] != iTransaction ||
 		aRequest.iData[EIsiTransaction] != iTransaction) {
 		IsiRouter::NotIdentified(aRequest);

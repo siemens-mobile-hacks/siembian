@@ -150,8 +150,8 @@ TBool DAudioServer::ApplyParameters(const TUint16* aValues) {
 
 void DAudioServer::HandleRequest(const TIsiFrame& aRequest) {
 	TAudioSession& session = iSessions[aRequest.iData[EIsiSenderObject]];
-	if (session.iSession != aRequest.iSenderSession) {
-		session.iSession = aRequest.iSenderSession;
+	if (session.iSession != aRequest.iSender.iSession) {
+		session.iSession = aRequest.iSender.iSession;
 		memclr(session.iOpen, sizeof(session.iOpen));
 	}
 	TInt length = aRequest.iLength - KIsiHeaderSize;
@@ -191,7 +191,7 @@ void DAudioServer::HandleRequest(const TIsiFrame& aRequest) {
 				IsiRouter::Reply(aRequest, EAudioResetFail, data);
 				return;
 			}
-			TInt index = ParameterIndex(request[1], request[2], aRequest.iSenderSession);
+			TInt index = ParameterIndex(request[1], request[2], aRequest.iSender.iSession);
 			if (index < 0) {
 				IsiRouter::Reply(aRequest, EAudioResetFail, data);
 				return;
@@ -216,7 +216,7 @@ void DAudioServer::ReadParameter(const TIsiFrame& aRequest) {
 	TUint8 device = aRequest.iData[EIsiData];
 	TUint8 parameter = aRequest.iData[EIsiData + 1];
 	TBuf8<2 + KParameterSize> data;
-	TInt index = ParameterIndex(device, parameter, aRequest.iSenderSession);
+	TInt index = ParameterIndex(device, parameter, aRequest.iSender.iSession);
 	if (index < 0) {
 		data.FillZ(6);
 		data[0] = device;
@@ -253,7 +253,7 @@ TBool DAudioServer::WriteParameters(const TIsiFrame& aRequest, const TAudioSessi
 	for (TInt i = 0; i < count; ++i, block += KParameterSize) {
 		if (block[0] != EParameterWrite || block[1] != KParameterSize)
 			return EFalse;
-		TInt index = ParameterIndex(request[1], block[2], aRequest.iSenderSession);
+		TInt index = ParameterIndex(request[1], block[2], aRequest.iSender.iSession);
 		if (index < 0)
 			return EFalse;
 		TUint16 value = (block[4] << 8) | block[5];

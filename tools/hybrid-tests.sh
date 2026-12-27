@@ -1,5 +1,5 @@
 # Sourced by build-hybrid.sh: put the tests of tests/hl and their runner in the place of the S60 start.
-python3 tools/mmpbuild.py build tests/hl/import/*.mmp
+python3 tools/mmpbuild.py build baseport/drivers/s60import/simba_*.mmp tests/hl/import/*.mmp
 python3 tools/mmpbuild.py build -I "$VARIANT_DIR" tests/runner/testrunner.mmp tests/hl/*/t_*.mmp
 python3 tools/test-media.py "$OUT"
 python3 -c 'import sys, zlib; print("%08x" % zlib.crc32(open(sys.argv[1], "rb").read()))' "$DONOR/rofs.img" > "$OUT/rofs.crc"

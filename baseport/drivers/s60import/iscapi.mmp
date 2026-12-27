@@ -1,0 +1,5 @@
+target iscapi.lib
+targettype implib
+deffile ../../../symbian/FCL.sf.incubator.modemadaptation/connectivitylayer/isce/iscapi_dll/eabi/iscapi.def
+uid 0x1000008d 0
+linkas iscapi.dll

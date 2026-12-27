@@ -73,7 +73,7 @@ static void CommitState(const TIsiFrame& aRequest) {
 		CancelShutdown();
 	ShutdownConfirmed = EFalse;
 	if (message == EMtcPowerOffReq)
-		__e32_atomic_store_rel32(&PowerOffSession, aRequest.iSenderSession);
+		__e32_atomic_store_rel32(&PowerOffSession, aRequest.iSender.iSession);
 	else
 		RadioState = static_cast<TMtcState>(aRequest.iData[EIsiData]);
 }
@@ -91,7 +91,7 @@ void DMtcServer::HandleRequest(const TIsiFrame& aRequest) {
 	data.SetLength(data.MaxLength());
 	data.FillZ();
 	TUint owner = __e32_atomic_load_acq32(&PowerOffSession);
-	TBool busy = owner && owner != aRequest.iSenderSession;
+	TBool busy = owner && owner != aRequest.iSender.iSession;
 	switch (message) {
 		case EMtcStateReq: {
 			TUint8 target = aRequest.iData[EIsiData];
@@ -121,7 +121,7 @@ void DMtcServer::HandleRequest(const TIsiFrame& aRequest) {
 			IsiRouter::Reply(aRequest, EMtcPowerOffResp, data, CommitState);
 			return;
 		case EMtcShutdownSyncReq:
-			if (owner != aRequest.iSenderSession || ShutdownConfirmed) {
+			if (owner != aRequest.iSender.iSession || ShutdownConfirmed) {
 				data[0] = EMtcNotAllowed;
 				IsiRouter::Reply(aRequest, EMtcShutdownSyncResp, data);
 				return;

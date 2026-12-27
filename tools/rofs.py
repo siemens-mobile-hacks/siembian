@@ -14,6 +14,15 @@ def portrait_wsini(source: bytes) -> bytes:
 	return text.encode("utf-16")
 
 
+def single_acm_port(settings: bytes) -> bytes:
+	"""Leave the modem port and drop the vendor-specific one: the PC Suite mode with both of them needs seven IN endpoints,
+	and the USB controller has five."""
+	count = b"NumberOfAcmFunctions= 2"
+	if settings.count(count) != 1:
+		raise ValueError("expected two ACM functions")
+	return settings.replace(count, b"NumberOfAcmFunctions= 1")
+
+
 def route_midi(spi: bytes) -> bytes:
 	"""Register both MMF interfaces in the original Beatnik MIDI resource slot."""
 	def implementation(uid, name, media, following):

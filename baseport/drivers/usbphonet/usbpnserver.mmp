@@ -1,0 +1,10 @@
+#include "link.mmh"
+target usbpnserver.exe
+targettype exe
+uid 0x10003d38 0x2000b5ce
+capability CommDD
+sourcepath PHONET/usbpnserver_exe/src
+source cusbpnusbreceiver.cpp cusbpnusbsender.cpp cusbpninterface.cpp cusbpnalt.cpp usbpnexe.cpp
+source cusbpnisareceiver.cpp cusbpnisasender.cpp cusbpnpacket.cpp cusbpnscheduler.cpp cusbpnserver.cpp
+source cusbpnserversession.cpp usbpntrace.cpp
+library euser.lib iscapi.lib

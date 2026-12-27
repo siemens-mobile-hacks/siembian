@@ -1,0 +1,9 @@
+#include "link.mmh"
+target usbpnclasscontroller.dll
+targettype plugin
+uid 0x10009d8d 0x101fb439
+capability CommDD NetworkControl NetworkServices LocalServices ProtServ
+userinclude PHONET/usbpnclasscontroller_dll/inc
+sourcepath PHONET/usbpnclasscontroller_dll/src
+source usbpnclassimpcollection.cpp usbpnclasscontroller.cpp
+library euser.lib usbclasscontroller.lib usbpnclient.lib

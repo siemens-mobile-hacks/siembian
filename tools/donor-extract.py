@@ -9,10 +9,10 @@ import glob
 import os
 import struct
 import zlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from rofs import portrait_wsini, route_midi
+from rofs import portrait_wsini, route_midi, single_acm_port
 
 BLOCK_CODE = 0x17
 BLOCK_CERT = 0x27
@@ -181,6 +181,20 @@ def use_simba_mass_storage(core: bytearray) -> None:
 		core[offset:offset + 2 * len(name)] = name.encode("utf-16le")
 
 
+def replace_rofs_file(volume: bytearray, base: int, size: int, path: str, transform: Callable[[bytes], bytes]) -> None:
+	"""Transform a file of the ROFS image that takes `size` bytes of the volume at `base`. It must not grow."""
+	image = bytes(volume[base:base + size])
+	found = [file for file in rofs_files(image, base) if file[0].lower() == path]
+	if len(found) != 1:
+		raise SystemExit(f"RM-170 {path} missing")
+	_, entry, offset, length = found[0]
+	content = transform(image[offset:offset + length])
+	if len(content) > length:
+		raise SystemExit(f"{path} exceeds its ROFS slot")
+	struct.pack_into("<I", volume, base + entry + 20, len(content))
+	volume[base + offset:base + offset + len(content)] = content
+
+
 def extract_rm170(package: Path, out: Path) -> None:
 	"""RM-170 v07.36 has uncompressed XIP at NOR offset 0x381000 and ROFS/ROFx on the second flash."""
 	nor = bytearray()
@@ -209,17 +223,9 @@ def extract_rm170(package: Path, out: Path) -> None:
 	image_size, = struct.unpack_from("<I", volume, extension + 36)
 	if image_size < 48 or extension + image_size > len(volume):
 		raise SystemExit("truncated RM-170 ROFx extension")
-	rofx = volume[extension:extension + image_size]
-	files = {path.lower(): (entry, offset, size) for path, entry, offset, size in rofs_files(rofx, extension)}
-	for path, transform in (("/system/data/wsini.ini", portrait_wsini), ("/private/10009d8f/ecom.spi", route_midi)):
-		if path not in files:
-			raise SystemExit(f"RM-170 {path} missing")
-		entry, offset, size = files[path]
-		content = transform(rofx[offset:offset + size])
-		if len(content) > size:
-			raise SystemExit(f"{path} exceeds its ROFS slot")
-		struct.pack_into("<I", volume, extension + entry + 20, len(content))
-		volume[extension + offset:extension + offset + len(content)] = content
+	replace_rofs_file(volume, extension, image_size, "/system/data/wsini.ini", portrait_wsini)
+	replace_rofs_file(volume, extension, image_size, "/private/10009d8f/ecom.spi", route_midi)
+	replace_rofs_file(volume, 0, extension, "/private/101fe1db/numberofacmfunctions.ini", single_acm_port)
 
 	fix_sip_push_start(core)
 	fix_adn_write(core)
