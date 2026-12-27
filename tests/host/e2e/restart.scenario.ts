@@ -1,5 +1,5 @@
 import type { Scenario } from "../src/Scenario.ts";
-import { openMenu, startToDesktop, switchOff, waitForDesktop } from "./steps.ts";
+import { MENU_KEY, openMenu, startToDesktop, switchOff, waitForDesktop } from "./steps.ts";
 
 /** A changed setting has to survive the power off. */
 const scenario: Scenario = {
@@ -17,7 +17,7 @@ const scenario: Scenario = {
 		await switchOff(phone);
 
 		await startToDesktop(phone);
-		await phone.press("f9");
+		await phone.press(MENU_KEY);
 		await phone.waitForText("Messaging");
 	},
 };

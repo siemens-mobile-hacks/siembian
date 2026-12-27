@@ -6,7 +6,7 @@ const CHANNELS_OFFSET = 22;
 const RATE_OFFSET = 24;
 const WINDOW_S = 0.02;
 const MIN_PURITY = 0.9;
-const MIN_AMPLITUDE = 100;
+const MIN_AMPLITUDE = 50;
 const POLL_MS = 100;
 /* In the time of the host, on which the phone can play several times slower. */
 const TIMEOUT_MS = 60000;

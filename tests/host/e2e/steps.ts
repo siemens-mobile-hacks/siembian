@@ -2,6 +2,11 @@ import { execFileSync } from "node:child_process";
 
 import type { Phone } from "../src/Phone.ts";
 
+/* The same places of the key matrix have other names on the E71 board of the emulator. */
+const IS_E71 = process.env.BOARD == "siemens-e71";
+export const MENU_KEY = IS_E71 ? "f5" : "f9";
+const POWER_MENU_KEY = IS_E71 ? "f6" : "f5";
+
 const START_TIMEOUT_S = 60;
 const FIRST_LIGHT_TIMEOUT_S = 30;
 const STARTUP_UID = 0x100058F4;
@@ -33,14 +38,14 @@ export async function waitForDesktop(phone: Phone, timeoutS?: number) {
 }
 
 export async function switchOff(phone: Phone) {
-	await phone.press("f5");
+	await phone.press(POWER_MENU_KEY);
 	await phone.waitForText("Switch off!");
 	await phone.press("ret");
 	await phone.waitForPowerOff();
 }
 
 export async function openMenu(phone: Phone) {
-	await phone.press("f9");
+	await phone.press(MENU_KEY);
 	await phone.waitForText("Messag.");
 }
 
