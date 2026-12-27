@@ -9,7 +9,15 @@ import { Screenshot } from "./Screenshot.ts";
 import { ROOT } from "./paths.ts";
 
 const STOP_TIMEOUT_MS = 5000;
+const CONNECTOR = "/machine/peripheral/IO_CONNECTOR";
+const SLIDER = "/machine/peripheral/SLIDER";
 const KEY_PRESS_MS = 100;
+/* STM_TIM0, which Simba runs at 1 MHz. */
+const GUEST_CLOCK = 0xF4B00010;
+const RESTART_TIMEOUT_MS = 120000;
+const RESTART_POLL_MS = 200;
+const SERIAL_TIMEOUT_MS = 10000;
+const SERIAL_POLL_MS = 50;
 
 export interface EmulatorProcessOptions {
 	fullflash: string;
@@ -17,6 +25,7 @@ export interface EmulatorProcessOptions {
 	serial: string;
 	/** Start of the paths of the files that belong to this run. */
 	runPath: string;
+	hasSim: boolean;
 	args: string[];
 	qemuArgs: string[];
 }
@@ -35,7 +44,7 @@ export class EmulatorProcess {
 		this.#runPath = runPath;
 	}
 
-	static async start({ fullflash, serial, runPath, args, qemuArgs }: EmulatorProcessOptions) {
+	static async start({ fullflash, serial, runPath, hasSim, args, qemuArgs }: EmulatorProcessOptions) {
 		const monitorPath = `${runPath}.qmp`;
 		rmSync(monitorPath, { force: true });
 		const log = openSync(getLogPath(runPath), "w");
@@ -44,7 +53,7 @@ export class EmulatorProcess {
 		], {
 			detached: true,
 			stdio: ["ignore", log, log],
-			env: { ...process.env, SIMBA_SIM: "virtual" },
+			env: { ...process.env, SIMBA_SIM: hasSim ? "virtual" : "none" },
 		});
 		closeSync(log);
 		await once(child, "spawn");
@@ -62,6 +71,18 @@ export class EmulatorProcess {
 		return isRunning(this.#process);
 	}
 
+	/** Returns the path of the pseudo terminal behind USART0. */
+	async waitForSerial() {
+		const deadline = performance.now() + SERIAL_TIMEOUT_MS;
+		while (this.isRunning && performance.now() < deadline) {
+			const path = /char device redirected to (\S+)/.exec(this.readLog())?.[1];
+			if (path)
+				return path;
+			await delay(SERIAL_POLL_MS);
+		}
+		throw new Error(`the emulator did not open its serial port, see ${this.logPath}`);
+	}
+
 	readLog() {
 		return readFileSync(this.logPath, "utf8");
 	}
@@ -72,10 +93,31 @@ export class EmulatorProcess {
 		await this.monitor.execute("input-send-event", { events: [event] });
 	}
 
+	/** QEMU holds the key by the clock of the phone, so a busy host cannot turn a short press into a long one. */
 	async pressKey(key: string) {
-		await this.setKeyDown(key, true);
+		await this.monitor.execute("send-key", { keys: [{ type: "qcode", data: key }], "hold-time": KEY_PRESS_MS });
 		await delay(KEY_PRESS_MS);
-		await this.setKeyDown(key, false);
+	}
+
+	/** Performs the action and waits until the phone starts again, which sets its clock back. */
+	async waitForRestart(restart: () => Promise<void>) {
+		const start = await this.readClock();
+		await restart();
+		const deadline = performance.now() + RESTART_TIMEOUT_MS;
+		while (await this.readClock() >= start) {
+			if (performance.now() > deadline)
+				throw new Error("the phone does not restart");
+			await delay(RESTART_POLL_MS);
+		}
+	}
+
+	/** Plugs an accessory into the connector in place of the present one. */
+	async setAccessory(value: string) {
+		await this.monitor.execute("qom-set", { path: CONNECTOR, property: "accessory", value });
+	}
+
+	async setSliderOpen(value: boolean) {
+		await this.monitor.execute("qom-set", { path: SLIDER, property: "open", value });
 	}
 
 	async takeScreenshot() {
@@ -87,6 +129,16 @@ export class EmulatorProcess {
 	async stop() {
 		this.monitor.close();
 		await stopProcessGroup(this.#process);
+	}
+
+	/** Returns the time of the phone in microseconds. */
+	async readClock() {
+		const command = { "command-line": `xp /1wx ${GUEST_CLOCK}` };
+		const dump = String(await this.monitor.execute("human-monitor-command", command));
+		const value = /: (0x[0-9a-f]{8})/.exec(dump)?.[1];
+		if (!value)
+			throw new Error(`cannot read the clock of the phone: ${dump}`);
+		return Number(value);
 	}
 }
 

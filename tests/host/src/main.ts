@@ -8,7 +8,7 @@ import { Emulator } from "./Emulator.ts";
 import { HostCommands } from "./HostCommands.ts";
 import { ROOT } from "./paths.ts";
 import { TapReport } from "./TapReport.ts";
-import { createSimStorage } from "./simStorage.ts";
+import { createTestSim } from "./simStorage.ts";
 
 const RAM_IMAGE = join(ROOT, "build/rom/tests.img");
 const NOR_IMAGE = join(ROOT, "build/simba-tests.bin");
@@ -59,7 +59,7 @@ process.once("SIGTERM", () => interrupt.abort());
 const stop = AbortSignal.any([interrupt.signal, AbortSignal.timeout(timeoutS * 1000)]);
 
 if (options.hl)
-	createSimStorage(SIM_STORAGE);
+	createTestSim(SIM_STORAGE);
 const startsFromFlash = options.nor || options.hl;
 const emulator = options.phone ? undefined : await Emulator.start({
 	fullflash: options.hl ? HYBRID_IMAGE : NOR_IMAGE,

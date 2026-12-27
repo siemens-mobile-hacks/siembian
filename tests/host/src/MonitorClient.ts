@@ -5,7 +5,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const CONNECT_TIMEOUT_MS = 15000;
 const CONNECT_RETRY_MS = 50;
-const REPLY_TIMEOUT_MS = 5000;
+const REPLY_TIMEOUT_MS = 30000;
 
 interface Reply {
 	return?: unknown;

@@ -110,6 +110,18 @@ tools/test.sh --hl
 
 The image needs the same files as [RM-170](#nokia-e50-rm-170) and `ffmpeg`. It runs only in QEMU. A test imports a Nokia DLL through a partial `.def` file in `tests/hl/import`.
 
+### End-to-end tests
+
+The scenarios of `tests/host/e2e` use the complete RM-170 image as a user does. The runner presses the keys and reads the screen, the sound and the memory card in QEMU. HTI, the Harmonized Test Interface of S60, runs on the phone, prepares data and tells which application is in front. It gives full control over the phone through USART0, so only this image has it.
+
+```sh
+tools/build-hybrid.sh --rm170-e2e
+tools/e2e.sh                            # every scenario
+tools/e2e.sh music card                 # only these scenarios
+```
+
+The image needs the same files as the high-level tests, the runner also needs `mtools` and `mkfs.fat`. It runs only in QEMU. After a failure the last screen and the log are in `build/e2e`. To add a scenario, create `tests/host/e2e/NAME.scenario.ts`.
+
 ### SD card slot
 
 EL71 and E71 have no hot plug, and MMCI_CD is wired to DAT3, which is low while the card supply is off. So the first access to E: powers the slot and identifies the card. A slot without a card stays empty until the phone restarts.

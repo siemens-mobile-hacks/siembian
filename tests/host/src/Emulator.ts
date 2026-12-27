@@ -4,11 +4,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { EmulatorProcess } from "./EmulatorProcess.ts";
 import type { Rectangle } from "./Screenshot.ts";
 
-const SERIAL_TIMEOUT_MS = 10000;
 const CARD_BYTES = 64 * 1024 * 1024;
 const SIM_CARD = "/machine/peripheral/SIM_CARD";
-const SLIDER = "/machine/peripheral/SLIDER";
-const CONNECTOR = "/machine/peripheral/IO_CONNECTOR";
 const DATA_CABLE = "data-cable";
 const SCREEN_TIMEOUT_MS = 2000;
 const SCREEN_POLL_MS = 100;
@@ -42,11 +39,12 @@ export class Emulator {
 			fullflash,
 			serial: "pty",
 			runPath,
+			hasSim: true,
 			args: [...(hasCard ? ["--sdcard", card] : []), ...SIM_ARGS, ...args],
 			qemuArgs: ["-S"],
 		});
 		try {
-			const emulator = new Emulator(process, await waitForSerial(process));
+			const emulator = new Emulator(process, await process.waitForSerial());
 			await emulator.setSimAnswer(simAnswer);
 			await process.monitor.execute("cont");
 			return emulator;
@@ -71,14 +69,14 @@ export class Emulator {
 	}
 
 	async setSliderOpen(value: boolean) {
-		await this.#process.monitor.execute("qom-set", { path: SLIDER, property: "open", value });
+		await this.#process.setSliderOpen(value);
 	}
 
 	/** Plugs another accessory in place of the data cable for a while. The serial line is dead meanwhile. */
 	async replaceCable(accessory: string, durationMs: number) {
-		await this.#plugAccessory(accessory);
+		await this.#process.setAccessory(accessory);
 		await delay(durationMs);
-		await this.#plugAccessory(DATA_CABLE);
+		await this.#process.setAccessory(DATA_CABLE);
 	}
 
 	async waitForColor(color: number, rectangle: Rectangle) {
@@ -95,21 +93,6 @@ export class Emulator {
 	async stop() {
 		await this.#process.stop();
 	}
-
-	async #plugAccessory(value: string) {
-		await this.#process.monitor.execute("qom-set", { path: CONNECTOR, property: "accessory", value });
-	}
-}
-
-async function waitForSerial(process: EmulatorProcess) {
-	const deadline = performance.now() + SERIAL_TIMEOUT_MS;
-	while (process.isRunning && performance.now() < deadline) {
-		const serialPath = /char device redirected to (\S+)/.exec(process.readLog())?.[1];
-		if (serialPath)
-			return serialPath;
-		await delay(50);
-	}
-	throw new Error(`the emulator did not open its serial port, see ${process.logPath}`);
 }
 
 function createBlankFile(path: string) {
