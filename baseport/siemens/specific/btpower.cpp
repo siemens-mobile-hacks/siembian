@@ -1,7 +1,7 @@
 #include <kernel/kern_priv.h>
 #include <pmb8876.h>
+#include <pmb8876_clock_client.h>
 #include <pasic.h>
-#include <siemens_board.h>
 #include <btpower.h>
 
 const TInt KBluetoothSupply = 8;
@@ -44,8 +44,6 @@ TInt DBtPowerChannel::DoCreate(TInt, const TDesC8*, const TVersion& aVersion) {
 	if (!Kern::CurrentThreadHasCapability(ECapabilityCommDD, __PLATSEC_DIAGNOSTIC_STRING("BtPower")))
 		return KErrPermissionDenied;
 	if (!Kern::QueryVersionSupported(iDevice->iVersion, aVersion))
-		return KErrNotSupported;
-	if (static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid != KHwidEl71)
 		return KErrNotSupported;
 	if (iDevice->iOpenChannels > 1)
 		return KErrInUse;

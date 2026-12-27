@@ -82,10 +82,6 @@ static void TestBesideCamera(RBtPower& aPower, RBusDevComm& aPort, RTimer& aTime
 GLDEF_C TInt E32Main() {
 	RBtPower power;
 	TInt r = power.Open();
-	if (r == KErrNotSupported) {
-		Tap::Skip("bluetooth", "the board has another controller");
-		return Tap::Finish();
-	}
 	Tap::Equal(r, KErrNone, "open the driver");
 	if (r != KErrNone)
 		return Tap::Finish();

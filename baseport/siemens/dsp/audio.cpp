@@ -625,13 +625,9 @@ static TInt SelectAudioModel() {
 	TInt r = Pmb8876Dsp::GetVersion(version);
 	if (r != KErrNone)
 		return r;
-	TInt hwid = static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid;
-	if (version.iMaskRom != 0x0801 || (hwid != KHwidEl71 && hwid != KHwidE71))
-		return KErrNotSupported;
 	if (ThePlaybackOpen || TheCaptureFlag || TheUpload)
 		return KErrInUse;
-	TheModel = hwid == KHwidE71 ? TAudioScript::EE71 : TAudioScript::EEl71;
-	return KErrNone;
+	return TAudioScript::FindModel(static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid, version.iMaskRom, TheModel);
 }
 
 static TInt CaptureScript(TAudioScript::TEntry aEntry, TUint16* aVmParams) {

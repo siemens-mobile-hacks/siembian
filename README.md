@@ -344,7 +344,7 @@ tools/build-bootstrap.sh
 tools/build-hybrid.sh
 ```
 
-### Bluetooth on EL71
+### Bluetooth
 
 The E50 and N73 hybrids use Simba's `hci.dll` with the S60 `bt.prt` protocol module and
 `btpm.dll` power manager. The factory at ordinal 1, the power client ordinals in
@@ -365,8 +365,7 @@ hardware run on E71 (PMB8876 rev 10) passed both checks. The register
 headers are pinned in `third_party/pmb887x-dev/lib/gen`. The USART
 description lives in the emulator's `hwdb/ip/ifx/USART.cfg`.
 
-The 16 MiB SG2 image includes the same drivers for E71 and EL71. Only EL71
-enables Bluetooth at runtime. The build extracts the TI BRF6150 v007 service
+E71 and EL71 use the same drivers and pins. The build extracts the TI BRF6150 v007 service
 pack from `SIMBA_BASE_FULLFLASH` (EL71 or E71 v45). The transport leaves HCILL disabled and uses the controller's address.
 The driver checks the controller revision before loading the patch and reads back
 the patch version afterwards.

@@ -2,16 +2,11 @@
 #include <pmb8876.h>
 #include <pmb8876_i2c.h>
 #include <drivers/iic_channel.h>
-#include <siemens_board.h>
 #include "sensor.h"
 
 __ASSERT_COMPILE(GPIO_CIF_VSYNC - GPIO_CIF_D0 + 1 == 11);
 
 TInt TCameraBoard::PowerOn() {
-	TInt hwid = static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid;
-	if (hwid != KHwidE71 && hwid != KHwidEl71)
-		return KErrNotSupported;
-
 	TInt r = iXclk.Open(EClkOut2);
 	if (r != KErrNone)
 		return r;

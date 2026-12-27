@@ -1,6 +1,5 @@
 #include <kernel/kernel.h>
 #include <pmb8876_dsp.h>
-#include <siemens_board.h>
 #include <siemens_eeprom.h>
 #include <pasic.h>
 #include "sound_hal.h"
@@ -84,9 +83,6 @@ static TInt SoundHal(TAny* /*aPtr*/, TInt aFunction, TAny* aValue, TAny* /*a2*/)
 }
 
 DECLARE_STANDARD_EXTENSION() {
-	TInt hwid = static_cast<SiemensBoard*>(Arch::TheAsic())->iHwid;
-	if (hwid != KHwidEl71 && hwid != KHwidE71)
-		return DspInit();
 	ReadClickSettings();
 	TInt r = Kern::AddHalEntry(EHalGroupSound, SoundHal, NULL);
 	if (r != KErrNone)

@@ -239,15 +239,8 @@ static void TestBluetoothL() {
 }
 
 GLDEF_C TInt E32Main() {
-	RBtPower power;
-	TInt r = power.Open();
-	power.Close();
-	if (r == KErrNotSupported) {
-		Tap::Skip("hci", "the board has another controller");
-		return Tap::Finish();
-	}
 	CTrapCleanup* cleanup = CTrapCleanup::New();
-	TRAP(r, TestBluetoothL());
+	TRAPD(r, TestBluetoothL());
 	Tap::Equal(r, KErrNone, "no call leaves");
 	delete cleanup;
 	return Tap::Finish();

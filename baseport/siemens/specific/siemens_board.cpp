@@ -87,10 +87,8 @@ void SiemensBoard::Init1() {
 	TBool key = PowerKeyPressed();
 	TUint32 reset = SCU_RST_SR;
 	ReadHardwareId();
-	if (iHwid == KHwidEl71) {
-		GPIO_PIN(GPIO_DSPIN1) = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW;
-		GPIO_PIN(GPIO_I2S1_CLK1) = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW;
-	}
+	GPIO_PIN(GPIO_DSPIN1) = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW;
+	GPIO_PIN(GPIO_I2S1_CLK1) = GPIO_PS_MANUAL | GPIO_DIR_OUT | GPIO_DATA_LOW;
 	iStartRequested = key || (reset & (SCU_RST_SR_HDRST | SCU_RST_SR_SFTRST));
 	Kern::Printf("Startup: power key %d, SCU_RST_SR %08x", key, reset);
 	for (TUint i = 0; i < sizeof(KModels) / sizeof(KModels[0]); ++i) {
@@ -122,7 +120,7 @@ void SiemensBoard::Init3() {
 		Kern::Printf("Startup cancelled: VBAT %d mV <= %d mV", voltage, KMinimumStartupMv);
 		iStartRequested = EFalse;
 	}
-	if (iHwid == KHwidEl71 && iStartRequested)
+	if (iStartRequested)
 		InitSleep();
 	Kern::Printf("Siemens %s, HWID %02X, bluetooth %d, band %d", iModel->iName, iHwid, iBluetooth, iBand);
 }
@@ -189,8 +187,7 @@ void SiemensBoard::CorrectWatchdog(TUint32 aElapsedUs, TInt aFrames) {
 
 void SiemensBoard::MsTick() {
 	// This variant has no GSM L1 scheduler. Grant one attempt per serviced TPU frame.
-	if (iHwid == KHwidEl71)
-		SetClockActive(EClockL1, EFalse);
+	SetClockActive(EClockL1, EFalse);
 	if (!iWatchdog.Due(STM_TIM0))
 		return;
 	if (iWatchdog.iMode == TPmWadog::ERestart && !PinIsHigh(KPmWadogPinGpio)) {

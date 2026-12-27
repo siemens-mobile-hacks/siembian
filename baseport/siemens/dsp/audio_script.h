@@ -74,6 +74,7 @@ public:
 		EAsp = 7, EVolume = 9, ESMVoice = 10, ESampleChn = 15
 	};
 	enum TModel { EEl71, EE71 };
+	static TInt FindModel(TInt aHwid, TInt aMaskRom, TModel& aModel);
 	TInt SelectE71Asp(TBool& aActive);
 	TInt Start(TEntry aEntry, TModel aModel = EEl71);
 	TInt Start(TEntry aEntry, const TUint16* aScript, TInt aWords);

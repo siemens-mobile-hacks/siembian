@@ -7,6 +7,24 @@ static const TUint16 KEl71Script[] = {
 static const TUint16 KE71Script[] = {
 #include <e71-audio.inc>
 };
+
+struct TAudioScriptHeader {
+	TUint16 iVersion;
+	TUint16 iHwids[2];
+	TUint16 iMaskRom;
+};
+
+struct TAudioScriptWords {
+	const TUint16* iWords;
+	TInt iCount;
+};
+
+// By TModel. Both headers list the EL71, whose own script comes first.
+static const TAudioScriptWords KScripts[] = {
+	{ KEl71Script, sizeof(KEl71Script) / sizeof(TUint16) },
+	{ KE71Script, sizeof(KE71Script) / sizeof(TUint16) }
+};
+
 const TInt KCountMask = 0x3f;
 const TInt KAbsolute = 0x40;
 const TInt KPacked = 0x80;
@@ -62,10 +80,19 @@ TInt TAudioScript::SelectE71Asp(TBool& aActive) {
 	return KErrNone;
 }
 
+TInt TAudioScript::FindModel(TInt aHwid, TInt aMaskRom, TModel& aModel) {
+	for (TUint i = 0; i < sizeof(KScripts) / sizeof(KScripts[0]); ++i) {
+		const TAudioScriptHeader& header = *reinterpret_cast<const TAudioScriptHeader*>(KScripts[i].iWords);
+		if (header.iMaskRom == aMaskRom && (header.iHwids[0] == aHwid || header.iHwids[1] == aHwid)) {
+			aModel = static_cast<TModel>(i);
+			return KErrNone;
+		}
+	}
+	return KErrNotSupported;
+}
+
 TInt TAudioScript::Start(TEntry aEntry, TModel aModel) {
-	if (aModel == EE71)
-		return Start(aEntry, KE71Script, sizeof(KE71Script) / sizeof(TUint16));
-	return Start(aEntry, KEl71Script, sizeof(KEl71Script) / sizeof(TUint16));
+	return Start(aEntry, KScripts[aModel].iWords, KScripts[aModel].iCount);
 }
 
 TInt TAudioScript::Start(TEntry aEntry, const TUint16* aScript, TInt aWords) {
