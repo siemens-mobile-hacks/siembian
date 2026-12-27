@@ -3,8 +3,17 @@
 
 const TUint8 KResourceCall = 0x01;
 const TUint8 KDestinationAddress = 0x03;
+const TUint8 KCause = 0x08;
+const TUint8 KPropertyInfo = 0x13;
+const TUint8 KNoCall = 0;
+const TUint8 KCauseTypeServer = 2;
+const TUint8 KCauseNoCoverage = 0x0F;
 
 enum TCallMessage {
+	ECallCreateReq = 0x01,
+	ECallCreateResp = 0x02,
+	ECallPropertySetReq = 0x21,
+	ECallPropertySetResp = 0x22,
 	ECallEmergencyNumberCheckReq = 0x28,
 	ECallEmergencyNumberCheckResp = 0x29
 };
@@ -12,13 +21,49 @@ enum TCallMessage {
 class DCallServer : public DBase, public MIsiServer {
 public:
 	virtual void HandleRequest(const TIsiFrame& aRequest);
+
+private:
+	void RejectCall(const TIsiFrame& aRequest);
+	void SetProperty(const TIsiFrame& aRequest);
+	void CheckEmergencyNumber(const TIsiFrame& aRequest);
 };
 
 void DCallServer::HandleRequest(const TIsiFrame& aRequest) {
+	switch (aRequest.iData[EIsiMessage]) {
+		case ECallCreateReq:
+			RejectCall(aRequest);
+			break;
+		case ECallPropertySetReq:
+			SetProperty(aRequest);
+			break;
+		case ECallEmergencyNumberCheckReq:
+			CheckEmergencyNumber(aRequest);
+			break;
+		default:
+			IsiRouter::NotIdentified(aRequest);
+	}
+}
+
+void DCallServer::RejectCall(const TIsiFrame& aRequest) {
+	const TUint8 KReply[] = { KNoCall, 1, KCause, 4, KCauseTypeServer, KCauseNoCoverage };
+	IsiRouter::Reply(aRequest, ECallCreateResp, TPtrC8(KReply, sizeof(KReply)));
+}
+
+// S60 sets the properties before each call. No call is possible, so there is nothing to keep.
+void DCallServer::SetProperty(const TIsiFrame& aRequest) {
+	const TUint8* data = aRequest.iData + EIsiData;
+	if (aRequest.iLength < KIsiHeaderSize + 6 || data[2] != KPropertyInfo) {
+		IsiRouter::NotIdentified(aRequest);
+		return;
+	}
+	const TUint8 reply[] = { data[0], 1, KPropertyInfo, 4, data[4], 0 };
+	IsiRouter::Reply(aRequest, ECallPropertySetResp, TPtrC8(reply, sizeof(reply)));
+}
+
+void DCallServer::CheckEmergencyNumber(const TIsiFrame& aRequest) {
 	const TUint8* data = aRequest.iData + EIsiData;
 	TInt length = aRequest.iLength - KIsiHeaderSize;
-	if (aRequest.iData[EIsiMessage] != ECallEmergencyNumberCheckReq || length < 8 ||
-		data[1] != 1 || data[2] != KDestinationAddress || data[3] != length - 2 ||
+	if (length < 8 || data[1] != 1 || data[2] != KDestinationAddress || data[3] != length - 2 ||
 		data[3] != ((6 + 2 * data[7] + 3) & ~3)) {
 		IsiRouter::NotIdentified(aRequest);
 		return;

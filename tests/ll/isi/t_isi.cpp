@@ -10,6 +10,9 @@ const TUint8 KNameService = 0xDB;
 const TUint8 KNameQuery = 0x01;
 const TUint8 KNameQueryReply = 0x02;
 const TUint8 KNameAdd = 0x05;
+const TUint8 KCall = 0x01;
+const TUint8 KCallCreate = 0x01;
+const TUint8 KCallPropertySet = 0x21;
 const TUint8 KUnknownResource = 0x7E;
 const TUint8 KOwnResource = 0x7D;
 
@@ -49,6 +52,20 @@ static void TestRequests(RIsiChannel& aChannel) {
 	CheckNameReply(reply, 2, "the answer has the address, the transaction and the entry");
 	Tap::Equal(aChannel.Ask(KUnknownResource, 3, 0x11, KNullDesC8, reply), KErrNone, "ask an unknown resource");
 	CheckUnknownResource(reply, 0x11, "an unknown resource says that it does not exist");
+}
+
+// The requests of the TSY of RM-170 for a call to 5551234.
+static void TestCallRefusal(RIsiChannel& aChannel) {
+	_LIT8(KProperty, "\xa1\x02\x13\x04\xa1\x00\xa0\x08\x00\x00\xff\xff\x00\x00");
+	_LIT8(KPropertySet, "\x22\xa1\x01\x13\x04\xa1\x00");
+	_LIT8(KNumber, "\x00\x02\x07\x04\xa5\x00\x03\x14\x01\x00\x00\x07"
+		"\x00\x35\x00\x35\x00\x35\x00\x31\x00\x32\x00\x33\x00\x34");
+	_LIT8(KNoCoverage, "\x02\x00\x01\x08\x04\x02\x0f");
+	TFrame reply;
+	aChannel.Ask(KCall, 10, KCallPropertySet, KProperty, reply);
+	Tap::Equal(RIsiChannel::Tail(reply, EIsiMessage), KPropertySet, "a property of the calls is set");
+	aChannel.Ask(KCall, 11, KCallCreate, KNumber, reply);
+	Tap::Equal(RIsiChannel::Tail(reply, EIsiMessage), KNoCoverage, "a call is refused without a network");
 }
 
 static void TestOwnership() {
@@ -163,6 +180,7 @@ GLDEF_C TInt E32Main() {
 	if (r != KErrNone)
 		return Tap::Finish();
 	TestRequests(channel);
+	TestCallRefusal(channel);
 	TestOwnership();
 	TestShortBuffer(channel);
 	TestCancel(channel);
