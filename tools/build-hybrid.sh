@@ -82,9 +82,12 @@ if [ "$#" -eq 1 ] && { [ "$1" = --rm170 ] || [ "$1" = --rm170-48k ]; }; then
 	sed -e "s|/e32strt.exe|/$startup.exe|" -e "s|$ROM/estart.txt|$OUT/estart.txt|" "$ROM/system.oby" > "$OUT/files.oby"
 	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/s60ekdata.mmp"
 	cat "$ROM/rm170.oby" >> "$OUT/files.oby"
+	usbcsc=symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/drivers/usbcsc
 	fs=symbian/oss.FCL.sf.os.kernelhwsrv/userlibandfileserver/fileserver
 	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" -I "$fs/group" baseport/drivers/s60start/s60start.mmp
 	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" baseport/drivers/s60start/simstore.mmp baseport/drivers/s60start/slider.mmp
+	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$usbcsc/usbcsc_bil.mmp"
+	python3 tools/mmpbuild.py build -I "$VARIANT_DIR" -I "$fs/smassstorage" -I "$fs/group" "$fs/smassstorage/smassstorage.mmp"
 	printf '%s\n' 'file= build/epoc32/release/armv5/urel/slider.exe \sys\bin\slider.exe' >> "$OUT/files.oby"
 	printf '%s\n' 'file= build/epoc32/release/armv5/urel/simstore.exe \sys\bin\simstore.exe' >> "$OUT/files.oby"
 	python3 tools/mmpbuild.py build $standalone -I "$VARIANT_DIR" baseport/drivers/camera/ecam.mmp

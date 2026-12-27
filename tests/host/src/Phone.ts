@@ -19,6 +19,7 @@ const MAX_SLOWDOWN = 10;
 const HTI_SPEED = 115200;
 const SCREEN_WIDTH = 240;
 const SOFT_LABELS_TOP = 293;
+const BASE_ARGS = ["--rw", "--usb-ip", "--no-usb-auto-attach", "--trace-io", "PMIC"];
 /* Of the display and of the keypad. */
 const LIGHTS = ["PMIC_LIGHT_PWM1", "PMIC_LIGHT_PWM2"];
 const FONTS: Font[] = [
@@ -73,7 +74,7 @@ export class Phone {
 			serial: "pty",
 			runPath: this.runPath,
 			hasSim,
-			args: ["--rw", "--trace-io", "PMIC", ...(this.#card ? ["--sdcard", this.#card] : []), ...args],
+			args: [...BASE_ARGS, ...(this.#card ? ["--sdcard", this.#card] : []), ...args],
 			qemuArgs,
 		});
 		const port = new AsyncSerialPort({ path: await this.#process.waitForSerial(), baudRate: HTI_SPEED, hupcl: false });
@@ -188,7 +189,27 @@ export class Phone {
 		await this.wait(HTI_STOP_S);
 		this.#client = undefined;
 		this.#hti = undefined;
+		await this.unplugCable();
+	}
+
+	/** Replaces the data cable, so HTI rests and only the given texts can be found until the data cable is back. */
+	async plugUsbCable(...texts: string[]) {
+		for (const text of texts)
+			await this.#drawText(text);
+		await this.#getRunning().setAccessory("usb-cable");
+	}
+
+	async unplugCable() {
 		await this.#getRunning().setAccessory("none");
+	}
+
+	async plugDataCable() {
+		await this.#getRunning().setAccessory("data-cable");
+	}
+
+	/** The local port of the USB/IP server that offers the USB of the phone. */
+	get usbPort() {
+		return this.#getRunning().usbPort;
 	}
 
 	/** Waits until the phone has switched itself off. */

@@ -169,6 +169,18 @@ def fix_adn_write(core: bytearray) -> None:
 	core[offset + 4:offset + 6] = bytes.fromhex("07e0")
 
 
+def use_simba_mass_storage(core: bytearray) -> None:
+	"""Make RM-170 UsbWatcher.exe use the mass storage and FAT file systems of Simba.
+
+	The MSFS.FSY of the donor's ROFS would hide a file of that name in the ROM. The name of FAT is compared by case.
+	"""
+	for offset, original, name in ((0x1990624, "MSFS.FSY", "UMSC.FSY"), (0x199066C, "Fat", "FAT")):
+		literal = struct.pack("<I", len(original)) + original.encode("utf-16le")
+		if core[offset - 4:offset - 4 + len(literal)] != literal:
+			raise SystemExit(f"unexpected RM-170 UsbWatcher.exe name {original}")
+		core[offset:offset + 2 * len(name)] = name.encode("utf-16le")
+
+
 def extract_rm170(package: Path, out: Path) -> None:
 	"""RM-170 v07.36 has uncompressed XIP at NOR offset 0x381000 and ROFS/ROFx on the second flash."""
 	nor = bytearray()
@@ -211,6 +223,7 @@ def extract_rm170(package: Path, out: Path) -> None:
 
 	fix_sip_push_start(core)
 	fix_adn_write(core)
+	use_simba_mass_storage(core)
 	(out / "core.rom").write_bytes(core)
 	(out / "rofs.img").write_bytes(volume)
 

@@ -347,6 +347,10 @@ The modem accepts POWER_OFF and SHUTDOWN_SYNC from the same ISC session
 with PowerMgmt. The platform consumes the confirmed request on the next
 power transition and converts standby to power-off before notifying drivers.
 
+#### USB
+
+After the USB cable is plugged in, choose **Data transfer** to offer the memory card to the computer as a USB disk. The phone is offline in this mode. **PC Suite** does not work: it needs Nokia's `USBISA.LDD`, which Simba does not replace yet. USB has been checked only in QEMU.
+
 ### Nokia N73 (RM-133, 32 MiB emulator)
 
 ```sh

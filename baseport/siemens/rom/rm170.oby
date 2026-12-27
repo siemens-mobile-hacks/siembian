@@ -4,3 +4,7 @@ file=					build/epoc32/release/armv5/urel/ecomp.fsy				\sys\bin\ecomp.fsy
 device[0x09880001]=	build/epoc32/release/armv5/urel/aamdaifdriver.ldd		\sys\bin\AAMdaifDriver.ldd
 file=					build/epoc32/release/armv5/urel/scdv.dll				\sys\bin\scdv.dll
 file=					build/epoc32/release/armv5/urel/_sg2_s60ekdata.dll		\sys\bin\ekdata.dll
+extension[0x09880001]=	build/epoc32/release/armv5/urel/_sg2_usbcc.dll		\sys\bin\usbcc.dll
+device[0x09880001]=	build/epoc32/release/armv5/urel/usbc.ldd				\sys\bin\eusbc.ldd
+file=					build/epoc32/release/armv5/urel/usbcsc_bil.dll			\sys\bin\usbcsc_bil.dll
+file=					build/epoc32/release/armv5/urel/msfs.fsy				\sys\bin\umsc.fsy

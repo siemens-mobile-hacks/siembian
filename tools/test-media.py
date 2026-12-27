@@ -7,19 +7,21 @@ import subprocess
 import sys
 import wave
 
-RATE = 44100
+WAV_RATE = 22050
+MP3_RATE = 44100
 SECONDS = 3
 FREQUENCY = 700
 
 out = Path(sys.argv[1])
-samples = array.array("h", (int(3000 * math.sin(2 * math.pi * FREQUENCY * i / RATE)) for i in range(RATE * SECONDS)))
+samples = array.array("h", (int(3000 * math.sin(2 * math.pi * FREQUENCY * i / WAV_RATE))
+	for i in range(WAV_RATE * SECONDS)))
 with wave.open(str(out / "tone.wav"), "wb") as file:
 	file.setnchannels(1)
 	file.setsampwidth(2)
-	file.setframerate(RATE)
+	file.setframerate(WAV_RATE)
 	file.writeframes(samples.tobytes())
-subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", out / "tone.wav", "-ac", "2", "-b:a", "128k",
-	out / "tone.mp3"], check=True)
+subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", out / "tone.wav", "-ac", "2", "-ar", str(MP3_RATE),
+	"-b:a", "128k", out / "tone.mp3"], check=True)
 
 # 100 ticks per quarter note at the default 120 quarters per minute make 200 ticks per second.
 track = bytes([0, 0x90, 69, 90, 0x84, 0x58, 0x80, 69, 0, 0, 0xFF, 0x2F, 0])

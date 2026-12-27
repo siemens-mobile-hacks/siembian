@@ -15,9 +15,26 @@ const URB_SUBMIT = 1;
 const URB_SUBMIT_REPLY = 3;
 const FLAG_ZERO_PACKET = 0x0040;
 const STATUS_STALLED = -32;
+const TYPE_STANDARD_IN = 0x80;
+const TYPE_STANDARD_OUT = 0x00;
+const GET_DESCRIPTOR = 6;
+const SET_CONFIGURATION = 9;
+const CONFIGURATION = 1;
+const DESCRIPTOR_CONFIGURATION = 2;
+const DESCRIPTOR_ENDPOINT = 5;
+const MAX_DESCRIPTOR = 255;
 const CONNECT_TIMEOUT_MS = 10000;
 const CONNECT_POLL_MS = 100;
 const REPLY_TIMEOUT_MS = 5000;
+
+/** Marks an IN endpoint in its address. */
+export const ENDPOINT_IN = 0x80;
+
+/** The endpoint numbers of an interface, without their directions. */
+export interface BulkEndpoints {
+	input: number;
+	output: number;
+}
 
 interface Setup {
 	type: number;
@@ -72,6 +89,25 @@ export class UsbDevice {
 		}
 		socket.destroy();
 		return undefined;
+	}
+
+	/** Selects the configuration of the phone and returns its first endpoint in each direction. */
+	async configure(): Promise<BulkEndpoints> {
+		const setup = { type: TYPE_STANDARD_IN, request: GET_DESCRIPTOR, value: DESCRIPTOR_CONFIGURATION << 8 };
+		const descriptors = await this.controlIn(setup, MAX_DESCRIPTOR);
+		const addresses: number[] = [];
+		for (let i = 0; i < descriptors.length; i += descriptors[i]!) {
+			if (descriptors[i] == 0)
+				throw new Error("the configuration has an empty descriptor");
+			if (descriptors[i + 1] == DESCRIPTOR_ENDPOINT)
+				addresses.push(descriptors[i + 2]!);
+		}
+		const input = addresses.find(address => address & ENDPOINT_IN);
+		const output = addresses.find(address => !(address & ENDPOINT_IN));
+		if (!input || !output)
+			throw new Error(`the phone needs an endpoint in each direction, it has ${addresses.join(", ")}`);
+		await this.controlOut({ type: TYPE_STANDARD_OUT, request: SET_CONFIGURATION, value: CONFIGURATION });
+		return { input: input & ~ENDPOINT_IN, output };
 	}
 
 	async controlIn(setup: Setup, length: number) {
