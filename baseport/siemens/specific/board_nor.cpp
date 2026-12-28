@@ -8,19 +8,27 @@
 
 const TUint32 KRomOffset = 0x80000;
 
-// C: takes the first chip from the end of the ROM to the EEPROM. When the ROM runs from RAM, the flash still belongs to
-// the phone's firmware
-TInt NorBoardArea(TNorArea& aArea) {
-	const TPmb8876FlashChip& chip = Pmb8876Assp::BootData().iFlash[0];
+// C: takes every chip from its start, or from the end of the ROM, to the EEPROM. When the ROM runs from RAM, the flash
+// still belongs to the phone's firmware
+TInt NorBoardAreas(TNorArea (&aAreas)[KMaxFlashChips], TInt& aCount) {
+	const TPmb8876BootData& boot = Pmb8876Assp::BootData();
 	const TRomHeader& rom = Epoc::RomHeader();
 	if (Epoc::LinearToPhysical(rom.iRomBase) >= KHwRamBase)
 		return KErrAccessDenied;
-	TUint32 start = chip.iBase + KRomOffset + rom.iRomSize;
-	TUint32 end;
-	TInt r = SiemensEeprom::FindFreeFlash(chip, start, end);
-	if (r != KErrNone)
-		return r;
-	aArea.iBase = start;
-	aArea.iSize = end - start;
+	TUint32 romEnd = boot.iFlash[0].iBase + KRomOffset + rom.iRomSize;
+	aCount = 0;
+	for (TUint i = 0; i < boot.iFlashCount; ++i) {
+		const TPmb8876FlashChip& chip = boot.iFlash[i];
+		TUint32 start = Max(chip.iBase, romEnd);
+		if (start >= chip.iBase + chip.iSize)
+			continue;
+		TUint32 end;
+		TInt r = SiemensEeprom::FindFreeFlash(chip, start, end);
+		if (r != KErrNone)
+			return r;
+		aAreas[aCount].iBase = start;
+		aAreas[aCount].iSize = end - start;
+		++aCount;
+	}
 	return KErrNone;
 }

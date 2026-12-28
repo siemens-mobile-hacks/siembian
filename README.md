@@ -44,7 +44,7 @@ starting at 0xA0080000. A layout pass does not establish that the phone
 can be reflashed. If your recovery procedure depends on the firmware
 BKEY service, keep the stock firmware installed.
 
-The Symbian ROM overlaps the stock file systems. C: takes all flash between the ROM and the EEPROM.
+The Symbian ROM overlaps the stock file systems. C: takes all flash between the ROM and the EEPROM, on every flash chip. Its first format takes about a second per block; the chips that can prove a block erased (M18, M58PR) skip such blocks.
 Symbian formats it at the first start when it finds no FFS_C volume there, or one with another erase block size.
 An FFS_C volume that is there but does not mount is kept, and C: stays unavailable.
 Keep the original phone dump as a backup.

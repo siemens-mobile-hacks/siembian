@@ -2,6 +2,7 @@
 #define __PMB8876_NOR_H__
 
 #include <e32def.h>
+#include <pmb8876_boot.h>
 
 // Every NOR flash the bootstrap found, by physical address. While a flash bank is busy, reads of it return the flash
 // status, so all direct reads go between ReadStart and ReadStop of the same range, and nothing is written or erased
@@ -19,13 +20,13 @@ public:
 	IMPORT_C static TInt ReadOtp(TPhysAddr aChip, TInt aOffset, TUint8* aData, TInt aSize);
 };
 
-// The part of the NOR flash that the board gives to the file system. The driver uses its whole erase blocks
+// A part of the NOR flash, in one chip, that the board gives to the file system
 struct TNorArea {
 	TPhysAddr iBase;
 	TInt iSize;
 };
 
-// Provided by the board
-TInt NorBoardArea(TNorArea& aArea);
+// Provided by the board: up to one area in every chip, in the order of the addresses. The areas make one drive
+TInt NorBoardAreas(TNorArea (&aAreas)[KMaxFlashChips], TInt& aCount);
 
 #endif

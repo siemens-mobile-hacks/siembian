@@ -163,7 +163,7 @@ EXPORT_C TInt SiemensEeprom::FindFreeFlash(const TPmb8876FlashChip& aChip, TUint
 	TUint32 exit = exitFollows ? eeFullEnd : eeFull[0]->iPhysBase - size;
 	if (exit + size > aStart && exit < firstReserved)
 		firstReserved = exit;
-	if (firstReserved <= aStart)
+	if (firstReserved < aStart)
 		return KErrCorrupt;
 	aEnd = firstReserved;
 	return KErrNone;

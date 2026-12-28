@@ -18,7 +18,8 @@ public:
 	virtual TInt Info(TInt aFunction, TAny* a1);
 };
 
-// The flash as it is, for a flash file system: a write programs (it can only clear bits), a format erases whole blocks
+// The flash as it is, for a flash file system: a write programs (it can only clear bits), a format erases whole blocks.
+// The areas of all chips follow each other in one drive. Its block is the largest of the chips' blocks
 class DMediaDriverNor : public DMediaDriver {
 public:
 	DMediaDriverNor(TInt aMediaId);
@@ -29,14 +30,16 @@ public:
 	virtual void NotifyPowerDown();
 	virtual void NotifyEmergencyPowerDown();
 private:
-	TInt OpenArea();
+	TInt OpenAreas();
 	TInt Caps(TLocDrvRequest& aRequest);
 	TInt Read(TLocDrvRequest& aRequest);
 	TInt Write(TLocDrvRequest& aRequest);
 	TInt Format(TLocDrvRequest& aRequest);
-	TBool IsInArea(TLocDrvRequest& aRequest) const;
+	TBool IsInDrive(TLocDrvRequest& aRequest) const;
+	TPhysAddr FindAddress(TInt aPos, TInt& aLength) const;
 private:
-	TNorArea iArea;
+	TNorArea iAreas[KMaxFlashChips];
+	TInt iSize;
 	TInt iBlockSize;
 	TUint8 iCopy[KNorCopySize];
 };
@@ -81,31 +84,40 @@ DMediaDriverNor::DMediaDriverNor(TInt aMediaId)
 
 // ESTART panics when a fixed drive does not open, so a drive without flash to use is there but empty
 void DMediaDriverNor::DoCreate() {
-	TInt r = OpenArea();
+	TInt r = OpenAreas();
 	if (r != KErrNone)
 		Kern::Printf("NOR: the drive is empty: %d", r);
-	SetTotalSizeInBytes(iArea.iSize);
+	SetTotalSizeInBytes(iSize);
 }
 
-TInt DMediaDriverNor::OpenArea() {
-	TNorArea area;
-	TInt r = NorBoardArea(area);
+TInt DMediaDriverNor::OpenAreas() {
+	TNorArea areas[KMaxFlashChips];
+	TInt count;
+	TInt r = NorBoardAreas(areas, count);
 	if (r != KErrNone)
 		return r;
-	r = Pmb8876Nor::LargestBlock(area.iBase, iBlockSize);
-	if (r != KErrNone)
-		return r;
+	for (TInt i = 0; i < count; ++i) {
+		TInt chipBlockSize;
+		r = Pmb8876Nor::LargestBlock(areas[i].iBase, chipBlockSize);
+		if (r != KErrNone)
+			return r;
+		iBlockSize = Max(iBlockSize, chipBlockSize);
+	}
 
 	TUint32 blockMask = iBlockSize - 1;
-	TUint32 start = (area.iBase + blockMask) & ~blockMask;
-	TUint32 end = (area.iBase + area.iSize) & ~blockMask;
-	if (start >= end)
-		return KErrNotSupported;
-	area.iBase = start;
-	area.iSize = end - start;
-	iArea = area;
-	Kern::Printf("NOR: %d blocks of %d KB at %08X", iArea.iSize / iBlockSize, iBlockSize >> 10, iArea.iBase);
-	return KErrNone;
+	TNorArea* next = iAreas;
+	for (TInt i = 0; i < count; ++i) {
+		TUint32 start = (areas[i].iBase + blockMask) & ~blockMask;
+		TUint32 end = (areas[i].iBase + areas[i].iSize) & ~blockMask;
+		if (start >= end)
+			continue;
+		TNorArea& area = *next++;
+		area.iBase = start;
+		area.iSize = end - start;
+		iSize += area.iSize;
+		Kern::Printf("NOR: %d blocks of %d KB at %08X", area.iSize / iBlockSize, iBlockSize >> 10, area.iBase);
+	}
+	return iSize > 0 ? KErrNone : KErrNotSupported;
 }
 
 TInt DMediaDriverNor::Request(TLocDrvRequest& aRequest) {
@@ -155,38 +167,57 @@ TInt DMediaDriverNor::Caps(TLocDrvRequest& aRequest) {
 	return KErrNone;
 }
 
-TBool DMediaDriverNor::IsInArea(TLocDrvRequest& aRequest) const {
-	if (iArea.iSize == 0)
+TBool DMediaDriverNor::IsInDrive(TLocDrvRequest& aRequest) const {
+	if (iSize == 0)
 		return EFalse;
-	return aRequest.Pos() >= 0 && aRequest.Length() >= 0 && aRequest.Pos() + aRequest.Length() <= iArea.iSize;
+	return aRequest.Pos() >= 0 && aRequest.Length() >= 0 && aRequest.Pos() + aRequest.Length() <= iSize;
+}
+
+// The address of a position in the drive. Shortens the length to what follows it in the same area
+TPhysAddr DMediaDriverNor::FindAddress(TInt aPos, TInt& aLength) const {
+	const TNorArea* area = iAreas;
+	while (aPos >= area->iSize) {
+		aPos -= area->iSize;
+		++area;
+	}
+	aLength = Min(aLength, area->iSize - aPos);
+	return area->iBase + aPos;
 }
 
 TInt DMediaDriverNor::Read(TLocDrvRequest& aRequest) {
-	if (!IsInArea(aRequest))
+	if (!IsInDrive(aRequest))
 		return KErrArgument;
-	TPhysAddr address = iArea.iBase + I64LOW(aRequest.Pos());
+	TInt pos = I64LOW(aRequest.Pos());
 	TInt length = I64LOW(aRequest.Length());
-	const TUint8* flash;
-	TInt r = Pmb8876Nor::ReadStart(address, length, flash);
-	if (r != KErrNone)
-		return r;
-	TPtrC8 data(flash, length);
-	r = aRequest.WriteRemote(&data, 0);
-	Pmb8876Nor::ReadStop(address, length);
-	return r;
+	for (TInt done = 0; done < length;) {
+		TInt chunk = length - done;
+		TPhysAddr address = FindAddress(pos + done, chunk);
+		const TUint8* flash;
+		TInt r = Pmb8876Nor::ReadStart(address, chunk, flash);
+		if (r != KErrNone)
+			return r;
+		TPtrC8 data(flash, chunk);
+		r = aRequest.WriteRemote(&data, done);
+		Pmb8876Nor::ReadStop(address, chunk);
+		if (r != KErrNone)
+			return r;
+		done += chunk;
+	}
+	return KErrNone;
 }
 
 TInt DMediaDriverNor::Write(TLocDrvRequest& aRequest) {
-	if (!IsInArea(aRequest) || ((aRequest.Pos() | aRequest.Length()) & (sizeof(TUint16) - 1)))
+	if (!IsInDrive(aRequest) || ((aRequest.Pos() | aRequest.Length()) & (sizeof(TUint16) - 1)))
 		return KErrArgument;
-	TPhysAddr address = iArea.iBase + I64LOW(aRequest.Pos());
+	TInt pos = I64LOW(aRequest.Pos());
 	TInt length = I64LOW(aRequest.Length());
 	for (TInt done = 0; done < length;) {
-		TInt chunk = Min(length - done, KNorCopySize - TInt((address + done) % KNorCopySize));
+		TInt chunk = Min(length - done, KNorCopySize - (pos + done) % KNorCopySize);
+		TPhysAddr address = FindAddress(pos + done, chunk);
 		TPtr8 data(iCopy, chunk);
 		TInt r = aRequest.ReadRemote(&data, done);
 		if (r == KErrNone)
-			r = Pmb8876Nor::Program(address + done, iCopy, chunk);
+			r = Pmb8876Nor::Program(address, iCopy, chunk);
 		if (r != KErrNone)
 			return r;
 		done += chunk;
@@ -195,9 +226,11 @@ TInt DMediaDriverNor::Write(TLocDrvRequest& aRequest) {
 }
 
 TInt DMediaDriverNor::Format(TLocDrvRequest& aRequest) {
-	if (!IsInArea(aRequest) || (I64LOW(aRequest.Pos()) % iBlockSize) != 0)
+	if (!IsInDrive(aRequest) || aRequest.Length() == 0 || (I64LOW(aRequest.Pos()) % iBlockSize) != 0)
 		return KErrArgument;
-	TInt r = Pmb8876Nor::Erase(iArea.iBase + I64LOW(aRequest.Pos()), iBlockSize);
+	TInt length = iBlockSize;
+	TPhysAddr address = FindAddress(I64LOW(aRequest.Pos()), length);
+	TInt r = Pmb8876Nor::Erase(address, length);
 	if (r != KErrNone)
 		return r;
 	aRequest.Length() = iBlockSize;

@@ -6,6 +6,7 @@
 _LIT(KNorLockName, "NorFlash");
 _LIT(KNorCommandLockName, "NorFlashCommand");
 const TInt KUsPerMs = 1000;
+const TUint32 KErasedWord = 0xFFFFFFFF;
 
 static TNorChip Chips[KMaxFlashChips];
 static TInt ChipCount;
@@ -155,6 +156,21 @@ EXPORT_C TInt Pmb8876Nor::Program(TPhysAddr aAddress, const TUint8* aData, TInt 
 	return NorError(status);
 }
 
+// A block whose erase was cut short can read as erased, so the chip has to confirm it. The check masks the interrupts
+// for about 3 ms, so it is only made for a block that reads as erased
+static TBool IsErased(TNorChip& aChip, const nor_block_t& aBlock) {
+	if (!aChip.iDie.can_check_blank)
+		return EFalse;
+	if (nor_sync_read_start(&aChip.iDie, aBlock.offset, aBlock.size) != NOR_STATUS_DONE)
+		return EFalse;
+	const volatile TUint32* word = reinterpret_cast<const volatile TUint32*>(aChip.iDie.base + aBlock.offset);
+	const volatile TUint32* end = word + aBlock.size / sizeof(TUint32);
+	while (word < end && *word == KErasedWord)
+		++word;
+	nor_sync_read_stop(&aChip.iDie, aBlock.offset, aBlock.size);
+	return word == end && nor_sync_blank_check(&aChip.iDie, &aBlock).status == NOR_STATUS_DONE;
+}
+
 EXPORT_C TInt Pmb8876Nor::Erase(TPhysAddr aAddress, TInt aSize) {
 	TNorChip* chip = FindChip(aAddress);
 	if (chip == NULL)
@@ -166,7 +182,8 @@ EXPORT_C TInt Pmb8876Nor::Erase(TPhysAddr aAddress, TInt aSize) {
 	while (status == NOR_STATUS_DONE && offset < end) {
 		nor_block_t block;
 		if (nor_get_block(&chip->iDie, offset, &block) && block.offset == offset && block.size <= end - offset) {
-			status = nor_sync_erase(&chip->iDie, &block).status;
+			if (!IsErased(*chip, block))
+				status = nor_sync_erase(&chip->iDie, &block).status;
 			offset += block.size;
 		} else {
 			status = NOR_STATUS_INVALID;
