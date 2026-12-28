@@ -1,5 +1,6 @@
 #include <kernel/kernel.h>
 #include <pmb8876.h>
+#include <pmb8876_clock_client.h>
 #include <pmb8876_dsp_rom.h>
 #include <audio.h>
 #include <siemens_board.h>
@@ -141,6 +142,13 @@ static const TInt KI2sPins[] = {
 };
 const TInt KI2sPinCount = sizeof(KI2sPins) / sizeof(TInt);
 static TUint32 TheSavedPins[KI2sPinCount];
+static RPmb8876IdleConstraint TheIdleConstraint;
+
+// The deep sleep stops the clock of a playing DSP
+static void UpdateIdleDepth() {
+	TBool active = ThePlaybackOpen || TheCaptureFlag || TheUpload;
+	TheIdleConstraint.SetMaxDepth(active ? EClockLight : EClockStandby);
+}
 
 static void AcquirePins() {
 	const TUint32 KInput = GPIO_IS_ALT0 | GPIO_PS_ALT | GPIO_DIR_IN | GPIO_PDPU_PULLUP | GPIO_ENAQ_ON;
@@ -627,7 +635,7 @@ EXPORT_C TInt Audio::ClosePlayback(TUint aChannel) {
 		if (TheRoute != EReceiverPcm || !(TheProfile->iTraits & EEarpieceOnAfe))
 			ReleasePins();
 		ThePlaybackOpen = EFalse;
-		Pmb8876Assp::SetClockActive(EClockDsp, TheUpload != NULL);
+		UpdateIdleDepth();
 	}
 	return r == KErrNone ? close : r;
 }
@@ -697,9 +705,9 @@ static TInt StartRecorder(TUint16 aMode, TUint16 aFlag, TAudioInput aInput) {
 	TInt r = SelectAudioProfile();
 	if (r != KErrNone)
 		return r;
-	Pmb8876Assp::SetClockActive(EClockDsp, ETrue);
 	TheCaptureInput = aInput;
 	TheCaptureFlag = aFlag;
+	UpdateIdleDepth();
 	TUint16 start[7] = { aMode };
 	r = CaptureScript(TAudioScript::EClose, NULL);
 	if (r == KErrNone)
@@ -775,8 +783,7 @@ EXPORT_C TInt Audio::CloseCapture() {
 	TInt close = ThePlaybackOpen ? KErrNone : CaptureScript(TAudioScript::EClose, NULL);
 	DSP_COM_CLEAR = TheCaptureFlag;
 	TheCaptureFlag = 0;
-	if (!ThePlaybackOpen)
-		Pmb8876Assp::SetClockActive(EClockDsp, EFalse);
+	UpdateIdleDepth();
 	return r == KErrNone ? close : r;
 }
 
@@ -840,8 +847,8 @@ static TInt OpenRoute(TPlaybackRoute aRoute, TUint8 aRate, TInt aVolume = -1) {
 		AcquirePins();
 	DSP_COM_CLEAR = KPcmFlag[0] | KPcmFlag[1] | KDspMidiFlag;
 	TheOutputRate = aRate;
-	Pmb8876Assp::SetClockActive(EClockDsp, ETrue);
 	ThePlaybackOpen = ETrue;
+	UpdateIdleDepth();
 	ThePcm[0].iRateSelector = aRate;
 	ThePcm[0].iOpen = ETrue;
 	ThePcm[0].iGainQ15 = KAudioUnityGainQ15;
@@ -949,7 +956,7 @@ EXPORT_C TInt Audio::OpenHandsetSpeech() {
 	ThePlaybackOpen = ETrue;
 	if (!(TheProfile->iTraits & EEarpieceOnAfe))
 		AcquirePins();
-	Pmb8876Assp::SetClockActive(EClockDsp, ETrue);
+	UpdateIdleDepth();
 	r = RunScript(TAudioScript::EOpen);
 	TUint receiveJob = headset ? KSpeechToneJob : 0x4004;
 	if (r == KErrNone && (TheJobs.UpdateSelector(0x201c) < 0 || TheJobs.UpdateSelector(receiveJob) < 0))
@@ -967,7 +974,7 @@ EXPORT_C TInt Audio::CloseHandsetSpeech() {
 	if (!(TheProfile->iTraits & EEarpieceOnAfe))
 		ReleasePins();
 	ThePlaybackOpen = EFalse;
-	Pmb8876Assp::SetClockActive(EClockDsp, EFalse);
+	UpdateIdleDepth();
 	return capture != KErrNone ? capture : r;
 }
 
@@ -1238,7 +1245,7 @@ void TMidiUpload::Advance(TAny* aSelf) {
 		TheBankState = EBankFailed;
 	TAudioOpened complete = upload->iComplete;
 	TheUpload = NULL;
-	Pmb8876Assp::SetClockActive(EClockDsp, ThePlaybackOpen);
+	UpdateIdleDepth();
 	delete upload;
 	complete(r);
 }
@@ -1266,13 +1273,13 @@ TInt DspLoadMidiBank(TDfcQue* aQueue, void (*aComplete)(TInt)) {
 	TheUpload = new TMidiUpload(aQueue, aComplete);
 	if (!TheUpload)
 		return KErrNoMemory;
-	Pmb8876Assp::SetClockActive(EClockDsp, ETrue);
+	UpdateIdleDepth();
 	r = TheUpload->Submit();
 	if (r != KRequestPending) {
 		TheBankState = EBankFailed;
 		delete TheUpload;
 		TheUpload = NULL;
-		Pmb8876Assp::SetClockActive(EClockDsp, ThePlaybackOpen);
+		UpdateIdleDepth();
 	}
 	return r;
 }

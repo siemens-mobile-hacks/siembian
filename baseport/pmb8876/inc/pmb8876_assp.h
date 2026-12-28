@@ -7,18 +7,6 @@
 
 class NTimerQ;
 
-enum TPmb8876Clock {
-	EClockDsp = 1u << 0,
-	EClockCamif = 1u << 12,
-	EClockDif = 1u << 13,
-	EClockMmc = 1u << 16,
-	EClockI2c = 1u << 19,
-	EClockSim = 1u << 20,
-	EClockUsart0 = 1u << 22,
-	EClockUsart1 = 1u << 23,
-	EClockL1 = 1u << 30
-};
-
 struct TAdcStep {
 	TUint32 iControl;
 	TInt iSettleNs;
@@ -40,7 +28,8 @@ public:
 	IMPORT_C static TUint CpuClockInKHz();
 	IMPORT_C static TInt ClockSnapshot(TClockNodeInfo* aNodes, TInt& aCount);
 	IMPORT_C static const TPmb8876BootData& BootData();
-	IMPORT_C static void SetClockActive(TPmb8876Clock aClock, TBool aActive);
+	// Lets the next idle period use the deep sleep once
+	IMPORT_C static void AllowDeepSleep();
 	IMPORT_C static TInt ClaimDebugUart();
 	IMPORT_C static void ReleaseDebugUart();
 	IMPORT_C static TInt MeasureAdcSequence(const TAdcStep* aSteps, TInt aCount);

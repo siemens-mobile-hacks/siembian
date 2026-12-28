@@ -191,7 +191,7 @@ void SiemensBoard::CorrectWatchdog(TUint32 aElapsedUs, TInt aFrames) {
 
 void SiemensBoard::MsTick() {
 	// This variant has no GSM L1 scheduler. Grant one attempt per serviced TPU frame.
-	SetClockActive(EClockL1, EFalse);
+	AllowDeepSleep();
 	if (!iWatchdog.Due(STM_TIM0))
 		return;
 	if (iWatchdog.iMode == TPmWadog::ERestart && !PinIsHigh(KPmWadogPinGpio)) {

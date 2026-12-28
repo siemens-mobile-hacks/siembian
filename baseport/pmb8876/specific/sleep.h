@@ -1,7 +1,6 @@
 #ifndef PMB8876_SLEEP_H
 #define PMB8876_SLEEP_H
 
-const TUint32 KDeepSleepMask = 0x7FFFF175;
 const TInt KMaxSleepFrames = 541;
 const TInt KMinSleepFrames = 8;
 

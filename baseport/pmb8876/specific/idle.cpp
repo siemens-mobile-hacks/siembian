@@ -11,18 +11,12 @@ enum TSleepState {
 extern "C" const TUint8 LightSleepEnd[];
 static void (*LightSleep)() = Pmb8876WaitForInterrupt;
 
-static TUint32 ActiveClocks;
+static TBool DeepSleepAllowed;
 static TSleepState SleepState;
 static TInt CalibrationFailures;
 
-EXPORT_C void Pmb8876Assp::SetClockActive(TPmb8876Clock aClock, TBool aActive) {
-	TInt irq = NKern::DisableAllInterrupts();
-	if (aActive) {
-		ActiveClocks |= aClock;
-	} else {
-		ActiveClocks &= ~aClock;
-	}
-	NKern::RestoreInterrupts(irq);
+EXPORT_C void Pmb8876Assp::AllowDeepSleep() {
+	DeepSleepAllowed = ETrue;
 }
 
 static void WakeIsr(TAny* /*aPtr*/) {
@@ -55,7 +49,6 @@ void Pmb8876SleepInit() {
 }
 
 EXPORT_C void Pmb8876Assp::InitSleep() {
-	SetClockActive(EClockL1, ETrue);
 	SCU_CLC = 2 << MOD_CLC_RMC_SHIFT;
 	SCCU_SLPCTRL = SCCU_SLPCTRL_HWACTDI;
 	SCCU_HWWAKEUP = (1u << 16) | SCCU_HWWAKEUP_RTC_EN | SCCU_HWWAKEUP_KPD_EN | SCCU_HWWAKEUP_SIM_EN;
@@ -109,19 +102,20 @@ static TInt SleepFrames(TInt aRequest) {
 EXPORT_C void Pmb8876Assp::Idle() {
 	TInt irq = NKern::DisableAllInterrupts();
 	TUint32 start = STM_TIM0;
-	TUint32 clocks = ActiveClocks;
+	TBool deepSleepAllowed = DeepSleepAllowed;
 	TClockSleepDepth depth = Pmb8876ClockSleepDepth();
 	if (SleepState == ESleepReady)
-		ActiveClocks |= EClockL1;
+		DeepSleepAllowed = EFalse;
 
 	TInt frames = 0;
-	if (depth == EClockWfi || DMAC_EN_CHAN || (clocks & EClockCamif)) {
+	if (depth == EClockWfi || DMAC_EN_CHAN) {
 		Pmb8876WaitForInterrupt();
 	} else if (SleepState != ESleepReady) {
 		if (SleepState == ESleepCalibrating)
 			CheckCalibration();
 		LightSleep();
-	} else if (depth == EClockLight || (clocks & KDeepSleepMask) || Pmb8876Usart0Active() || (VIC_IRQ_CON & VIC_IRQ_CON_PRIORITY)) {
+	} else if (depth == EClockLight || !deepSleepAllowed || Pmb8876Usart0Active() ||
+			(VIC_IRQ_CON & VIC_IRQ_CON_PRIORITY)) {
 		LightSleep();
 	} else {
 		TUint32 elapsed = 0;
