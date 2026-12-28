@@ -3,13 +3,14 @@
 
 // The ISI router of the modem model: requests from the ISC channels go to the kernel server of their resource, to
 // the channel that serves it, or get COMM_SERVICE_NOT_IDENTIFIED_RESP as from a modem without that service;
-// replies go to the channel that asked, indications to the channels subscribed to them. Everything runs in the
-// router's thread, in the order the requests came; the router mutex keeps a channel from closing while a frame is
-// handed to it.
+// replies go to the channel that asked, indications to the channels subscribed to them. The requests for one resource
+// run in one thread, in the order they came; the router mutex keeps a channel from closing while a frame is handed
+// to it.
 const TInt KIsiMaxServedResources = 16;
 const TInt KIsiMaxSubscriptions = 512;
 const TInt KIsiResources = 256;
 const TInt KIsiThreadPriority = 27;
+const TInt KTelephonyThreadPriority = 26;
 const TInt KUsbPhonetLinkObject = 0x2C;
 const TUint8 KPnDevHost = 0x00;
 const TUint8 KPnDevPc = 0x10;
@@ -17,6 +18,7 @@ const TUint8 KPnDevSos = 0x6C;
 const TUint8 KCommonMessage = 0xF0;
 const TUint8 KCommServiceNotIdentifiedResp = 0x01;
 _LIT(KIsiThreadName, "IsiRouter");
+_LIT(KTelephonyThreadName, "IsiTelephony");
 _LIT(KIsiMutexName, "IsiRouter");
 
 struct TIsiEndpointEntry {
@@ -33,6 +35,26 @@ struct TIsiSubscription {
 	TBool iInitialSent;
 };
 
+struct TIsiServerEntry {
+	MIsiServer* iServer;
+	TIsiThread iThread;
+};
+
+// The requests waiting for one thread
+class TIsiQueue {
+public:
+	explicit TIsiQueue(TDfcFn aHandler);
+	TInt Create(TInt aPriority, const TDesC& aName);
+	void Add(TIsiFrame* aFrame);
+	TIsiFrame* Take();
+	TDynamicDfcQue* iDfcQ;
+private:
+	TDfc iDfc;
+	NFastMutex iLock;
+	TIsiFrame* iHead;
+	TIsiFrame* iTail;
+};
+
 class DIsiRouter : public DBase {
 public:
 	DIsiRouter();
@@ -47,8 +69,9 @@ public:
 	void NotIdentified(const TIsiFrame& aRequest);
 	void Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData, TIsiDelivery aDelivery);
 private:
-	static void RequestDfc(TAny* aRouter);
-	void HandleRequests();
+	static void RouteRequests(TAny* aQueue);
+	static void HandleTelephony(TAny* aQueue);
+	void HandleRequest(TIsiFrame* aRequest);
 	void Route(TIsiFrame* aRequest);
 	void SendToComputer(TIsiFrame* aFrame);
 	TIsiEndpointEntry* FindSession(MIsiEndpoint* aEndpoint);
@@ -57,14 +80,11 @@ private:
 	void Lock();
 	void Unlock();
 public:
-	MIsiServer* iServers[KIsiResources];
-	TDynamicDfcQue* iDfcQ;
+	TIsiServerEntry iServers[KIsiResources];
+	TIsiQueue iRequests;
+	TIsiQueue iTelephony;
 private:
 	DMutex* iMutex;
-	TDfc iRequestDfc;
-	NFastMutex iQueueLock;
-	TIsiFrame* iRequestHead;
-	TIsiFrame* iRequestTail;
 	TIsiEndpointEntry iEndpoints[KIsiMaxEndpoints];
 	TIsiSubscription iSubscriptions[KIsiMaxSubscriptions];
 	TInt iSubscriptionCount;
@@ -93,19 +113,54 @@ static void SetLength(TIsiFrame& aFrame) {
 	aFrame.iData[EIsiLength + 1] = rest >> 8;
 }
 
+TIsiQueue::TIsiQueue(TDfcFn aHandler)
+	: iDfc(aHandler, this, 0) {
+}
+
+TInt TIsiQueue::Create(TInt aPriority, const TDesC& aName) {
+	TInt r = Kern::DynamicDfcQCreate(iDfcQ, aPriority, aName);
+	if (r != KErrNone)
+		return r;
+	iDfc.SetDfcQ(iDfcQ);
+	return KErrNone;
+}
+
+void TIsiQueue::Add(TIsiFrame* aFrame) {
+	aFrame->iNext = NULL;
+	NKern::FMWait(&iLock);
+	if (iTail != NULL)
+		iTail->iNext = aFrame;
+	else
+		iHead = aFrame;
+	iTail = aFrame;
+	NKern::FMSignal(&iLock);
+	iDfc.Enque();
+}
+
+TIsiFrame* TIsiQueue::Take() {
+	NKern::FMWait(&iLock);
+	TIsiFrame* frame = iHead;
+	if (frame != NULL) {
+		iHead = frame->iNext;
+		if (iHead == NULL)
+			iTail = NULL;
+	}
+	NKern::FMSignal(&iLock);
+	return frame;
+}
+
 DIsiRouter::DIsiRouter()
-	: iRequestDfc(RequestDfc, this, 0) {
+	: iRequests(RouteRequests), iTelephony(HandleTelephony) {
 }
 
 TInt DIsiRouter::Create() {
 	TInt r = Kern::MutexCreate(iMutex, KIsiMutexName, KMutexOrdGeneral0);
 	if (r != KErrNone)
 		return r;
-	r = Kern::DynamicDfcQCreate(iDfcQ, KIsiThreadPriority, KIsiThreadName);
+	r = iRequests.Create(KIsiThreadPriority, KIsiThreadName);
 	if (r != KErrNone)
 		return r;
-	iRequestDfc.SetDfcQ(iDfcQ);
-	return KErrNone;
+	return iTelephony.Create(KTelephonyThreadPriority, KTelephonyThreadName);
 }
 
 void DIsiRouter::Lock() {
@@ -161,8 +216,8 @@ void DIsiRouter::Detach(MIsiEndpoint* aEndpoint) {
 			TUint session = iEndpoints[i].iSession;
 			if (session) {
 				for (TInt resource = 0; resource < KIsiResources; ++resource) {
-					if (iServers[resource])
-						iServers[resource]->SessionClosed(session);
+					if (iServers[resource].iServer)
+						iServers[resource].iServer->SessionClosed(session);
 				}
 			}
 			iEndpoints[i].iEndpoint = NULL;
@@ -227,7 +282,6 @@ TInt DIsiRouter::Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame) {
 	TIsiFrame* frame = NewFrame();
 	if (frame == NULL)
 		return KErrNoMemory;
-	frame->iNext = NULL;
 	frame->iLength = aFrame.Length();
 	memcpy(frame->iData, aFrame.Ptr(), frame->iLength);
 	frame->iSender.iDevice = aFrame[EIsiSenderDevice];
@@ -245,36 +299,24 @@ TInt DIsiRouter::Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame) {
 	frame->iSender.iSession = sender->iSession;
 	frame->iSender.iProcess = Kern::CurrentProcess().iId;
 	frame->iData[EIsiSenderObject] = sender->iObject;
-	NKern::FMWait(&iQueueLock);
-	if (iRequestTail != NULL)
-		iRequestTail->iNext = frame;
-	else
-		iRequestHead = frame;
-	iRequestTail = frame;
-	NKern::FMSignal(&iQueueLock);
 	Unlock();
-	iRequestDfc.Enque();
+	iRequests.Add(frame);
 	return KErrNone;
 }
 
-void DIsiRouter::RequestDfc(TAny* aRouter) {
-	static_cast<DIsiRouter*>(aRouter)->HandleRequests();
+void DIsiRouter::RouteRequests(TAny* aQueue) {
+	while (TIsiFrame* request = static_cast<TIsiQueue*>(aQueue)->Take())
+		TheIsiRouter->Route(request);
 }
 
-void DIsiRouter::HandleRequests() {
-	for (;;) {
-		NKern::FMWait(&iQueueLock);
-		TIsiFrame* request = iRequestHead;
-		if (request != NULL) {
-			iRequestHead = request->iNext;
-			if (iRequestHead == NULL)
-				iRequestTail = NULL;
-		}
-		NKern::FMSignal(&iQueueLock);
-		if (request == NULL)
-			return;
-		Route(request);
-	}
+void DIsiRouter::HandleTelephony(TAny* aQueue) {
+	while (TIsiFrame* request = static_cast<TIsiQueue*>(aQueue)->Take())
+		TheIsiRouter->HandleRequest(request);
+}
+
+void DIsiRouter::HandleRequest(TIsiFrame* aRequest) {
+	iServers[aRequest->iData[EIsiResource]].iServer->HandleRequest(*aRequest);
+	FreeFrame(aRequest);
 }
 
 void DIsiRouter::Route(TIsiFrame* aRequest) {
@@ -283,9 +325,12 @@ void DIsiRouter::Route(TIsiFrame* aRequest) {
 		return;
 	}
 	TUint8 resource = aRequest->iData[EIsiResource];
-	if (iServers[resource] != NULL) {
-		iServers[resource]->HandleRequest(*aRequest);
-		FreeFrame(aRequest);
+	if (iServers[resource].iServer != NULL) {
+		if (iServers[resource].iThread == EIsiTelephonyThread) {
+			iTelephony.Add(aRequest);
+		} else {
+			HandleRequest(aRequest);
+		}
 		return;
 	}
 	Lock();
@@ -420,8 +465,9 @@ TInt IsiRouter::Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame) {
 	return TheIsiRouter->Send(aEndpoint, aFrame);
 }
 
-void IsiRouter::Register(TUint8 aResource, MIsiServer* aServer) {
-	TheIsiRouter->iServers[aResource] = aServer;
+void IsiRouter::Register(TUint8 aResource, MIsiServer* aServer, TIsiThread aThread) {
+	TheIsiRouter->iServers[aResource].iThread = aThread;
+	TheIsiRouter->iServers[aResource].iServer = aServer;
 }
 
 TBool IsiRouter::Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData, TIsiCommit aCommit) {
@@ -440,8 +486,8 @@ void IsiRouter::NotIdentified(const TIsiFrame& aRequest) {
 	TheIsiRouter->NotIdentified(aRequest);
 }
 
-TDfcQue* IsiRouter::DfcQ() {
-	return TheIsiRouter->iDfcQ;
+TDfcQue* IsiRouter::DfcQ(TIsiThread aThread) {
+	return aThread == EIsiTelephonyThread ? TheIsiRouter->iTelephony.iDfcQ : TheIsiRouter->iRequests.iDfcQ;
 }
 
 void IsiRouter::Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData, TIsiDelivery aDelivery) {

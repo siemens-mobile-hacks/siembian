@@ -96,6 +96,6 @@ TInt CallStart() {
 	DCallServer* server = new DCallServer;
 	if (!server)
 		return KErrNoMemory;
-	IsiRouter::Register(KResourceCall, server);
+	IsiRouter::Register(KResourceCall, server, EIsiTelephonyThread);
 	return KErrNone;
 }

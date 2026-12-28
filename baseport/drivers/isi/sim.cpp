@@ -230,17 +230,20 @@ const TInt KSimRequestCount = sizeof(KSimRequests) / sizeof(KSimRequests[0]);
 
 class DSimServer : public DBase, public MIsiServer {
 public:
-	DSimServer() : iSms(iCard), iRecovery(Recover, this, IsiRouter::DfcQ(), 1),
-		iRouteReleased(ResumeRecovery, this, IsiRouter::DfcQ(), 1),
-		iSearchDfc(SearchDfc, this, IsiRouter::DfcQ(), 0) {}
+	DSimServer() : iSms(iCard), iStart(OpenCard, this, IsiRouter::DfcQ(EIsiTelephonyThread), 1),
+		iRecovery(Recover, this, IsiRouter::DfcQ(EIsiTelephonyThread), 1),
+		iRouteReleased(ResumeRecovery, this, IsiRouter::DfcQ(EIsiTelephonyThread), 1),
+		iSearchDfc(SearchDfc, this, IsiRouter::DfcQ(EIsiTelephonyThread), 0) {}
 	virtual void HandleRequest(const TIsiFrame& aRequest);
 	virtual void SessionClosed(TUint aSession);
 	TSimCard iCard;
 	DSmsServer iSms;
+	TDfc iStart;
 	TDfc iRecovery;
 	TDfc iRouteReleased;
 private:
 	TBool iRecoveryDeferred;
+	static void OpenCard(TAny* aServer);
 	static void ResumeRecovery(TAny* aServer);
 	TDfc iSearchDfc;
 	TIsiFrame iSearch;
@@ -1369,15 +1372,21 @@ void DSimServer::HandleRequest(const TIsiFrame& aRequest) {
 	IsiRouter::NotIdentified(aRequest);
 }
 
+void DSimServer::OpenCard(TAny* aServer) {
+	DSimServer* server = static_cast<DSimServer*>(aServer);
+	server->iCard.Open(&server->iRecovery);
+	Kern::Printf("SIM: open %d pin %d", server->iCard.iResult, server->iCard.iPinRequired);
+}
+
+// The card opens before the first request of any telephony service: they share a queue with it
 TInt SimStart() {
 	TheSimServer = new DSimServer;
 	if (TheSimServer == NULL)
 		return KErrNoMemory;
-	TheSimServer->iCard.Open(&TheSimServer->iRecovery);
-	Kern::Printf("SIM: open %d pin %d", TheSimServer->iCard.iResult, TheSimServer->iCard.iPinRequired);
-	IsiRouter::Register(KResourceSim, TheSimServer);
-	IsiRouter::Register(KResourceSat, &TheSimServer->iSms.iToolkit);
-	IsiRouter::Register(KResourceSms, &TheSimServer->iSms);
-	IsiRouter::Register(KResourceSecurity, TheSimServer);
+	TheSimServer->iStart.Enque();
+	IsiRouter::Register(KResourceSim, TheSimServer, EIsiTelephonyThread);
+	IsiRouter::Register(KResourceSat, &TheSimServer->iSms.iToolkit, EIsiTelephonyThread);
+	IsiRouter::Register(KResourceSms, &TheSimServer->iSms, EIsiTelephonyThread);
+	IsiRouter::Register(KResourceSecurity, TheSimServer, EIsiTelephonyThread);
 	return InstallSimHistory();
 }

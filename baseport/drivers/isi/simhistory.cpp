@@ -105,7 +105,7 @@ TInt DSimHistoryChannel::DoCreate(TInt, const TDesC8*, const TVersion&) {
 		return KErrPermissionDenied;
 	iClient = &Kern::CurrentThread();
 	iClient->Open();
-	SetDfcQ(IsiRouter::DfcQ());
+	SetDfcQ(IsiRouter::DfcQ(EIsiTelephonyThread));
 	iMsgQ.Receive();
 	return KErrNone;
 }

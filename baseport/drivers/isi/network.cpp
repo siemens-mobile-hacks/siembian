@@ -119,7 +119,7 @@ TInt NetworkStart() {
 	DNetworkServer* server = new DNetworkServer;
 	if (server == NULL)
 		return KErrNoMemory;
-	IsiRouter::Register(KResourceNetwork, server);
-	IsiRouter::Register(KResourceGpds, server);
+	IsiRouter::Register(KResourceNetwork, server, EIsiTelephonyThread);
+	IsiRouter::Register(KResourceGpds, server, EIsiTelephonyThread);
 	return KErrNone;
 }

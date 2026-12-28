@@ -2,10 +2,10 @@
 #define PMB8876_SIM_ATR_H
 
 const TUint KSimErrors = SIM_STAT_OVRRUN | SIM_STAT_PARINT;
-const TUint32 KSimAtrStartUs = 1000000;
-const TUint32 KSimCardClockKHz = 3250;
-const TUint32 KSimAtrFormatUs = (9600u * 372 * 1000 + KSimCardClockKHz - 1) / KSimCardClockKHz;
-const TUint32 KSimAtrGapUs = 100000;
+const TInt KSimAtrStartMs = 1000;
+const TInt KSimCardClockKHz = 3250;
+const TInt KSimAtrFormatMs = (9600 * 372 + KSimCardClockKHz - 1) / KSimCardClockKHz;
+const TInt KSimAtrGapMs = 100;
 
 inline TInt SimAtrLength(const TUint8* aAtr, TInt aCount) {
 	if (!aCount)
@@ -46,26 +46,11 @@ inline TInt SimAtrResult(TInt aWait, TUint aStatus, const TUint8* aAtr, TInt aCo
 	return KErrNone;
 }
 
-class TSimAtrTimer {
-public:
-	explicit TSimAtrTimer(TUint32 aStart) : iStart(aStart), iReceived(0) {}
-
-	bool Expired(TUint32 aNow, TInt aCount) {
-		if (aCount != iReceived) {
-			iReceived = aCount;
-			iStart = aNow;
-		}
-		TUint32 elapsed = aNow - iStart;
-		if (!aCount)
-			return elapsed >= KSimAtrStartUs;
-		if (aCount == 1)
-			return elapsed >= KSimAtrFormatUs;
-		return elapsed >= KSimAtrGapUs;
-	}
-
-private:
-	TUint32 iStart;
-	TInt iReceived;
-};
+// The longest wait for the next character after aCount received ones
+inline TInt SimAtrTimeoutMs(TInt aCount) {
+	if (!aCount)
+		return KSimAtrStartMs;
+	return aCount == 1 ? KSimAtrFormatMs : KSimAtrGapMs;
+}
 
 #endif

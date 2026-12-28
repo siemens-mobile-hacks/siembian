@@ -47,7 +47,13 @@ public:
 	virtual TBool CanQueue(TInt aLimit) = 0;
 };
 
-// The modem side for one resource, run in the router's thread; IsiRouter::DfcQ runs its timers in the same thread
+// The telephony services wait for the SIM card, so they have their own thread: the router's thread also refills audio
+enum TIsiThread {
+	EIsiRouterThread,
+	EIsiTelephonyThread
+};
+
+// The modem side for one resource, run in the thread given to Register; IsiRouter::DfcQ runs its timers in that thread
 class MIsiServer {
 public:
 	virtual void HandleRequest(const TIsiFrame& aRequest) = 0;
@@ -70,7 +76,7 @@ public:
 	static void Detach(MIsiEndpoint* aEndpoint);
 	static TInt Subscribe(MIsiEndpoint* aEndpoint, const TDesC8& aIndications);
 	static TInt Send(MIsiEndpoint* aEndpoint, const TDesC8& aFrame);
-	static void Register(TUint8 aResource, MIsiServer* aServer);
+	static void Register(TUint8 aResource, MIsiServer* aServer, TIsiThread aThread = EIsiRouterThread);
 	// Commit runs under the router mutex after session validation, before waking the receiver.
 	static TBool Reply(const TIsiFrame& aRequest, TUint8 aMessage, const TDesC8& aData, TIsiCommit aCommit = NULL);
 	static TBool NotifySender(const TIsiFrame& aRequest, TUint8 aResource, TUint8 aTransaction, TUint8 aMessage, const TDesC8& aData, TInt aQueueLimit = 0);
@@ -78,7 +84,7 @@ public:
 	static void Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData, TIsiDelivery aDelivery = EIsiEveryEvent);
 	static TBool IsAttached(const TIsiFrame& aRequest);
 	static void Free(TIsiFrame* aFrame);
-	static TDfcQue* DfcQ();
+	static TDfcQue* DfcQ(TIsiThread aThread = EIsiRouterThread);
 };
 
 // The ISC channel devices and the servers of the modem model, started with the router
