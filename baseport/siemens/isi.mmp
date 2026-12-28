@@ -7,8 +7,6 @@ romtarget			isi.dll
 linkas				isi.dll
 
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
-SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
-SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 userinclude ../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/include/kernel
 sourcepath ../../symbian/oss.FCL.sf.os.kernelhwsrv/kernel/eka/kernel
 source sha256.cpp

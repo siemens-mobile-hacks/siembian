@@ -1,8 +1,8 @@
 #include <kernel/kernel.h>
-#include <pmb8876_dsp.h>
+#include <audio_hal.h>
 #include <siemens_eeprom.h>
 #include <pasic.h>
-#include "sound_hal.h"
+#include "dsp_audio.h"
 
 struct TClickSettings {
 	TUint8 iGain;
@@ -41,7 +41,7 @@ static void ReadClickSettings() {
 static TInt SoundHal(TAny* /*aPtr*/, TInt aFunction, TAny* aValue, TAny* /*a2*/) {
 	TInt result;
 	switch (aFunction) {
-		case KSoundHalSpeakerRateHz:
+		case KAudioHalSpeakerRateHz:
 			return DspSpeakerRateHz();
 		case ESoundHalSetKeyClickEnabled:
 		case ESoundHalSetKeyClickOverridden:
@@ -87,7 +87,7 @@ DECLARE_STANDARD_EXTENSION() {
 	TInt r = Kern::AddHalEntry(EHalGroupSound, SoundHal, NULL);
 	if (r != KErrNone)
 		return r;
-	r = DspInit();
+	r = Pmb8876Dsp::Start(KDspPrograms, KDspProgramCount, DspDispatchAudio);
 	if (r != KErrNone)
 		Kern::RemoveHalEntry(EHalGroupSound);
 	return r;

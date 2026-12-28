@@ -1,4 +1,4 @@
-#include <pmb8876_dsp.h>
+#include <audio.h>
 #include "isi.h"
 #include "tone.h"
 
@@ -214,7 +214,7 @@ void TTone::SetVolume(TInt aVolume) {
 }
 
 TInt TTone::Apply() const {
-	return Pmb8876Dsp::SetTone(iFrequency[0], iFrequency[1], 0, iGainQ15);
+	return Audio::SetTone(iFrequency[0], iFrequency[1], 0, iGainQ15);
 }
 
 TInt TTone::DurationMs() const {

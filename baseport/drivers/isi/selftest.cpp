@@ -1,6 +1,6 @@
 #include <battery.h>
 #include <identity.h>
-#include <pmb8876_dsp.h>
+#include <audio.h>
 #include "isi.h"
 
 const TUint8 KResourceSelfTest = 0x35;
@@ -41,15 +41,14 @@ void DSelfTestServer::HandleRequest(const TIsiFrame& aRequest) {
 		result = battery.iMilliVolts > 0 && battery.iCapacity >= 0 && battery.iCapacity <= 100 ? KErrNone : KErrCorrupt;
 		response = ESelfTestEpocResp;
 	} else if (resource == KResourceSelfTest && message == ESelfTestStatusReq && group == 1) {
-		TPmb8876DspVersion version;
-		result = Pmb8876Dsp::GetVersion(version);
+		result = Audio::CheckRuntime();
 		response = ESelfTestStatusResp;
 	} else if (resource == KResourceSelfTest && message == ESelfTestStatusReq && group == 4) {
 		TBuf8<15> imei;
 		result = DeviceIdentity::GetImei(imei);
 		response = ESelfTestStatusResp;
 	} else if (resource == KResourceSelfTest && message == ESelfTestReq && group == 2) {
-		result = Pmb8876Dsp::CheckRuntime();
+		result = Audio::CheckRuntime();
 		response = ESelfTestResp;
 	} else {
 		IsiRouter::NotIdentified(aRequest);

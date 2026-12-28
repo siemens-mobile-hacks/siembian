@@ -1,6 +1,6 @@
 #include <kernel/kern_priv.h>
 #include <platform.h>
-#include <pmb8876_dsp.h>
+#include <audio.h>
 #include "mdaif.h"
 
 _LIT(KMdaifName, "MdaifDriver");
@@ -45,7 +45,7 @@ TInt DMdaifChannel::DoCreate(TInt, const TDesC8*, const TVersion& aVersion) {
 		return KErrPermissionDenied;
 	if (!iDevice->QueryVersionSupported(aVersion))
 		return KErrNotSupported;
-	TInt r = Pmb8876Dsp::CheckRuntime();
+	TInt r = Audio::CheckRuntime();
 	if (r != KErrNone)
 		return r;
 	r = DSharedIoBuffer::New(iBuffers, Kern::RoundToPageSize(KMdaifBufferSize * KMdaifBufferCount), EMapAttrUserRw);

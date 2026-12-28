@@ -2,7 +2,7 @@
 #include "../isi/tone_protocol.h"
 #include <e32svr.h>
 #include <u32hal.h>
-#include "../../siemens/dsp/sound_hal.h"
+#include "../inc/audio_hal.h"
 
 __ASSERT_COMPILE(KMaxVolume == KSimbaToneMaxVolume);
 const TInt KSequenceOffset = 40;
@@ -165,7 +165,7 @@ void CToneJob::StartL(TRequestStatus& aStatus, TInt aVolume) {
 
 void CToneJob::OpenL(TRequestStatus& aStatus) {
 	iIsc.AttachL(KSimbaToneChannel);
-	iStandalone = UserSvr::HalFunction(EHalGroupSound, KSoundHalSpeakerRateHz, NULL, NULL) <= 0;
+	iStandalone = UserSvr::HalFunction(EHalGroupSound, KAudioHalSpeakerRateHz, NULL, NULL) <= 0;
 	if (iStandalone) {
 		iState = EOpen;
 		iIsc.ReceiveL(aStatus, &KOpen());
@@ -237,7 +237,7 @@ TBool CToneJob::ContinueL(TRequestStatus& aStatus) {
 			}
 			break;
 		case EPlaying: {
-			if (!iStandalone || UserSvr::HalFunction(EHalGroupSound, KSoundHalSpeakerRateHz, NULL, NULL) > 0)
+			if (!iStandalone || UserSvr::HalFunction(EHalGroupSound, KAudioHalSpeakerRateHz, NULL, NULL) > 0)
 				return EFalse;
 			TBuf8<28> packet(KEnable);
 			packet[21] = 0;

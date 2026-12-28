@@ -4,7 +4,7 @@
 target				aamdaifdriver.ldd
 targettype			ldd
 
-SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			../drivers/s60mdaif
 source				aamdaifdriver.cpp
 

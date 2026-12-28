@@ -5,7 +5,7 @@
 #include "resample.h"
 #include <e32svr.h>
 #include <u32hal.h>
-#include "../../siemens/dsp/sound_hal.h"
+#include "../inc/audio_hal.h"
 
 using namespace Pcm;
 
@@ -608,7 +608,7 @@ void CMixer::ConfigureL(CSource* aSource, TInt aRate) {
 	iSources.AppendL(aSource);
 	if (iSources.Count() == 1) {
 		iRoomDirty = ETrue;
-		TInt rate = UserSvr::HalFunction(EHalGroupSound, KSoundHalSpeakerRateHz, NULL, NULL);
+		TInt rate = UserSvr::HalFunction(EHalGroupSound, KAudioHalSpeakerRateHz, NULL, NULL);
 		if (rate == 44100 || rate == 48000) {
 			iRate = rate == 44100 ? ERate44100 : ERate48000;
 		} else {

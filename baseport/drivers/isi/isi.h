@@ -3,7 +3,7 @@
 
 #include <kernel/kernel.h>
 #include <accessory.h>
-#include <pmb8876_dsp.h>
+#include <audio.h>
 
 // ISI messages between the S60 user side and the modem as the ISC channels carry them (Nokia ISA frame):
 // [0] media, [1] receiver device, [2] sender device, [3] resource, [4..5] length of the rest after byte 5 (little-endian
@@ -102,7 +102,7 @@ TInt MdaifStart();
 TInt MdaifSetHandsetSpeech(TBool aActive);
 TBool MdaifUsesReceiver(TUint aSession);
 void AudioAccessoryChanged(TWiredAccessory aAccessory);
-void MdaifRoutesChanged(TDspMediaOutput aOutput, TDspCaptureInput aInput);
+void MdaifRoutesChanged(TAudioOutput aOutput, TAudioInput aInput);
 TInt SimStart();
 TBool SimIsPresent();
 const TDesC8& SimEmergencyNumbers();

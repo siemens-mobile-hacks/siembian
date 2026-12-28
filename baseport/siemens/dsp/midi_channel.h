@@ -54,8 +54,12 @@ enum TMidiChannelControl {
 };
 
 #ifdef __KERNEL_MODE__
+const TInt KDspMidiFrameWords = 256;
+
 TInt DspRestartAudio();
+TInt DspLoadMidiBank(TDfcQue* aQueue, void (*aComplete)(TInt));
 TInt DspOpenMidi(void (*aOpened)(TInt), TInt aVolume);
+TInt DspWriteMidi(const TUint16* aFrame, TDfc* aReady);
 TBool DspMidiVoiceGain();
 TInt DspMidiRateHz();
 TBool DspRecoverMidiIrq();

@@ -79,7 +79,7 @@ struct TMediaSettings {
 
 class DAudioServer : public DBase, public MIsiServer {
 public:
-	void SelectRoutes(TDspMediaOutput aOutput, TDspCaptureInput aInput);
+	void SelectRoutes(TAudioOutput aOutput, TAudioInput aInput);
 	virtual void HandleRequest(const TIsiFrame& aRequest);
 private:
 	void ReadParameter(const TIsiFrame& aRequest);
@@ -87,13 +87,13 @@ private:
 	TBool WriteParameters(const TIsiFrame& aRequest, const TAudioSession& aSession);
 	TAudioSession iSessions[KIsiMaxEndpoints];
 	TUint16 iValues[KValueCount];
-	TDspMediaOutput iOutput;
-	TMediaSettings iMedia[EDspMediaOutputCount];
+	TAudioOutput iOutput;
+	TMediaSettings iMedia[EAudioOutputCount];
 };
 
 static DAudioServer* TheAudioServer;
 
-void DAudioServer::SelectRoutes(TDspMediaOutput aOutput, TDspCaptureInput aInput) {
+void DAudioServer::SelectRoutes(TAudioOutput aOutput, TAudioInput aInput) {
 	if (aOutput == iOutput)
 		return;
 	iMedia[iOutput].iVolume = iValues[ESpeakerVolume];
@@ -101,23 +101,23 @@ void DAudioServer::SelectRoutes(TDspMediaOutput aOutput, TDspCaptureInput aInput
 	iOutput = aOutput;
 	iValues[ESpeakerVolume] = iMedia[iOutput].iVolume;
 	iValues[EOutputEnabled] = iMedia[iOutput].iEnabled;
-	Pmb8876Dsp::SetMediaOutput(iOutput);
+	Audio::SetOutput(iOutput);
 	MdaifRoutesChanged(iOutput, aInput);
 }
 
 void AudioAccessoryChanged(TWiredAccessory aAccessory) {
 	switch (aAccessory) {
 		case EWiredMono:
-			TheAudioServer->SelectRoutes(EDspMonoHeadset, EDspMonoHeadsetMic);
+			TheAudioServer->SelectRoutes(EAudioMonoHeadset, EAudioMonoHeadsetMic);
 			break;
 		case EWiredMusic:
-			TheAudioServer->SelectRoutes(EDspMusicCable, EDspInternalMic);
+			TheAudioServer->SelectRoutes(EAudioMusicCable, EAudioInternalMic);
 			break;
 		case EWiredStereo:
-			TheAudioServer->SelectRoutes(EDspStereoHeadset, EDspStereoHeadsetMic);
+			TheAudioServer->SelectRoutes(EAudioStereoHeadset, EAudioStereoHeadsetMic);
 			break;
 		default:
-			TheAudioServer->SelectRoutes(EDspLoudspeaker, EDspInternalMic);
+			TheAudioServer->SelectRoutes(EAudioLoudspeaker, EAudioInternalMic);
 			break;
 	}
 }
@@ -141,7 +141,7 @@ TBool DAudioServer::ApplyParameters(const TUint16* aValues) {
 		aValues[EOutputEnabled] != iValues[EOutputEnabled] || aValues[KReceiverEnabled] != iValues[KReceiverEnabled]) {
 		TInt speaker = aValues[EOutputEnabled] ? (aValues[ESpeakerVolume] * 15 + 5) / 10 : 0;
 		TInt receiver = aValues[KReceiverEnabled] ? ((aValues[EReceiverVolume] + 1) * 15 + 5) / 10 : 0;
-		if (Pmb8876Dsp::SetPlaybackVolume(speaker, receiver) != KErrNone)
+		if (Audio::SetPlaybackVolume(speaker, receiver) != KErrNone)
 			return EFalse;
 	}
 	memcpy(iValues, aValues, sizeof(iValues));

@@ -1,5 +1,5 @@
 #include <kernel/kern_priv.h>
-#include <pmb8876_dsp.h>
+#include <audio.h>
 #include "midi.h"
 #include "midi_channel.h"
 
@@ -287,7 +287,7 @@ TInt DMidiChannel::Play(TRequestStatus* aStatus, const TAny* aEvents, const TAny
 			return r;
 	}
 	if (!TheBankPending) {
-		TInt r = Pmb8876Dsp::LoadMidiBank(TheQueue, BankReady);
+		TInt r = DspLoadMidiBank(TheQueue, BankReady);
 		if (r != KErrNone && r != KRequestPending)
 			return r;
 		TheBankPending = r == KRequestPending;
@@ -504,7 +504,7 @@ void DMidiChannel::Refill(TAny* aSelf) {
 		r = player.Fill();
 	}
 	if (r == KErrNone)
-		r = Pmb8876Dsp::WriteMidi(player.iFrame, &player.iReady);
+		r = DspWriteMidi(player.iFrame, &player.iReady);
 	if (r == KErrNone)
 		r = player.iTimer.OneShot(NKern::TimerTicks(100), player.iTimeout);
 	if (r != KErrNone)
@@ -527,7 +527,7 @@ void DMidiChannel::Finish(TInt aResult) {
 	iTimer.Cancel();
 	iTimeout.Cancel();
 	if (iOpen) {
-		TInt r = Pmb8876Dsp::ClosePlayback(Pmb8876Dsp::IsMidiChannel(1) ? 1 : 0);
+		TInt r = Audio::ClosePlayback(Audio::IsMidiChannel(1) ? 1 : 0);
 		if (aResult == KErrNone)
 			aResult = r;
 		iOpen = EFalse;

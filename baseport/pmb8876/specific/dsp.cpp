@@ -3,6 +3,7 @@
 #include <pmb8876.h>
 #include <pmb8876_clock_client.h>
 #include <pmb8876_dsp.h>
+#include <pmb8876_dsp_rom.h>
 #ifdef DSP_JTAB_MODULES
 #include "dsp_module.h"
 #endif
@@ -12,7 +13,6 @@ const TInt KSharedWords = 0x600;
 const TUint16 KReadData = 33;
 const TInt KResult = 0x200;
 const TInt KPipe = 5;
-const TUint16 KDspSharedBase = 0xd000;
 const TUint16 KPipeResultAddress = KDspSharedBase + KPipe + 2;
 const TUint KWaitUs = 2000;
 static volatile TUint16* const TheDspShared = reinterpret_cast<volatile TUint16*>(DSP_RAM_BASE);
@@ -20,18 +20,20 @@ static DMutex* TheDspLock;
 static RPmb8876Clock TheDspClock;
 static TBool TheDspReady;
 static TPmb8876DspVersion TheDspVersion;
+static const TPmb8876DspProgram* ThePrograms;
+static TInt TheProgramCount;
 
-static void PlaybackIsr(TAny* aPtr) {
+static void Interrupt1(TAny* aPtr) {
 	SCU_DSP_SRC(1) = MOD_SRC_CLRR | MOD_SRC_SRE;
 	static_cast<TDfc*>(aPtr)->Add();
 }
 
-static void CaptureIsr(TAny* aPtr) {
+static void Interrupt3(TAny* aPtr) {
 	SCU_DSP_SRC(3) = MOD_SRC_CLRR | MOD_SRC_SRE;
 	static_cast<TDfc*>(aPtr)->Add();
 }
 
-static TInt BindAudioInterrupt(TInt aSource, TInt aIrq, TIsr aHandler, TDfc* aDispatch) {
+static TInt BindInterrupt(TInt aSource, TInt aIrq, TIsr aHandler, TDfc* aDispatch) {
 	TInt r = Interrupt::Bind(aIrq, aHandler, aDispatch);
 	if (r != KErrNone)
 		return r;
@@ -44,13 +46,13 @@ static TInt BindAudioInterrupt(TInt aSource, TInt aIrq, TIsr aHandler, TDfc* aDi
 	return r;
 }
 
-static TInt BindAudioInterrupts() {
-	TDfc* dispatch = new TDfc(DspDispatchAudio, NULL);
+static TInt BindInterrupts(TDfcFn aInterrupt) {
+	TDfc* dispatch = new TDfc(aInterrupt, NULL);
 	if (!dispatch)
 		return KErrNoMemory;
-	TInt r = BindAudioInterrupt(1, VIC_SCU_DSP1_IRQ, PlaybackIsr, dispatch);
+	TInt r = BindInterrupt(1, VIC_SCU_DSP1_IRQ, Interrupt1, dispatch);
 	if (r == KErrNone) {
-		r = BindAudioInterrupt(3, VIC_SCU_DSP3_IRQ, CaptureIsr, dispatch);
+		r = BindInterrupt(3, VIC_SCU_DSP3_IRQ, Interrupt3, dispatch);
 		if (r == KErrNone)
 			return r;
 		SCU_DSP_SRC(1) = MOD_SRC_CLRR;
@@ -61,6 +63,7 @@ static TInt BindAudioInterrupts() {
 	return r;
 }
 
+// The DSP raises no interrupt for this: the phone firmware polls the flag too (EL71 v45 a0a74774)
 static TInt Submit(TUint aFlag = 1) {
 	DSP_COM_SET = aFlag;
 	SCU_DSP_INT = aFlag;
@@ -113,7 +116,7 @@ static TInt Transfer(const TPtrC8& aRom, TBool aSubmit) {
 	return KErrCorrupt;
 }
 
-TInt DspCommand(TInt aPipe, TUint16 aCommand, const TUint16* aParams, TInt aWords) {
+TInt Pmb8876Dsp::Command(TInt aPipe, TUint16 aCommand, const TUint16* aParams, TInt aWords) {
 	const TInt KPipeWords = 0x1c;
 	const TUint16 KConfJTab = 43;
 	if (aPipe < 0 || aPipe > 2 || aWords < 0 || aWords >= KPipeWords)
@@ -179,13 +182,12 @@ TInt UpdateModule(const TDspJTabModule& aModule, TBool aInstall) {
 	if (TheDspVersion.iMaskRom != 0x0801)
 		return KErrNotSupported;
 
-	const TUint16 KUnused = 0xdafb;
-	TUint16 vector = 0x519d + aModule.iJob;
+	TUint16 vector = KRomJobTable + aModule.iJob;
 	TUint16 current;
 	TInt r = ReadWords(vector, &current, 1);
 	if (r != KErrNone)
 		return r;
-	if (current != (aInstall ? KUnused : aModule.iEntry))
+	if (current != (aInstall ? KRomUnusedJob : aModule.iEntry))
 		return KErrInUse;
 
 	volatile TUint16* buffer = TheDspShared + KResult;
@@ -218,7 +220,7 @@ TInt UpdateModule(const TDspJTabModule& aModule, TBool aInstall) {
 				return KErrCorrupt;
 	}
 
-	TUint16 entry = aInstall ? aModule.iEntry : KUnused;
+	TUint16 entry = aInstall ? aModule.iEntry : KRomUnusedJob;
 	buffer[0] = entry;
 	r = TransferModule(EWriteData, KResult, vector, 1);
 	if (r != KErrNone)
@@ -251,9 +253,9 @@ TInt TDspJTabModule::WriteData(TUint16 aAddress, const TUint16* aData, TInt aWor
 }
 
 TInt TDspJTabModule::SetInstalled(TBool aInstall) const {
-	if (iJob >= 0x6a || !iProgram || iWords <= 0 || iWords > KSharedWords - KResult)
+	if (iJob >= KRomJobCount || !iProgram || iWords <= 0 || iWords > KSharedWords - KResult)
 		return KErrArgument;
-	if (iEntry < 0x1a59 || iEntry + iWords > 0x1fc0)
+	if (iEntry < KRomFreeStart || iEntry + iWords > KRomFreeEnd)
 		return KErrArgument;
 	if (!TheDspLock)
 		return KErrNotReady;
@@ -268,14 +270,14 @@ TInt TDspJTabModule::SetInstalled(TBool aInstall) const {
 }
 #endif
 
-EXPORT_C TInt Pmb8876Dsp::GetVersion(TPmb8876DspVersion& aVersion) {
+TInt Pmb8876Dsp::GetVersion(TPmb8876DspVersion& aVersion) {
 	if (!TheDspVersion.iMaskRom)
 		return KErrNotReady;
 	aVersion = TheDspVersion;
 	return KErrNone;
 }
 
-EXPORT_C TInt Pmb8876Dsp::ReadData(TUint16 aAddress, TUint16* aResult, TInt aWords) {
+TInt Pmb8876Dsp::ReadData(TUint16 aAddress, TUint16* aResult, TInt aWords) {
 	if (!aResult || aWords <= 0)
 		return KErrArgument;
 	if (aWords > KSharedWords - KResult || aAddress + aWords > 0x10000)
@@ -292,12 +294,20 @@ EXPORT_C TInt Pmb8876Dsp::ReadData(TUint16 aAddress, TUint16* aResult, TInt aWor
 	return r;
 }
 
-EXPORT_C TInt Pmb8876Dsp::CheckRuntime() {
+TInt Pmb8876Dsp::CheckRuntime() {
 	TUint16 word;
 	TInt r = ReadData(KPipeResultAddress, &word, 1);
 	if (r != KErrNone)
 		return r;
 	return word == KResult ? KErrNone : KErrCorrupt;
+}
+
+static TPtrC8 FindProgram(TUint16 aMaskRom) {
+	for (TInt i = 0; i < TheProgramCount; ++i) {
+		if (ThePrograms[i].iMaskRom == aMaskRom)
+			return TPtrC8(ThePrograms[i].iCode, ThePrograms[i].iBytes);
+	}
+	return TPtrC8();
 }
 
 static TInt BootDsp() {
@@ -314,7 +324,7 @@ static TInt BootDsp() {
 	if (!mask || (DSP_COM_STATUS & 1))
 		return KErrTimedOut;
 	TUint16 subsystem = TheDspShared[1];
-	TPtrC8 rom = DspUserRom(mask);
+	TPtrC8 rom = FindProgram(mask);
 	if (!rom.Length())
 		return KErrNotSupported;
 	TInt r = Transfer(rom, EFalse);
@@ -351,7 +361,7 @@ static TInt BootDsp() {
 	return KErrNone;
 }
 
-TInt DspRestart() {
+TInt Pmb8876Dsp::Restart() {
 	if (!TheDspLock)
 		return KErrNotReady;
 	NKern::ThreadEnterCS();
@@ -363,18 +373,20 @@ TInt DspRestart() {
 	return r;
 }
 
-TInt DspInit() {
+TInt Pmb8876Dsp::Start(const TPmb8876DspProgram* aPrograms, TInt aCount, TDfcFn aInterrupt) {
 	_LIT(KLockName, "PMB8876 DSP");
 	TInt r = Kern::MutexCreate(TheDspLock, KLockName, KMutexOrdGeneral0);
 	if (r != KErrNone)
 		return r;
+	ThePrograms = aPrograms;
+	TheProgramCount = aCount;
 	r = TheDspClock.Open(EClkDsp);
 	if (r == KErrNone)
 		r = TheDspClock.Enable();
 	if (r == KErrNone)
-		r = DspRestart();
+		r = Restart();
 	if (r == KErrNone)
-		r = BindAudioInterrupts();
+		r = BindInterrupts(aInterrupt);
 	if (r != KErrNone) {
 		TheDspReady = EFalse;
 		TheDspClock.Close();
