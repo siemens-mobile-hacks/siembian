@@ -74,6 +74,19 @@ static void TestBigFile(RFs& aFs) {
 	delete received;
 }
 
+static void TestReadOnlyFile(RFs& aFs) {
+	Tap::Equal(TestDrive::WriteFile(aFs, KSource, KOldData), KErrNone, "write a file to protect");
+	Tap::Equal(aFs.SetAtt(KSource, KEntryAttReadOnly, 0), KErrNone, "make it read-only");
+	RFile file;
+	Tap::Equal(file.Open(aFs, KSource, EFileWrite), KErrAccessDenied, "a read-only file does not open for writing");
+	file.Close();
+	Tap::Equal(file.Replace(aFs, KSource, EFileWrite), KErrAccessDenied, "a read-only file is not replaced");
+	file.Close();
+	Tap::Check(TestDrive::Contains(aFs, KSource, KOldData), "the read-only file keeps its contents");
+	Tap::Equal(aFs.SetAtt(KSource, 0, KEntryAttReadOnly), KErrNone, "make it writable again");
+	Tap::Equal(aFs.Delete(KSource), KErrNone, "delete the writable file");
+}
+
 // A renamed parent can make the path of a file longer than a file name can be.
 static void TestLongPath(RFs& aFs) {
 	TBuf<KLongLeaf> leaf;
@@ -107,6 +120,7 @@ GLDEF_C TInt E32Main() {
 		Tap::Equal(r, KErrNone, "format the volume");
 		if (r == KErrNone) {
 			TestReplace(fs);
+			TestReadOnlyFile(fs);
 			TestBigFile(fs);
 			TestLongPath(fs);
 		}

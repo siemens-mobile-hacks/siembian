@@ -57,6 +57,7 @@ static TInt SymbianError(TInt aSieffsError) {
 			return KErrPathNotFound;
 		case SIEFFS_ERR_ISDIR:
 		case SIEFFS_ERR_ROFS:
+		case SIEFFS_ERR_ACCES:
 			return KErrAccessDenied;
 		case SIEFFS_ERR_BUSY:
 		case SIEFFS_ERR_NOTEMPTY:
@@ -738,8 +739,6 @@ void CSieFfsFileCB::OpenL(CSieFfsMountCB& aMount, const TSieffsPath& aPath, TInt
 		TBool exists = r == SIEFFS_OK;
 		if (exists && (aFlags & SIEFFS_O_EXCL))
 			User::Leave(KErrAlreadyExists);
-		if (exists && (st.attributes & KEntryAttReadOnly))
-			User::Leave(KErrAccessDenied);
 		iPiece = static_cast<TUint8*>(User::AllocL(sieffs_piece_size(volume.chunk_size)));
 	}
 	LeaveIfPathError(volume, sieffs_open(&volume, path, aFlags, iPiece, &iFile), aPath);
