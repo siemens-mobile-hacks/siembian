@@ -11,7 +11,7 @@ SYMBIAN_BASE_SYSTEMINCLUDE(siemens)
 SYMBIAN_BASE_SYSTEMINCLUDE(pasic)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 sourcepath			specific
-source				power.cpp
+source				power.cpp board_lights.cpp
 
 library				VariantTarget(phywas,lib)
 library				VariantTarget(pmic,lib)

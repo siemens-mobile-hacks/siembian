@@ -3,8 +3,6 @@
 
 #include <kernel/kernel.h>
 
-class DPmb8876Sim;
-
 enum TSimFile {
 	EMasterFile = 0x3F00,
 	EDedicatedTelecom = 0x7F10,
@@ -126,7 +124,7 @@ private:
 	TInt iRecordCount;
 	TUint8 iEmptySms[32];
 	TUint8 iMissingFiles[32];
-	DPmb8876Sim* iSim;
+	TBool iPowered;
 	TDfc* iRecovery;
 };
 

@@ -3,6 +3,6 @@
 
 #include <e32def.h>
 
-TInt BoardSetNotificationLight(TBool aOn);
+IMPORT_C TInt BoardSetNotificationLight(TBool aOn);
 
 #endif

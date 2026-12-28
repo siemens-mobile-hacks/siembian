@@ -5,6 +5,7 @@ PRJ_EXPORTS
 inc/slider.h				SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
 inc/display_panel.h		SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
 inc/notification_light.h	SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
+inc/sim_transport.h		SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
 inc/pmic.h				SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
 inc/accessory.h			SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
 inc/jbt6k71.h			SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)

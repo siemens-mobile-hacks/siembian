@@ -1,8 +1,12 @@
-#include <pmb8876_sim.h>
+#include <kernel/kern_priv.h>
 #include <assp.h>
+#include <drivers/dma.h>
 #include <pmb8876.h>
 #include <pmb8876_assp.h>
+#include <pmb8876_clock_client.h>
 #include <pmb8876_dma.h>
+#include <pmb8876_sim.h>
+#include <sim_transport.h>
 #include "sim_atr.h"
 
 const TInt KSimHeaderSize = 5;
@@ -11,6 +15,31 @@ const TInt KSimClockDivider = 4;
 const TInt KSimDefaultBrf = 372 / 4;
 const TInt KSimRxSpacing = 0x28;
 const TUint KSimClear = SIM_ICR_ERR | SIM_ICR_IN | SIM_ICR_OK;
+
+class DPmb8876Sim : public DBase {
+public:
+	~DPmb8876Sim();
+	TInt Open();
+	TInt Exchange(const TSimCommandHeader& aHeader, const TDesC8& aSend, TDes8& aReceive);
+private:
+	RPmb8876Clock iClock;
+	static void ReceiveAtr(TAny* aSelf);
+	TInt WaitForAtr();
+	static void DmaDone(DDmaRequest::TResult aResult, TAny* aSelf);
+	static TBool CommandComplete(TAny* aSelf);
+	TInt Activate();
+	TInt Prepare(DDmaRequest& aRequest, TInt aOffset, TInt aSize, TBool aReceive);
+	TBool iBound;
+	DSharedIoBuffer* iBuffer;
+	TDmaChannel* iChannel;
+	DDmaRequest* iTx;
+	DDmaRequest* iRx;
+	TUint8 iAtr[33];
+	volatile TInt iAtrLength;
+	volatile TInt iPending;
+};
+
+static DPmb8876Sim* PoweredSim;
 
 DPmb8876Sim::~DPmb8876Sim() {
 	if (iBound) {
@@ -166,7 +195,7 @@ TBool DPmb8876Sim::CommandComplete(TAny* aSelf) {
 	return !sim.iPending || !HasResponseData((SIM_SW1 << 8) | SIM_SW2);
 }
 
-TInt DPmb8876Sim::Command(TUint8 aIns, TUint8 aP1, TUint8 aP2, const TDesC8& aSend, TDes8& aReceive) {
+TInt DPmb8876Sim::Exchange(const TSimCommandHeader& aHeader, const TDesC8& aSend, TDes8& aReceive) {
 	TInt tx = aSend.Length();
 	TInt rx = aReceive.Length();
 	if ((tx && rx) || tx > 255 || rx > KSimMaxResponse)
@@ -178,17 +207,17 @@ TInt DPmb8876Sim::Command(TUint8 aIns, TUint8 aP1, TUint8 aP2, const TDesC8& aSe
 		return r;
 
 	TUint8* buffer = reinterpret_cast<TUint8*>(iBuffer->iAddress);
-	buffer[0] = 0xA0;
-	buffer[1] = aIns;
-	buffer[2] = aP1;
-	buffer[3] = aP2;
+	buffer[0] = aHeader.iClass;
+	buffer[1] = aHeader.iInstruction;
+	buffer[2] = aHeader.iP1;
+	buffer[3] = aHeader.iP2;
 	buffer[4] = tx + rx;
 	if (tx)
 		memcpy(buffer + KSimHeaderSize, aSend.Ptr(), tx);
 	iPending = rx ? 2 : 1;
 	SIM_ICR = KSimClear;
 	SIM_DMAE = SIM_DMAE_OK;
-	SIM_INS = aIns | (rx ? SIM_INS_INSDIR : 0);
+	SIM_INS = aHeader.iInstruction | (rx ? SIM_INS_INSDIR : 0);
 	SIM_P3 = buffer[4];
 	r = iTx->Queue();
 	if (r == KErrNone && rx)
@@ -202,7 +231,7 @@ TInt DPmb8876Sim::Command(TUint8 aIns, TUint8 aP1, TUint8 aP2, const TDesC8& aSe
 	if (tx)
 		memclr(buffer + KSimHeaderSize, tx);
 	if (r == KErrTimedOut)
-		Kern::Printf("SIM: T=0 timeout, INS %02x, status %08x, pending DMA %d", aIns, simStatus, pending);
+		Kern::Printf("SIM: T=0 timeout, INS %02x, status %08x, pending DMA %d", aHeader.iInstruction, simStatus, pending);
 	if (r != KErrNone)
 		return r;
 	if (iPending < 0 || (SIM_STAT & KSimErrors))
@@ -211,4 +240,33 @@ TInt DPmb8876Sim::Command(TUint8 aIns, TUint8 aP1, TUint8 aP2, const TDesC8& aSe
 	if (rx && HasResponseData(status))
 		aReceive.Copy(buffer + KSimHeaderSize, rx);
 	return status;
+}
+
+EXPORT_C TInt SimTransport::PowerOn() {
+	if (PoweredSim)
+		return KErrInUse;
+	DPmb8876Sim* sim = new DPmb8876Sim;
+	if (!sim)
+		return KErrNoMemory;
+	TInt r = sim->Open();
+	if (r != KErrNone) {
+		delete sim;
+		return r;
+	}
+	PoweredSim = sim;
+	return KErrNone;
+}
+
+EXPORT_C void SimTransport::PowerOff() {
+	DPmb8876Sim* sim = PoweredSim;
+	PoweredSim = NULL;
+	delete sim;
+}
+
+EXPORT_C TInt SimTransport::Exchange(const TSimCommandHeader& aHeader, const TDesC8& aSend, TDes8& aReceive) {
+	return PoweredSim->Exchange(aHeader, aSend, aReceive);
+}
+
+DECLARE_STANDARD_EXTENSION() {
+	return KErrNone;
 }

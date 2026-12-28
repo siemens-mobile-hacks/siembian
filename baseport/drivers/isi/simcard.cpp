@@ -1,6 +1,6 @@
 #include "simcard.h"
 #include "simidentity.h"
-#include <pmb8876_sim.h>
+#include <sim_transport.h>
 
 enum TSimInstruction {
 	ESimInvalidate = 0x04,
@@ -22,6 +22,7 @@ enum TCphsFlag {
 	ECphsActive = 0x0A
 };
 
+const TUint8 KSimClass = 0xA0;
 const TInt KSimSuccess = 0x9000;
 const TInt KSimProactive = 0x9100;
 const TInt KSimResponseAvailable = 0x9F00;
@@ -37,9 +38,10 @@ static TUint16 ReadWord(const TDesC8& aData, TInt aOffset) {
 }
 
 TInt TSimCard::Command(TUint8 aIns, TUint8 aP1, TUint8 aP2, const TDesC8& aSend, TDes8& aReceive) {
-	if (!iSim)
+	if (!iPowered)
 		return KErrNotReady;
-	TInt sw = iSim->Command(aIns, aP1, aP2, aSend, aReceive);
+	TSimCommandHeader header = { KSimClass, aIns, aP1, aP2 };
+	TInt sw = SimTransport::Exchange(header, aSend, aReceive);
 	if (sw < 0) {
 		if (iRecovery)
 			iRecovery->Enque();
@@ -55,7 +57,7 @@ TInt TSimCard::Command(TUint8 aIns, TUint8 aP1, TUint8 aP2, const TDesC8& aSend,
 }
 
 TInt TSimCard::SendToolkit(TUint8 aIns, const TDesC8& aData) {
-	if (!iSim || iPinRequired)
+	if (!iPowered || iPinRequired)
 		return KErrNotReady;
 	if (!aData.Length())
 		return KErrArgument;
@@ -74,7 +76,7 @@ TInt TSimCard::TerminalProfile(const TDesC8& aProfile) {
 
 TInt TSimCard::Fetch(TDes8& aCommand) {
 	aCommand.Zero();
-	if (!iSim || iPinRequired || !iFetchLength)
+	if (!iPowered || iPinRequired || !iFetchLength)
 		return KErrNotReady;
 	if (aCommand.MaxLength() < iFetchLength)
 		return KErrOverflow;
@@ -196,7 +198,7 @@ TInt TSimCard::SelectAdnForFdn(TBool& aEnabled) {
 }
 
 TInt TSimCard::SetFdnEnabled(TBool aEnabled) {
-	if (!iSim || iPinRequired)
+	if (!iPowered || iPinRequired)
 		return KErrNotReady;
 	if (!ServiceActive(EAdnService) || !ServiceActive(EFdnService))
 		return KErrNotSupported;
@@ -227,7 +229,7 @@ TInt TSimCard::SelectTelecomFile(TSimFile aFile, TDes8& aInfo) {
 }
 
 TInt TSimCard::SelectRecords(TSimFile aFile) {
-	if (!iSim || iPinRequired)
+	if (!iPowered || iPinRequired)
 		return KErrNotReady;
 	if (aFile == EAdn && !ServiceActive(EAdnService))
 		return KErrNotFound;
@@ -350,7 +352,7 @@ TInt TSimCard::UpdateSms(TUint8 aIndex, const TDesC8& aRecord) {
 }
 
 TInt TSimCard::UpdateCphsFlags(TSimFile aFile, const TDesC8& aFlags) {
-	if (!iSim || iPinRequired)
+	if (!iPowered || iPinRequired)
 		return KErrNotReady;
 	if ((aFile != EVoiceMessageWaiting && aFile != ECallForwarding) || aFlags.Length() != 4)
 		return KErrArgument;
@@ -378,7 +380,7 @@ TInt TSimCard::UpdateCphsFlags(TSimFile aFile, const TDesC8& aFlags) {
 }
 
 TInt TSimCard::SetPrimaryLine(TBool aPrimary) {
-	if (!iSim || iPinRequired)
+	if (!iPowered || iPinRequired)
 		return KErrNotReady;
 	if (!iDynamicFlags.Length())
 		return KErrNotFound;
@@ -430,7 +432,7 @@ TInt TSimCard::ReadDynamicFlags() {
 }
 
 TInt TSimCard::RefreshFiles() {
-	if (!iSim || iPinRequired)
+	if (!iPowered || iPinRequired)
 		return KErrNotReady;
 	ClearFiles();
 	TBuf8<256> info;
@@ -441,7 +443,7 @@ TInt TSimCard::RefreshFiles() {
 		r = ReadOptionalFile(EEmergencyCodes, iEmergencyCodes);
 	if (r == KErrNone)
 		r = ReadFiles();
-	if (r != KErrNone && iSim) {
+	if (r != KErrNone && iPowered) {
 		ClearFiles();
 		iResult = r == KErrNotFound ? KErrCorrupt : r;
 		if (iRecovery)
@@ -500,14 +502,14 @@ TInt TSimCard::ReadFiles() {
 TInt TSimCard::Open(TDfc* aRecovery) {
 	iRecovery = NULL;
 	iFetchLength = 0;
-	iSim = new DPmb8876Sim;
-	iResult = iSim ? iSim->Open() : KErrNoMemory;
-	if (iResult == KErrNone) {
+	iResult = SimTransport::PowerOn();
+	iPowered = iResult == KErrNone;
+	if (iPowered) {
 		iResult = SelectGsm();
 		if (iResult == KErrNotFound)
 			iResult = KErrCorrupt;
 	}
-	if (iResult != KErrNone && iSim)
+	if (iResult != KErrNone)
 		Close(iResult);
 	if (iResult == KErrNone)
 		iRecovery = aRecovery;
@@ -517,8 +519,9 @@ TInt TSimCard::Open(TDfc* aRecovery) {
 void TSimCard::Close(TInt aResult) {
 	iRecovery = NULL;
 	iResult = aResult;
-	delete iSim;
-	iSim = NULL;
+	if (iPowered)
+		SimTransport::PowerOff();
+	iPowered = EFalse;
 	iFetchLength = 0;
 	ClearFiles();
 	iPinEnabled = EFalse;
@@ -590,7 +593,7 @@ static TBool IsDecimalCode(const TDesC8& aCode) {
 TInt TSimCard::ExecutePinCommand(TSimChv aChv, TSimPinCommand aCommand, const TDesC8& aCode, const TDesC8& aNewPin) {
 	TBool unblock = aCommand == ESimUnblockChv;
 	TBool startup = aChv == ESimChv1 && (unblock || aCommand == ESimVerifyChv);
-	if (!iSim || startup != iPinRequired)
+	if (!iPowered || startup != iPinRequired)
 		return KErrNotReady;
 	TSimPinStatus& pin = aChv == ESimChv1 ? iPin1 : iPin2;
 	if (aChv == ESimChv2) {
