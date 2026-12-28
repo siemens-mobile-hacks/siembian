@@ -23,6 +23,36 @@ def single_acm_port(settings: bytes) -> bytes:
 	return settings.replace(count, b"NumberOfAcmFunctions= 1")
 
 
+def drop_dm_over_usb(spi: bytes) -> bytes:
+	"""Keep the OBEX service of the device management (SyncML DM) off the USB: with it the PC Suite mode needs six
+	IN endpoints, and the USB controller has five."""
+	name = b"nsmlobexdmplugin"
+	usb = b"OBEX/USB||"
+	other_transports = b"OBEX/BT||OBEX/IrDA"
+	service_size = 89
+	unpacked_size_field = 17
+	start = spi.index(name) - 8
+	name_size, size = struct.unpack_from("<II", spi, start)
+	end = start + 8 + name_size + size
+	resource = spi[end - size:end]
+
+	def text(transports):
+		"""The run of literal text with two counted strings: the transports and the description of the service."""
+		return bytes([len(transports) + service_size + 2, len(transports)]) + transports + bytes([service_size])
+
+	unpacked_size, = struct.unpack_from("<H", resource, unpacked_size_field)
+	resource_end, = struct.unpack_from("<H", resource, size - 2)
+	if name_size != len(name) or resource_end != size - 4 or resource.count(text(usb + other_transports)) != 1:
+		raise ValueError("unexpected SyncML DM registration")
+	resource = bytearray(resource.replace(text(usb + other_transports), text(other_transports)))
+	struct.pack_into("<H", resource, unpacked_size_field, unpacked_size - len(usb))
+	struct.pack_into("<H", resource, len(resource) - 2, resource_end - len(usb))
+
+	entry = struct.pack("<II", name_size, len(resource)) + name + resource
+	next_entry = end + -end % 4
+	return spi[:start] + entry + bytes(-len(entry) % 4) + spi[next_entry:]
+
+
 def route_midi(spi: bytes) -> bytes:
 	"""Register both MMF interfaces in the original Beatnik MIDI resource slot."""
 	def implementation(uid, name, media, following):

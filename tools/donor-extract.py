@@ -5,7 +5,7 @@ import struct
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from rofs import portrait_wsini, route_midi, single_acm_port
+from rofs import drop_dm_over_usb, portrait_wsini, route_midi, single_acm_port
 
 BLOCK_CODE = 0x17
 BLOCK_CERT = 0x27
@@ -170,6 +170,7 @@ def extract_rm170(package: Path, out: Path) -> None:
 		raise SystemExit("truncated RM-170 ROFx extension")
 	replace_rofs_file(volume, extension, image_size, "/system/data/wsini.ini", portrait_wsini)
 	replace_rofs_file(volume, extension, image_size, "/private/10009d8f/ecom.spi", route_midi)
+	replace_rofs_file(volume, extension, image_size, "/private/10009d8f/ecom.spi", drop_dm_over_usb)
 	replace_rofs_file(volume, 0, extension, "/private/101fe1db/numberofacmfunctions.ini", single_acm_port)
 
 	fix_sip_push_start(core)

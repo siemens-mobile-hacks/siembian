@@ -270,7 +270,7 @@ power transition and converts standby to power-off before notifying drivers.
 
 After the USB cable is plugged in, choose **Data transfer** to offer the memory card to the computer as a USB disk. The phone is offline in this mode. USB has been checked only in QEMU.
 
-**PC Suite** gives the computer the Phonet link and the OBEX servers of the phone. The link is built from SymbianSource, in place of Nokia's `USBISA.LDD`. The modem port opens but does not answer AT commands, because Simba has no AT interpreter. The second serial port of the E50, which S60 applications use, is missing: the USB controller has five IN endpoints, and both ports need seven.
+**PC Suite** gives the computer the Phonet link and the OBEX servers of the phone. The link is built from SymbianSource, in place of Nokia's `USBISA.LDD`. The modem port opens but does not answer AT commands, because Simba has no AT interpreter. The second serial port of the E50, which S60 applications use, is missing: the USB controller has five IN endpoints, and both ports need seven. For the same reason the device management service (SyncML DM) is offered over Bluetooth and infrared only.
 
 ### Bluetooth
 
