@@ -5,8 +5,6 @@
 #include "siemens_boot.h"
 #include "siemens_wadog.h"
 
-const TUint KNorChipSelect = 0;
-
 struct TGaugeProfile;
 struct TPasicConfig;
 

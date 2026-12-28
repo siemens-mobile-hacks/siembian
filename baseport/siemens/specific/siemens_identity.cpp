@@ -1,13 +1,14 @@
 #include <kernel/kernel.h>
-#include <pmb8876_map.h>
+#include <pmb8876_nor.h>
 #include <siemens_board.h>
 #include <identity.h>
 
-// Siemens phones keep the IMEI in the user part of the flash's protection register 1 (OTP), as the firmware reads it:
-// the first 14 digits as BCD with the low nibble first, then 0xFF; the 15th digit is the Luhn check digit
+// Siemens phones keep the IMEI in the OTP of the flash, after the lock word of protection register 1, as the firmware
+// reads it: the first 14 digits as BCD with the low nibble first, then 0xFF; the 15th digit is the Luhn check digit
 const TInt KImeiStoredDigits = 14;
 const TInt KImeiDigits = 15;
-const TInt KImeiWords = 4;
+const TInt KImeiOtpOffset = 20;
+const TInt KImeiOtpSize = 8;
 
 static TInt LuhnCheckDigit(const TDesC8& aDigits) {
 	TInt sum = 0;
@@ -21,12 +22,11 @@ static TInt LuhnCheckDigit(const TDesC8& aDigits) {
 }
 
 EXPORT_C TInt DeviceIdentity::GetImei(TDes8& aImei) {
-	TUint16 words[KImeiWords];
-	TInt r = Pmb8876Assp::ReadNorUserOtp(KNorChipSelect, KHwFlashBase, words, KImeiWords);
+	TUint8 bcd[KImeiOtpSize];
+	TInt r = Pmb8876Nor::ReadOtp(Pmb8876Assp::BootData().iFlash[0].iBase, KImeiOtpOffset, bcd, sizeof(bcd));
 	if (r != KErrNone)
 		return r;
 
-	const TUint8* bcd = reinterpret_cast<const TUint8*>(words);
 	aImei.Zero();
 	for (TInt i = 0; i < KImeiStoredDigits; ++i) {
 		TInt digit = (i & 1) ? bcd[i / 2] >> 4 : bcd[i / 2] & 0xF;

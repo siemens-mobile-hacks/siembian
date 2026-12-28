@@ -1,5 +1,6 @@
 #include <kernel/kernel.h>
 #include <platform.h>
+#include <pmb8876_nor.h>
 #include <siemens_board.h>
 #include <siemens_eeprom.h>
 
@@ -37,9 +38,8 @@ enum TPartitionType {
 };
 
 struct TPartition {
-	TUint32 iPhysBase;
+	TPhysAddr iPhysBase;
 	TInt iSize;
-	const TUint8* iBase;
 	TPartitionType iType;
 };
 
@@ -63,19 +63,6 @@ struct TBlock {
 static TPartition Partitions[KMaxPartitions];
 static TInt PartitionCount;
 
-static TInt MapFlash(TUint32 aBase, TInt aSize, DPlatChunkHw*& aChunk) {
-	NKern::ThreadEnterCS();
-	TInt r = DPlatChunkHw::New(aChunk, aBase, aSize, EMapAttrSupRo | EMapAttrFullyBlocking);
-	NKern::ThreadLeaveCS();
-	return r;
-}
-
-static void UnmapFlash(DPlatChunkHw* aChunk) {
-	NKern::ThreadEnterCS();
-	aChunk->Close(NULL);
-	NKern::ThreadLeaveCS();
-}
-
 static TPartitionType HeaderType(const TUint8* aHeader, TInt aSize) {
 	_LIT8(KEeLite, "EELITE\0\0");
 	_LIT8(KEeFull, "EEFULL\0\0");
@@ -97,16 +84,9 @@ static void AddPartition(TUint32 aPhysBase, TInt aSize, TPartitionType aType) {
 		Kern::Printf("EEPROM: more than %d partitions, %08X skipped", KMaxPartitions, aPhysBase);
 		return;
 	}
-	DPlatChunkHw* chunk;
-	TInt r = MapFlash(aPhysBase, aSize, chunk);
-	if (r != KErrNone) {
-		Kern::Printf("EEPROM: partition %08X not mapped: %d", aPhysBase, r);
-		return;
-	}
 	TPartition& partition = Partitions[PartitionCount++];
 	partition.iPhysBase = aPhysBase;
 	partition.iSize = aSize;
-	partition.iBase = reinterpret_cast<const TUint8*>(chunk->LinearAddress());
 	partition.iType = aType;
 	Kern::Printf("EEPROM: %s at %08X", aType == EPartitionEeLite ? "EELITE" : "EEFULL", aPhysBase);
 }
@@ -114,17 +94,16 @@ static void AddPartition(TUint32 aPhysBase, TInt aSize, TPartitionType aType) {
 static void FindPartitions(const TPmb8876FlashChip& aChip) {
 	const TInt KSteps = KScanWindow / KScanStep;
 	for (TUint32 window = 0; window < aChip.iSize; window += KScanWindow) {
-		DPlatChunkHw* chunk;
-		if (MapFlash(aChip.iBase + window, KScanWindow, chunk) != KErrNone)
-			Kern::Fault("EepromScan", aChip.iBase + window);
-		const TUint8* base = reinterpret_cast<const TUint8*>(chunk->LinearAddress());
+		const TUint8* base;
+		if (Pmb8876Nor::ReadStart(aChip.iBase + window, KScanWindow, base) != KErrNone)
+			return;
 		TPartitionType starting[KSteps];
 		TPartitionType ending[KSteps];
 		for (TInt i = 0; i < KSteps; ++i) {
 			starting[i] = HeaderType(base + i * KScanStep, KHeaderSize);
 			ending[i] = HeaderType(base + (i + 1) * KScanStep - KTrailerSize, KTrailerSize);
 		}
-		UnmapFlash(chunk);
+		Pmb8876Nor::ReadStop(aChip.iBase + window, KScanWindow);
 
 		for (TInt i = 0; i < KSteps; ++i) {
 			TUint32 start = window + i * KScanStep;
@@ -198,16 +177,15 @@ static const TUint8* BlockByte(const TBlock& aBlock, TInt aIndex) {
 }
 
 // The block an entry describes, inside its partition
-static TBool DecodeEntry(const TPartition& aPartition, const TEntry* aEntry, TBlock& aBlock) {
-	TBool lite = aPartition.iType == EPartitionEeLite;
-	TInt size = lite ? (aEntry->iSize & 0xFFFF) : aEntry->iSize;
+static TBool DecodeEntry(const TUint8* aPartition, TBool aLite, const TEntry* aEntry, TBlock& aBlock) {
+	TInt size = aLite ? (aEntry->iSize & 0xFFFF) : aEntry->iSize;
 	if (size <= 0 || size > KPartitionSize)
 		return EFalse;
 
-	if (size <= (lite ? KEeLiteInlineLimit : KEeFullInlineLimit)) {
+	if (size <= (aLite ? KEeLiteInlineLimit : KEeFullInlineLimit)) {
 		TInt reserved = KChunkSize + size + (size & ~(KChunkSize - 1));
 		const TUint8* entry = reinterpret_cast<const TUint8*>(aEntry);
-		if (entry - aPartition.iBase < reserved)
+		if (entry - aPartition < reserved)
 			return EFalse;
 		const TUint8* data = entry - reserved;
 		if (reinterpret_cast<TLinAddr>(data) & KChunkSize)
@@ -217,11 +195,11 @@ static TBool DecodeEntry(const TPartition& aPartition, const TEntry* aEntry, TBl
 	} else {
 		if (aEntry->iOffset >= (TUint32) KPartitionSize || size > KPartitionSize - (TInt) aEntry->iOffset)
 			return EFalse;
-		aBlock.iData = aPartition.iBase + aEntry->iOffset;
+		aBlock.iData = aPartition + aEntry->iOffset;
 		aBlock.iStrided = EFalse;
 	}
 	aBlock.iSize = size;
-	if (lite) {
+	if (aLite) {
 		aBlock.iVersion = aEntry->iId >> 24;
 		return ETrue;
 	}
@@ -236,32 +214,45 @@ static TBool DecodeEntry(const TPartition& aPartition, const TEntry* aEntry, TBl
 	return ETrue;
 }
 
-EXPORT_C TInt SiemensEeprom::ReadBlock(TInt aId, TDes8& aData, TInt& aVersion) {
-	TBlock block;
+static TBool FindBlock(const TUint8* aPartition, TBool aLite, TInt aId, TBlock& aBlock) {
 	TBool found = EFalse;
+	const TEntry* first = reinterpret_cast<const TEntry*>(aPartition);
+	const TEntry* header = reinterpret_cast<const TEntry*>(aPartition + KPartitionSize - KTrailerSize);
+	for (const TEntry* entry = header - 1; entry >= first; --entry) {
+		if ((entry->iState & KEntryStateMask) != KEntryValid)
+			continue;
+		TInt entryId = aLite ? (entry->iId & 0xFFFF) : entry->iId;
+		if (entryId == aId && DecodeEntry(aPartition, aLite, entry, aBlock))
+			found = ETrue;
+	}
+	return found;
+}
+
+static TInt CopyBlock(const TBlock& aBlock, TDes8& aData, TInt& aVersion) {
+	if (aBlock.iSize > aData.MaxLength())
+		return KErrOverflow;
+	aData.SetLength(aBlock.iSize);
+	for (TInt i = 0; i < aBlock.iSize; ++i)
+		aData[i] = *BlockByte(aBlock, i);
+	aVersion = aBlock.iVersion;
+	return KErrNone;
+}
+
+EXPORT_C TInt SiemensEeprom::ReadBlock(TInt aId, TDes8& aData, TInt& aVersion) {
+	TInt result = KErrNotFound;
 	for (TInt p = 0; p < PartitionCount; ++p) {
 		const TPartition& partition = Partitions[p];
 		TBool lite = partition.iType == EPartitionEeLite;
 		if (lite != (aId < KEeFullIdBase) || partition.iSize != KPartitionSize)
 			continue;
-		TInt id = lite ? aId : aId - KEeFullIdBase;
-		const TEntry* first = reinterpret_cast<const TEntry*>(partition.iBase);
-		const TEntry* header = reinterpret_cast<const TEntry*>(partition.iBase + KPartitionSize - KTrailerSize);
-		for (const TEntry* entry = header - 1; entry >= first; --entry) {
-			if ((entry->iState & KEntryStateMask) != KEntryValid)
-				continue;
-			TInt entryId = lite ? (entry->iId & 0xFFFF) : entry->iId;
-			if (entryId == id && DecodeEntry(partition, entry, block))
-				found = ETrue;
-		}
+		const TUint8* base;
+		TInt r = Pmb8876Nor::ReadStart(partition.iPhysBase, partition.iSize, base);
+		if (r != KErrNone)
+			return r;
+		TBlock block;
+		if (FindBlock(base, lite, lite ? aId : aId - KEeFullIdBase, block))
+			result = CopyBlock(block, aData, aVersion);
+		Pmb8876Nor::ReadStop(partition.iPhysBase, partition.iSize);
 	}
-	if (!found)
-		return KErrNotFound;
-	if (block.iSize > aData.MaxLength())
-		return KErrOverflow;
-	aData.SetLength(block.iSize);
-	for (TInt i = 0; i < block.iSize; ++i)
-		aData[i] = *BlockByte(block, i);
-	aVersion = block.iVersion;
-	return KErrNone;
+	return result;
 }

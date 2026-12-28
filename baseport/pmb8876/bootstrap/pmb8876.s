@@ -206,7 +206,6 @@ GetHwBanks	ROUT
 		HW_MAPPING_EXT2	KHwPhysRestartPage,	1,	HW_MULT_4K, KHwRestartPage
 		HW_MAPPING_EXT2	KHwPhysSccu,	1,	HW_MULT_4K, KHwBaseSccu
 		HW_MAPPING_EXT2	KHwPhysSleepPage,	1,	HW_MULT_4K, KHwSleepPage
-		HW_MAPPING_EXT2	KHwPhysNorPage,		1,	HW_MULT_4K, KHwNorPage
 		HW_MAPPING_EXT2	KHwPhysItcm,		2,	HW_MULT_4K, KHwItcm
 		HW_MAPPING_EXT2	KHwPhysBootCopy,	1,	HW_MULT_4K, KHwClockPage
 		HW_MAPPING_EXT2	KHwPhysUsb,		1,	HW_MULT_4K, KHwBaseUsb

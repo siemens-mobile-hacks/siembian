@@ -1,5 +1,6 @@
 #include <e32base.h>
 #include "hostlink.h"
+#include "isichannel.h"
 #include "tap.h"
 #include "testdrive.h"
 
@@ -13,6 +14,14 @@ _LIT8(KNewData, "new");
 const TInt KBigFileSize = 100000;
 const TInt KLongLeaf = 239;
 const TUint KLongLeafCharacter = 0x4E00;
+
+const TInt KModemChannel = 23;
+const TUint8 KResourcePhoneInfo = 0x1B;
+const TUint8 KSerialNumberReq = 0x00;
+const TUint8 KSerialNumberOk = 0x00;
+_LIT8(KPlainImei, "\x41");
+const TInt KFormatterStackSize = 0x4000;
+const TInt KFormatterHeapSize = 0x20000;
 
 static TInt Remount(RFs& aFs) {
 	TInt r = aFs.DismountFileSystem(_L("SieFfs"), EDriveF);
@@ -105,6 +114,55 @@ static void TestLongPath(RFs& aFs) {
 	Tap::Equal(aFs.RmDir(KDirectory), KErrNone, "remove the empty directory");
 }
 
+static TInt FormatterThread(TAny*) {
+	RFs fs;
+	TInt r = fs.Connect();
+	if (r != KErrNone)
+		return r;
+	r = TestDrive::Format(fs, KRoot);
+	fs.Close();
+	return r;
+}
+
+static TInt ReadImei(RIsiChannel& aChannel) {
+	TBuf8<128> reply;
+	TInt r = aChannel.Ask(KResourcePhoneInfo, 1, KSerialNumberReq, KPlainImei, reply);
+	if (r != KErrNone)
+		return r;
+	return reply.Length() > EIsiData && reply[EIsiData] == KSerialNumberOk ? KErrNone : KErrCorrupt;
+}
+
+// The modem reads the IMEI from the chip that is being erased. Its thread has the higher priority.
+static TInt TestFormat() {
+	RIsiChannel channel;
+	Tap::Equal(channel.Open(KModemChannel), KErrNone, "open a channel of the modem");
+	RThread formatter;
+	TInt r = formatter.Create(_L("formatter"), FormatterThread, KFormatterStackSize, KFormatterHeapSize,
+		KFormatterHeapSize, NULL);
+	Tap::Equal(r, KErrNone, "create the thread that formats");
+	if (r != KErrNone) {
+		channel.Close();
+		return r;
+	}
+	TRequestStatus formatted;
+	formatter.Logon(formatted);
+	formatter.Resume();
+	TInt answers = 0;
+	while (formatted == KRequestPending && r == KErrNone) {
+		r = ReadImei(channel);
+		if (r == KErrNone)
+			++answers;
+	}
+	Tap::Equal(r, KErrNone, "the modem reads the IMEI during the format");
+	Tap::Check(answers > 1, "the reads and the format overlap");
+	User::WaitForRequest(formatted);
+	r = formatted.Int();
+	Tap::Equal(r, KErrNone, "format the volume");
+	formatter.Close();
+	channel.Close();
+	return r;
+}
+
 GLDEF_C TInt E32Main() {
 	if (!HostLink::IsEmulator()) {
 		Tap::Skip("SieFFS", "erases a part of the flash, so it only runs in the emulator");
@@ -116,9 +174,7 @@ GLDEF_C TInt E32Main() {
 	TInt r = TestDrive::Mount(fs, _L("sieffs"), _L("SieFfs"), EDriveF);
 	if (HostLink::StartsFromFlash()) {
 		Tap::Equal(r, KErrCorrupt, "the volumes of the phone's firmware are not mounted");
-		r = TestDrive::Format(fs, KRoot);
-		Tap::Equal(r, KErrNone, "format the volume");
-		if (r == KErrNone) {
+		if (TestFormat() == KErrNone) {
 			TestReplace(fs);
 			TestReadOnlyFile(fs);
 			TestBigFile(fs);

@@ -1,4 +1,5 @@
 #include "pmb8876_priv.h"
+#include <pmb8876_nor.h>
 
 static volatile TBool DebugUartClaimed;
 static TUint32 DebugControl;
@@ -61,7 +62,7 @@ EXPORT_C const TPmb8876BootData& Pmb8876Assp::BootData() {
 EXPORT_C void Pmb8876Assp::Init3() {
 	iAlarmStartup = Pmb8876RtcAlarmStartup();
 	iTimerQ = static_cast<NTimerQ*>(NTimerQ::TimerAddress());
-	Pmb8876NorInit();
+	Pmb8876Nor::Init();
 	Pmb8876AdcInit();
 }
 

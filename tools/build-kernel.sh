@@ -15,6 +15,8 @@ python3 tools/el71_audio.py "${SIMBA_BASE_FULLFLASH:?Set SIMBA_BASE_FULLFLASH to
 $MMPBUILD export "$EKA/bld.inf" "$EKA/drivers/locmedia/bld.inf" "$EKA/compsupp/bld.inf" "$KERNELHWSRV/halservices/hal/bld.inf" "$VARIANT_DIR/bld.inf"
 $MMPBUILD extension "$EKA/bld.inf"
 $MMPBUILD extension "$VARIANT_DIR/bld.inf"
+$MMPBUILD build -I "$VARIANT_DIR" baseport/pmb8876/nor_ram.mmp
+tools/link-nor-ram.sh
 for mmp in "$EKA/compsupp/gcce/ksrt_gcce.mmp" "$EKA/kernel/kc_exe.mmp" "$EKA/kernel/evar.mmp" \
 		"$EKA/kernel/eext.mmp" "$EKA/kernel/edev.mmp" "$EKA/kernel/ekern_lib.mmp" "$EKA/kernel/ekern.mmp" \
 		baseport/pmb8876/kapmb8876.mmp "$EKA/drivers/dma/dma2_lib.mmp" baseport/pmb8876/dma.mmp baseport/pmb8876/gpio.mmp \

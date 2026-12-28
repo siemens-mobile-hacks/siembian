@@ -100,3 +100,6 @@
 	path = symbian/oss.FCL.sf.os.usb
 	url = https://github.com/SymbianSource/oss.FCL.sf.os.usb.git
 	shallow = true
+[submodule "third_party/libnor"]
+	path = third_party/libnor
+	url = https://github.com/siemens-mobile-hacks/libnor.git

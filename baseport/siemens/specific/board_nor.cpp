@@ -20,8 +20,6 @@ TInt NorBoardArea(TNorArea& aArea) {
 	TInt r = SiemensEeprom::FindFreeFlash(chip, start, end);
 	if (r != KErrNone)
 		return r;
-	aArea.iChipSelect = chip.iChipSelect;
-	aArea.iChipBase = chip.iBase;
 	aArea.iBase = start;
 	aArea.iSize = end - start;
 	return KErrNone;

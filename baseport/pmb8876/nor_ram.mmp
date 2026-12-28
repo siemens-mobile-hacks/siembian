@@ -1,0 +1,15 @@
+// The NOR flash code that runs while the flash is busy. tools/link-nor-ram.sh links it into nor_ram.lib for RAM
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				nor_code.lib
+targettype			klib
+// Without it the linker of kapmb8876.dll routes calls between these functions through import stubs in the ROM
+option				GCCE -fvisibility=hidden
+
+SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
+userinclude			specific ../../third_party/libnor/src
+sourcepath			../../third_party/libnor/src
+source				nor.c nor-amd.c nor-intel.c nor-sync.c
+sourcepath			specific
+source				nor_port.cpp

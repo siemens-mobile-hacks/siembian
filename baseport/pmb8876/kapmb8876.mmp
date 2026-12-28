@@ -8,10 +8,12 @@ linkas				kapmb8876.dll
 SYMBIAN_BASE_SYSTEMINCLUDE(assp/pmb8876)
 SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
 
+userinclude			../../third_party/libnor/src
 sourcepath			specific
 source				adc.cpp assp.cpp clock.cpp clock_client.cpp idle.cpp interrupts.cpp register.cpp rtc.cpp usart.cpp
-source				interrupts.cia register.cia sleep.cia norflash.cia norflash.cpp
+source				interrupts.cia register.cia sleep.cia norflash.cpp
 
+staticlibrary		nor_ram.lib
 deffile				./~/kapmb8876.def
 nostrictdef
 epocallowdlldata

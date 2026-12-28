@@ -3,9 +3,9 @@ targettype exe
 sourcepath .
 source t_sieffs.cpp
 sourcepath ../../lib
-source tap.cpp hostlink.cpp testdrive.cpp
+source tap.cpp hostlink.cpp isichannel.cpp testdrive.cpp
 userinclude ../../lib
 library euser.lib efsrv.lib
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform
-capability AllFiles CommDD DiskAdmin TCB
+capability AllFiles CommDD DiskAdmin ReadDeviceData TCB WriteDeviceData
