@@ -108,11 +108,11 @@ void CRecordingInput::ConstructL(const TInputPriority&, MInputSink& aSink, CBase
 	iRecord = reinterpret_cast<TCommand>(iLibrary.Lookup(7));
 	iSamples = reinterpret_cast<TQuery>(iLibrary.Lookup(17));
 	iSetPriority = reinterpret_cast<TSetPriority>(iLibrary.Lookup(25));
-	iSetGain = reinterpret_cast<TSetGain>(iLibrary.Lookup(26));
+	iSetGain = reinterpret_cast<TSetGain>(iLibrary.Lookup(32));
 	iStop = reinterpret_cast<TCommand>(iLibrary.Lookup(28));
 	iPause = reinterpret_cast<TCommand>(iLibrary.Lookup(29));
 	iMaxGain = reinterpret_cast<TQuery>(iLibrary.Lookup(31));
-	iGain = reinterpret_cast<TQuery>(iLibrary.Lookup(32));
+	iGain = reinterpret_cast<TQuery>(iLibrary.Lookup(26));
 	if (!iNext || !iConfigure || !iInitialize || !iRecord || !iSamples || !iSetPriority ||
 		!iSetGain || !iStop || !iPause || !iMaxGain || !iGain) {
 		User::Leave(KErrNotSupported);
