@@ -45,6 +45,7 @@ mkdir -p "$OUT/include"
 
 python3 tools/mmpbuild.py build "$IMPORT"/*.mmp
 python3 tools/mmpbuild.py stub "$IMPORT"/*.mmp
+python3 tools/mmpbuild.py build baseport/drivers/s60import/ecom/registrations.mmp
 python3 tools/brf6150.py "$SIMBA_BASE_FULLFLASH" "$OUT/include/brf6150.inc"
 python3 tools/devsound-coefficients.py > "$OUT/include/devsound-coefficients.inc"
 python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp.mmp" "$VARIANT_DIR/audioengine.mmp" \
@@ -60,6 +61,7 @@ python3 tools/mmpbuild.py build -I "$VARIANT_DIR" -I "$FILESERVER/smassstorage" 
 	"$FILESERVER/smassstorage/smassstorage.mmp"
 
 python3 tools/donor-extract.py "$SIMBA_DONOR" "$DONOR"
+python3 tools/ecom-register.py "$DONOR/rofs.img" BAEMmfMidiController BAEMmfStructuredFormat nsmlobexdmplugin
 cp "$ROM/estart.txt" "$OUT/estart.txt"
 echo "Z: 2  EROFS Rofs 0 FS_COMPOSITE" >> "$OUT/estart.txt"
 startup=s60start

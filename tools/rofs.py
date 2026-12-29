@@ -23,68 +23,6 @@ def single_acm_port(settings: bytes) -> bytes:
 	return settings.replace(count, b"NumberOfAcmFunctions= 1")
 
 
-def drop_dm_over_usb(spi: bytes) -> bytes:
-	"""Keep the OBEX service of the device management (SyncML DM) off the USB: with it the PC Suite mode needs six
-	IN endpoints, and the USB controller has five."""
-	name = b"nsmlobexdmplugin"
-	usb = b"OBEX/USB||"
-	other_transports = b"OBEX/BT||OBEX/IrDA"
-	service_size = 89
-	unpacked_size_field = 17
-	start = spi.index(name) - 8
-	name_size, size = struct.unpack_from("<II", spi, start)
-	end = start + 8 + name_size + size
-	resource = spi[end - size:end]
-
-	def text(transports):
-		"""The run of literal text with two counted strings: the transports and the description of the service."""
-		return bytes([len(transports) + service_size + 2, len(transports)]) + transports + bytes([service_size])
-
-	unpacked_size, = struct.unpack_from("<H", resource, unpacked_size_field)
-	resource_end, = struct.unpack_from("<H", resource, size - 2)
-	if name_size != len(name) or resource_end != size - 4 or resource.count(text(usb + other_transports)) != 1:
-		raise ValueError("unexpected SyncML DM registration")
-	resource = bytearray(resource.replace(text(usb + other_transports), text(other_transports)))
-	struct.pack_into("<H", resource, unpacked_size_field, unpacked_size - len(usb))
-	struct.pack_into("<H", resource, len(resource) - 2, resource_end - len(usb))
-
-	entry = struct.pack("<II", name_size, len(resource)) + name + resource
-	next_entry = end + -end % 4
-	return spi[:start] + entry + bytes(-len(entry) % 4) + spi[next_entry:]
-
-
-def route_midi(spi: bytes) -> bytes:
-	"""Register both MMF interfaces in the original Beatnik MIDI resource slot."""
-	def implementation(uid, name, media, following):
-		opaque = b"<s>Simba<i>" + media
-		literal = b"\x01?" + bytes([len(opaque)]) + opaque
-		return (struct.pack("<IBBB", uid, 1, len(name), len(name)) + name +
-			bytes([len(literal) + following]) + literal)
-
-	original = struct.pack("<HI", 1, 0x10202702) + b"\x01\x36\x36Beatnik MIDI controller"
-	if spi.count(original) != 1:
-		raise ValueError("expected one Beatnik MIDI registration")
-	start = spi.index(original)
-	end = spi.index(b"<s>Beatnik<i>0x101F7D02", start) + len(b"<s>Beatnik<i>0x101F7D02")
-	# The literal run following the first Unicode name includes the next UID, version and character count.
-	entries = (struct.pack("<H", 2) +
-		implementation(0x10202702, b"Simba MIDI", b"0x101F7D02", 6) +
-		implementation(0xE0008876, b"Simba playback", b"0x101F5D07", 0))
-	if len(entries) != end - start:
-		raise ValueError("unexpected MIDI registration size")
-	spi = spi[:start] + entries + spi[end:]
-	formats = spi.index(b"BAEMmfStructuredFormat")
-	owners = b"0x10202702||0x101f8b24"
-	for mime in (b"<m>audio/midi", b"<m>audio/sp-midi"):
-		pos = spi.index(mime, formats)
-		owner = spi.rindex(owners, formats, pos)
-		length = owner + len(owners)
-		if length + 1 + spi[length] != pos + len(mime) or b"<e>.mid<h>MThd" not in spi[length + 1:pos]:
-			raise ValueError("unexpected MIDI format registration")
-		spi = spi[:owner] + b"0x10202702||0xe0008876" + spi[length:]
-	return spi
-
-
 def pack(image: bytes) -> bytes:
 	if not 0 < len(image) <= 0x7FFFFFFF:
 		raise ValueError("invalid ROFS volume size")

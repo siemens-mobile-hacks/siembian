@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Add ECom plugins to the registry of the RM-170 ROFS volume: ECom ignores the plugins of a ROM that are not in it."""
+"""Put ECom plugins into the registry of the RM-170 ROFS volume: ECom ignores the plugins of a ROM that are not in it.
+
+The entry of a plugin replaces the one that the donor has under the same name."""
 import argparse
 import importlib
 import os
@@ -13,6 +15,7 @@ REGISTRY = "/private/10009d8f/ecom.spi"
 ROFX_ADDRESS_FIELD = 44
 FILE_SIZE_FIELD = 20
 BLOCK_SIZE = 4
+REGISTRY_HEADER_SIZE = 32
 
 
 def spi_entry(plugin: str) -> bytes:
@@ -21,6 +24,18 @@ def spi_entry(plugin: str) -> bytes:
 		resource = file.read()
 	entry = struct.pack("<II", len(plugin), len(resource)) + plugin.encode("ascii") + resource
 	return entry + bytes(-len(entry) % BLOCK_SIZE)
+
+
+def register(registry: bytes, plugin: str) -> bytes:
+	pos = REGISTRY_HEADER_SIZE
+	while pos < len(registry):
+		name_size, resource_size = struct.unpack_from("<II", registry, pos)
+		size = 8 + name_size + resource_size
+		size += -size % BLOCK_SIZE
+		if registry[pos + 8:pos + 8 + name_size].decode("ascii").lower() == plugin.lower():
+			return registry[:pos] + spi_entry(plugin) + registry[pos + size:]
+		pos += size
+	return registry + spi_entry(plugin)
 
 
 def main() -> None:
@@ -35,11 +50,14 @@ def main() -> None:
 	files = {path.lower(): (entry, offset, size)
 		for path, entry, offset, size in donor_extract.rofs_files(bytes(volume[extension:]), extension)}
 	entry, offset, size = files[REGISTRY]
-	registry = volume[extension + offset:extension + offset + size]
-	registry += b"".join(spi_entry(plugin) for plugin in args.plugin)
+	start = extension + offset
+	registry = bytes(volume[start:start + size])
+	for plugin in args.plugin:
+		registry = register(registry, plugin)
 
-	# The registry has no room to grow, so it moves to the end of the volume.
-	volume += bytes(-len(volume) % BLOCK_SIZE)
+	if offset != max(file_offset for _, file_offset, _ in files.values()):
+		raise SystemExit(f"{REGISTRY} is not the last file of the volume and has no room to grow")
+	del volume[start:]
 	struct.pack_into("<II", volume, extension + entry + FILE_SIZE_FIELD, len(registry), len(volume))
 	volume += registry
 	with open(args.rofs, "wb") as file:

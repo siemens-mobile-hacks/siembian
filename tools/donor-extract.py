@@ -5,7 +5,7 @@ import struct
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from rofs import drop_dm_over_usb, portrait_wsini, route_midi, single_acm_port
+from rofs import portrait_wsini, single_acm_port
 
 BLOCK_CODE = 0x17
 BLOCK_CERT = 0x27
@@ -64,6 +64,14 @@ def rofs_entry(image: bytes, pos: int, end: int) -> tuple[int, int, int, str]:
 	return size, file_size, file_address, name
 
 
+def rofs_entries(image: bytes, pos: int, end: int) -> Iterator[tuple[int, int, int, int, str]]:
+	"""The entries of a ROFS directory or file list with their positions."""
+	while pos < end:
+		size, file_size, address, name = rofs_entry(image, pos, end)
+		yield pos, size, file_size, address, name
+		pos += size
+
+
 def rofs_files(image: bytes, base: int) -> Iterator[tuple[str, int, int, int]]:
 	seen = set()
 
@@ -74,22 +82,17 @@ def rofs_files(image: bytes, base: int) -> Iterator[tuple[str, int, int, int]]:
 		dir_size, _pad, first, files, length = struct.unpack_from("<HBBII", image, directory)
 		if first < 12 or first > dir_size or directory + dir_size > len(image):
 			raise SystemExit("invalid ROFS directory extent")
-		pos = directory + first
-		while pos < directory + dir_size:
-			size, _, address, name = rofs_entry(image, pos, directory + dir_size)
+		for _, _, _, address, name in rofs_entries(image, directory + first, directory + dir_size):
 			yield from walk(address - base, f"{path}/{name}")
-			pos += size
 		pos = files - base
 		end = pos + length
 		if length and (pos < 0 or end > len(image)):
 			raise SystemExit("invalid ROFS file list")
-		while pos < end:
-			size, file_size, address, name = rofs_entry(image, pos, end)
+		for entry, _, file_size, address, name in rofs_entries(image, pos, end):
 			if address >= base:
 				if address - base + file_size > len(image):
 					raise SystemExit(f"invalid ROFS file extent for {name!r}")
-				yield f"{path}/{name}", pos, address - base, file_size
-			pos += size
+				yield f"{path}/{name}", entry, address - base, file_size
 
 	yield from walk(image[4], "")
 
@@ -114,18 +117,6 @@ def fix_adn_write(core: bytearray) -> None:
 	core[offset + 4:offset + 6] = bytes.fromhex("07e0")
 
 
-def use_simba_mass_storage(core: bytearray) -> None:
-	"""Make RM-170 UsbWatcher.exe use the mass storage and FAT file systems of Simba.
-
-	The MSFS.FSY of the donor's ROFS would hide a file of that name in the ROM. The name of FAT is compared by case.
-	"""
-	for offset, original, name in ((0x1990624, "MSFS.FSY", "UMSC.FSY"), (0x199066C, "Fat", "FAT")):
-		literal = struct.pack("<I", len(original)) + original.encode("utf-16le")
-		if core[offset - 4:offset - 4 + len(literal)] != literal:
-			raise SystemExit(f"unexpected RM-170 UsbWatcher.exe name {original}")
-		core[offset:offset + 2 * len(name)] = name.encode("utf-16le")
-
-
 def replace_rofs_file(volume: bytearray, base: int, size: int, path: str, transform: Callable[[bytes], bytes]) -> None:
 	"""Transform a file of the ROFS image that takes `size` bytes of the volume at `base`. It must not grow."""
 	image = bytes(volume[base:base + size])
@@ -138,6 +129,40 @@ def replace_rofs_file(volume: bytearray, base: int, size: int, path: str, transf
 		raise SystemExit(f"{path} exceeds its ROFS slot")
 	struct.pack_into("<I", volume, base + entry + 20, len(content))
 	volume[base + offset:base + offset + len(content)] = content
+
+
+def remove_rofs_file(volume: bytearray, base: int, directories: list[str], file: str) -> None:
+	"""Take a file out of the directory tree of the ROFS image at `base`, so that it does not hide a file of the ROM."""
+	directory = base + volume[base + 4]
+	for part in directories:
+		dir_size, _pad, first = struct.unpack_from("<HBB", volume, directory)
+		subdirectories = {name.lower(): address
+			for _, _, _, address, name in rofs_entries(volume, directory + first, directory + dir_size)}
+		if part not in subdirectories:
+			raise SystemExit(f"RM-170 {part} missing")
+		directory = subdirectories[part]
+	files, length = struct.unpack_from("<II", volume, directory + 4)
+	found = [(pos, size)
+		for pos, size, _, _, name in rofs_entries(volume, files, files + length) if name.lower() == file]
+	if len(found) != 1:
+		raise SystemExit(f"RM-170 {file} missing")
+	(pos, size), = found
+	volume[pos:files + length] = volume[pos + size:files + length] + bytes(size)
+	struct.pack_into("<I", volume, directory + 8, length - size)
+
+	# The counts of the directories and the files follow a directory, then the offsets of all entries in words by name.
+	dir_size, = struct.unpack_from("<H", volume, directory)
+	index = directory + dir_size
+	directory_count, file_count = struct.unpack_from("<HH", volume, index)
+	index_format = f"<{file_count}H"
+	file_offsets = index + 4 + 2 * directory_count
+	removed = (pos - files) // 4
+	offsets = [offset - size // 4 if offset > removed else offset
+		for offset in struct.unpack_from(index_format, volume, file_offsets) if offset != removed]
+	if len(offsets) != file_count - 1:
+		raise SystemExit(f"RM-170 {file} is not in the ROFS index")
+	struct.pack_into("<H", volume, index + 2, len(offsets))
+	struct.pack_into(index_format, volume, file_offsets, *offsets, 0)
 
 
 def extract_rm170(package: Path, out: Path) -> None:
@@ -169,13 +194,11 @@ def extract_rm170(package: Path, out: Path) -> None:
 	if image_size < 48 or extension + image_size > len(volume):
 		raise SystemExit("truncated RM-170 ROFx extension")
 	replace_rofs_file(volume, extension, image_size, "/system/data/wsini.ini", portrait_wsini)
-	replace_rofs_file(volume, extension, image_size, "/private/10009d8f/ecom.spi", route_midi)
-	replace_rofs_file(volume, extension, image_size, "/private/10009d8f/ecom.spi", drop_dm_over_usb)
 	replace_rofs_file(volume, 0, extension, "/private/101fe1db/numberofacmfunctions.ini", single_acm_port)
+	remove_rofs_file(volume, extension, ["sys", "bin"], "msfs.fsy")
 
 	fix_sip_push_start(core)
 	fix_adn_write(core)
-	use_simba_mass_storage(core)
 	(out / "core.rom").write_bytes(core)
 	(out / "rofs.img").write_bytes(volume)
 

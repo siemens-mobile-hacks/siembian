@@ -2,9 +2,14 @@ target baemmfmidicontroller.dll
 targettype dll
 sourcepath .
 source controller.cpp midi_file.cpp
+start resource controller.rss
+target baemmfmidicontroller.rsc
+targetpath resource/plugins
+end
 userinclude ../../drivers/s60import/donor
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform
+systeminclude ../../../symbian/oss.API_REF.Public_API/epoc32/include
 library euser.lib mmfcontrollerframework.lib mmfserverbaseclasses.lib
 deffile ./controller.def
 uid 0x10009d8d 0x10202701

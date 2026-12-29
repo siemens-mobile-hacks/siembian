@@ -1,0 +1,71 @@
+#include <ecom/registryinfo.rh>
+
+// The formats of the donor's BAEMmfStructuredFormat.dll.
+// The files of standard MIDI play in the Simba controller 0xe0008876.
+RESOURCE REGISTRY_INFO structured_formats {
+	dll_uid = 0x101f8b25;
+	interfaces = {
+		INTERFACE_INFO {
+			interface_uid = 0x101f53be;
+			implementations = {
+				IMPLEMENTATION_INFO {
+					implementation_uid = 0x101f8b36;
+					version_no = 1;
+					display_name = "BAE Structured Audio Read Format||Beatnik Inc.||";
+					default_data = "0x10202702||0x101f8b24";
+					opaque_data = "<s>Beatnik<i>0x101f7d02<i>0x101f5d07<e>.mxmf<h>?audio/mobile-xmf<h>XMF_2.00<m>audio/mobile-xmf";
+				},
+				// audio/sp-midi: rcomp puts 0x81 before a byte that a string gives by its number, so the bytes are here.
+				// default_data: 0x10202702||0xe0008876
+				// opaque_data: <s>Beatnik<i>0x101f7d02<i>0x101f5d07<e>.mid<h>MThd?...?<f0>?<7f>?<0b><01>
+				// <h>?audio/sp-midi<m>audio/sp-midi
+				BINARY_IMPLEMENTATION_INFO {
+					implementation_uid = 0x101f8b35;
+					version_no = 1;
+					display_name = "BAE Structured Audio Read Format||Beatnik Inc.||";
+					default_data = {
+						0x30, 0x78, 0x31, 0x30, 0x32, 0x30, 0x32, 0x37, 0x30, 0x32, 0x7c, 0x7c, 0x30, 0x78, 0x65, 0x30,
+						0x30, 0x30, 0x38, 0x38, 0x37, 0x36
+					};
+					opaque_data = {
+						0x3c, 0x73, 0x3e, 0x42, 0x65, 0x61, 0x74, 0x6e, 0x69, 0x6b, 0x3c, 0x69, 0x3e, 0x30, 0x78, 0x31,
+						0x30, 0x31, 0x66, 0x37, 0x64, 0x30, 0x32, 0x3c, 0x69, 0x3e, 0x30, 0x78, 0x31, 0x30, 0x31, 0x66,
+						0x35, 0x64, 0x30, 0x37, 0x3c, 0x65, 0x3e, 0x2e, 0x6d, 0x69, 0x64, 0x3c, 0x68, 0x3e, 0x4d, 0x54,
+						0x68, 0x64, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0x3f,
+						0x3f, 0x3f, 0x3f, 0x3f, 0x3f, 0xf0, 0x3f, 0x7f, 0x3f, 0x0b, 0x01, 0x3c, 0x68, 0x3e, 0x3f, 0x61,
+						0x75, 0x64, 0x69, 0x6f, 0x2f, 0x73, 0x70, 0x2d, 0x6d, 0x69, 0x64, 0x69, 0x3c, 0x6d, 0x3e, 0x61,
+						0x75, 0x64, 0x69, 0x6f, 0x2f, 0x73, 0x70, 0x2d, 0x6d, 0x69, 0x64, 0x69
+					};
+				},
+				IMPLEMENTATION_INFO {
+					implementation_uid = 0x10202709;
+					version_no = 1;
+					display_name = "BAE Structured Audio Read Format||Beatnik Inc.||";
+					default_data = "0x10202702||0x101f8b24";
+					opaque_data = "<s>Beatnik<i>0x101f7d02<i>0x101f5d07<e>.rmf<h>IREZ<h>?audio/x-beatnik-rmf<m>audio/x-beatnik-rmf";
+				},
+				IMPLEMENTATION_INFO {
+					implementation_uid = 0x1020270a;
+					version_no = 1;
+					display_name = "BAE Structured Audio Read Format||Beatnik Inc.||";
+					default_data = "0x10202702||0x101f8b24";
+					opaque_data = "<s>Beatnik<i>0x101f7d02<i>0x101f5d07<e>.rmf<h>?audio/x-rmf<m>audio/x-rmf";
+				},
+				IMPLEMENTATION_INFO {
+					implementation_uid = 0x101f8b29;
+					version_no = 1;
+					display_name = "BAE Structured Audio Read Format||Beatnik Inc.||";
+					default_data = "0x10202702||0x101f8b24";
+					opaque_data = "<s>Beatnik<i>0x101f7d02<i>0x101f5d07<e>.rmf<h>?audio/rmf<m>audio/rmf";
+				},
+				IMPLEMENTATION_INFO {
+					implementation_uid = 0x101f8b26;
+					version_no = 1;
+					display_name = "BAE Structured Audio Read Format||Beatnik Inc.||";
+					default_data = "0x10202702||0xe0008876";
+					opaque_data = "<s>Beatnik<i>0x101f7d02<i>0x101f5d07<e>.mid<h>MThd<h>?audio/midi<m>audio/midi";
+				}
+			};
+		}
+	};
+}

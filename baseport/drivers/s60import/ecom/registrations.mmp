@@ -1,0 +1,10 @@
+target registrations
+targettype none
+sourcepath .
+start resource baemmfstructuredformat.rss
+targetpath resource/plugins
+end
+start resource nsmlobexdmplugin.rss
+targetpath resource/plugins
+end
+systeminclude ../../../../symbian/oss.API_REF.Public_API/epoc32/include

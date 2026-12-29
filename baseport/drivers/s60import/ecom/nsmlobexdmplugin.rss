@@ -1,0 +1,21 @@
+#include <ecom/registryinfo.rh>
+
+// The donor's OBEX service of the device management (SyncML DM) without the USB transport. With it the PC Suite mode
+// needs six IN endpoints, and the USB controller has five.
+RESOURCE REGISTRY_INFO device_management {
+	dll_uid = 0x101f968c;
+	interfaces = {
+		INTERFACE_INFO {
+			interface_uid = 0x101f7c8c;
+			implementations = {
+				IMPLEMENTATION_INFO {
+					implementation_uid = 0x101f968d;
+					version_no = 1;
+					display_name = "SyncML-DM";
+					default_data = "OBEX/BT||OBEX/IrDA";
+					opaque_data = "SYNCML-DM||SYNCML-DM||0x000000040000100080000002EE000002||0x1013||1||1||1||0xffff||0xffff";
+				}
+			};
+		}
+	};
+}

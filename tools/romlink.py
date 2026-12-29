@@ -42,6 +42,8 @@ IMG_HEADER_SIZE = 0x78
 UID_EXECUTABLE_TYPES = (0x10000079, 0x1000007A)
 E32IMAGE_SIGNATURE = 0x434F5045
 KROM_IMAGE_FLAGS_KERNEL_MASK = 0xF0000000
+# LDR PC, [PC, #-4]: the import stub of a DLL, with the address of the export in the next word
+ARM_IMPORT_STUB = 0xE51FF004
 VTABLE_ADDEND_MAX = 0x40
 EXCEPTION_DESCRIPTOR_RO_SEGMENT_LIMIT = 12
 
@@ -126,7 +128,7 @@ def is_thumb_bl_within(rom: Rom, img: int, word_addr: int, value: int) -> bool:
 	"""Check both alignments of a Thumb call overlapping a relocation candidate."""
 	start = rom.u32(img + IMG_CODE_ADDRESS)
 	end = image_end(rom, img)
-	if not start <= word_addr < end or rom.u32(word_addr - 4) == 0xE51FF004:
+	if not start <= word_addr < end or rom.u32(word_addr - 4) == ARM_IMPORT_STUB:
 		return False
 	if (value & 0xE800F800) != 0xE800F000:
 		if word_addr < start + 2 or (value & 0xE800) != 0xE800:
@@ -356,6 +358,8 @@ def main() -> None:
 			shared = target_ranges[r][0] in shared_imgs
 			if is_thumb_bl_within(donor, addr, word_addr, value):
 				continue
+			if not shared and donor.u32(word_addr - 4) == ARM_IMPORT_STUB and value not in target_exports:
+				raise SystemExit(f"{'/'.join(path)} imports {value:#x}, which no replaced DLL exports")
 			i = bisect.bisect_right(sorted_exports, value) - 1
 			if i < 0 or value - sorted_exports[i] > VTABLE_ADDEND_MAX:
 				if not shared:

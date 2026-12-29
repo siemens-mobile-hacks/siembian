@@ -539,7 +539,6 @@ def fill_ordinal_gaps(deffile, objdir):
 
 def build_mmp(mmp, keep_going, output=None):
 	standalone = output is not None
-	kind = target_kind(mmp)
 	stem = os.path.splitext(mmp.target)[0]
 	if standalone and mmp.targettype in ("implib", "lib", "klib"):
 		sys.exit("standalone builds require an executable image")
@@ -556,6 +555,9 @@ def build_mmp(mmp, keep_going, output=None):
 		mmp.sources = [s for s in mmp.sources if s not in modules]
 	for resource in mmp.resources:
 		build_resource(mmp, resource, objdir)
+	if mmp.targettype == "none":
+		return
+	kind = target_kind(mmp)
 	objects = compile_all(mmp, kind, objdir, keep_going)
 
 	# e32abiv2implib.flm: an import library fronts a DLL (REQUESTEDTARGETEXT dll) unless LINKAS names one

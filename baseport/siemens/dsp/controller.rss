@@ -1,0 +1,26 @@
+#include <ecom/registryinfo.rh>
+
+RESOURCE REGISTRY_INFO midi_controller {
+	dll_uid = 0x10202701;
+	interfaces = {
+		INTERFACE_INFO {
+			interface_uid = 0x101f4f47;
+			implementations = {
+				IMPLEMENTATION_INFO {
+					implementation_uid = 0x10202702;
+					version_no = 1;
+					display_name = "Simba MIDI";
+					default_data = "?";
+					opaque_data = "<s>Simba<i>0x101F7D02";
+				},
+				IMPLEMENTATION_INFO {
+					implementation_uid = 0xe0008876;
+					version_no = 1;
+					display_name = "Simba playback";
+					default_data = "?";
+					opaque_data = "<s>Simba<i>0x101F5D07";
+				}
+			};
+		}
+	};
+}
