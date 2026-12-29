@@ -1,4 +1,5 @@
 #include <kernel/kern_priv.h>
+#include <audioengine.h>
 #include "isi.h"
 
 // The ISI router of the modem model: requests from the ISC channels go to the kernel server of their resource, to
@@ -45,9 +46,10 @@ class TIsiQueue {
 public:
 	explicit TIsiQueue(TDfcFn aHandler);
 	TInt Create(TInt aPriority, const TDesC& aName);
+	void SetDfcQ(TDfcQue* aQueue);
 	void Add(TIsiFrame* aFrame);
 	TIsiFrame* Take();
-	TDynamicDfcQue* iDfcQ;
+	TDfcQue* iDfcQ;
 private:
 	TDfc iDfc;
 	NFastMutex iLock;
@@ -70,7 +72,7 @@ public:
 	void Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData, TIsiDelivery aDelivery);
 private:
 	static void RouteRequests(TAny* aQueue);
-	static void HandleTelephony(TAny* aQueue);
+	static void HandleRequests(TAny* aQueue);
 	void HandleRequest(TIsiFrame* aRequest);
 	void Route(TIsiFrame* aRequest);
 	void SendToComputer(TIsiFrame* aFrame);
@@ -83,6 +85,7 @@ public:
 	TIsiServerEntry iServers[KIsiResources];
 	TIsiQueue iRequests;
 	TIsiQueue iTelephony;
+	TIsiQueue iAudio;
 private:
 	DMutex* iMutex;
 	TIsiEndpointEntry iEndpoints[KIsiMaxEndpoints];
@@ -118,11 +121,16 @@ TIsiQueue::TIsiQueue(TDfcFn aHandler)
 }
 
 TInt TIsiQueue::Create(TInt aPriority, const TDesC& aName) {
-	TInt r = Kern::DynamicDfcQCreate(iDfcQ, aPriority, aName);
-	if (r != KErrNone)
-		return r;
-	iDfc.SetDfcQ(iDfcQ);
-	return KErrNone;
+	TDynamicDfcQue* queue;
+	TInt r = Kern::DynamicDfcQCreate(queue, aPriority, aName);
+	if (r == KErrNone)
+		SetDfcQ(queue);
+	return r;
+}
+
+void TIsiQueue::SetDfcQ(TDfcQue* aQueue) {
+	iDfcQ = aQueue;
+	iDfc.SetDfcQ(aQueue);
 }
 
 void TIsiQueue::Add(TIsiFrame* aFrame) {
@@ -150,13 +158,14 @@ TIsiFrame* TIsiQueue::Take() {
 }
 
 DIsiRouter::DIsiRouter()
-	: iRequests(RouteRequests), iTelephony(HandleTelephony) {
+	: iRequests(RouteRequests), iTelephony(HandleRequests), iAudio(HandleRequests) {
 }
 
 TInt DIsiRouter::Create() {
 	TInt r = Kern::MutexCreate(iMutex, KIsiMutexName, KMutexOrdGeneral0);
 	if (r != KErrNone)
 		return r;
+	iAudio.SetDfcQ(AudioEngine::DfcQ());
 	r = iRequests.Create(KIsiThreadPriority, KIsiThreadName);
 	if (r != KErrNone)
 		return r;
@@ -309,7 +318,7 @@ void DIsiRouter::RouteRequests(TAny* aQueue) {
 		TheIsiRouter->Route(request);
 }
 
-void DIsiRouter::HandleTelephony(TAny* aQueue) {
+void DIsiRouter::HandleRequests(TAny* aQueue) {
 	while (TIsiFrame* request = static_cast<TIsiQueue*>(aQueue)->Take())
 		TheIsiRouter->HandleRequest(request);
 }
@@ -326,10 +335,16 @@ void DIsiRouter::Route(TIsiFrame* aRequest) {
 	}
 	TUint8 resource = aRequest->iData[EIsiResource];
 	if (iServers[resource].iServer != NULL) {
-		if (iServers[resource].iThread == EIsiTelephonyThread) {
-			iTelephony.Add(aRequest);
-		} else {
-			HandleRequest(aRequest);
+		switch (iServers[resource].iThread) {
+			case EIsiRouterThread:
+				HandleRequest(aRequest);
+				break;
+			case EIsiTelephonyThread:
+				iTelephony.Add(aRequest);
+				break;
+			case EIsiAudioThread:
+				iAudio.Add(aRequest);
+				break;
 		}
 		return;
 	}
@@ -487,7 +502,14 @@ void IsiRouter::NotIdentified(const TIsiFrame& aRequest) {
 }
 
 TDfcQue* IsiRouter::DfcQ(TIsiThread aThread) {
-	return aThread == EIsiTelephonyThread ? TheIsiRouter->iTelephony.iDfcQ : TheIsiRouter->iRequests.iDfcQ;
+	switch (aThread) {
+		case EIsiTelephonyThread:
+			return TheIsiRouter->iTelephony.iDfcQ;
+		case EIsiAudioThread:
+			return TheIsiRouter->iAudio.iDfcQ;
+		default:
+			return TheIsiRouter->iRequests.iDfcQ;
+	}
 }
 
 void IsiRouter::Indicate(TUint8 aResource, TUint8 aMessage, const TDesC8& aData, TIsiDelivery aDelivery) {

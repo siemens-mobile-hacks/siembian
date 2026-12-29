@@ -1,7 +1,7 @@
 #include "playback.h"
 #include "speaker.h"
 #include "reverb.h"
-#include "../isi/equalizer.h"
+#include "../audio/equalizer.h"
 #include "resample.h"
 #include <e32svr.h>
 #include <u32hal.h>
@@ -48,7 +48,7 @@ private:
 	CReverb* iRoom;
 	TBool iRoomDirty;
 	TInt iGains[5];
-	TMdaifEqualizer iOverlayEqualizer;
+	TEqualizer iOverlayEqualizer;
 	RPointerArray<CSource> iSources;
 	mutable TInt iSessions;
 	CSpeaker* iSpeaker;

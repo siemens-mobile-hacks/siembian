@@ -1,9 +1,8 @@
-#ifndef __MDAIF_EQUALIZER_H__
-#define __MDAIF_EQUALIZER_H__
+#ifndef __AUDIO_EQUALIZER_H__
+#define __AUDIO_EQUALIZER_H__
 
-class TMdaifEqualizer {
+class TEqualizer {
 public:
-	TBool Configure(const TUint8* aData, TInt aLength);
 	void Reset();
 	void LoadHistory(const TUint16 (&aPass)[10], const TUint16 (&aLow)[10]);
 	void SaveHistory(TUint16 (&aPass)[10], TUint16 (&aLow)[10]) const;

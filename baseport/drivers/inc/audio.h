@@ -57,8 +57,6 @@ public:
 	IMPORT_C static TBool IsMidiChannel(TUint aChannel);
 	IMPORT_C static TBool PlaybackReady(TUint aChannel);
 	IMPORT_C static void NotifyPlayback(TUint aChannel, TDfc* aDfc);
-	IMPORT_C static TInt PreparePlayback(TUint aChannel, const TUint16* aSamples, TInt aWords);
-	IMPORT_C static TInt PublishPlayback(TUint aChannel);
 	IMPORT_C static TInt WritePlayback(TUint aChannel, const TUint16* aSamples, TInt aWords);
 	IMPORT_C static TBool WaitForSpeakerGain(TDfc* aReady);
 

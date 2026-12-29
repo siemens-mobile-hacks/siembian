@@ -47,10 +47,12 @@ public:
 	virtual TBool CanQueue(TInt aLimit) = 0;
 };
 
-// The telephony services wait for the SIM card, so they have their own thread: the router's thread also refills audio
+// The telephony services wait for the SIM card, so they have their own thread. The audio services run in the queue of
+// the audio engine.
 enum TIsiThread {
 	EIsiRouterThread,
-	EIsiTelephonyThread
+	EIsiTelephonyThread,
+	EIsiAudioThread
 };
 
 // The modem side for one resource, run in the thread given to Register; IsiRouter::DfcQ runs its timers in that thread
@@ -99,10 +101,8 @@ TInt LightsStart();
 TInt AccessoryStart();
 TInt AudioStart();
 TInt MdaifStart();
-TInt MdaifSetHandsetSpeech(TBool aActive);
 TBool MdaifUsesReceiver(TUint aSession);
 void AudioAccessoryChanged(TWiredAccessory aAccessory);
-void MdaifRoutesChanged(TAudioOutput aOutput, TAudioInput aInput);
 TInt SimStart();
 TBool SimIsPresent();
 const TDesC8& SimEmergencyNumbers();

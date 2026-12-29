@@ -58,7 +58,6 @@ struct TPcmConfig {
 	TBool iEqualizer;
 	TBool iWidening;
 	TEqualizerBank iBank;
-	TBool iPrepared;
 	TBool iStarted;
 	TBool iOpen;
 };
@@ -747,8 +746,6 @@ EXPORT_C TInt Audio::SetStereoWidening(TBool aEnabled) {
 		return KErrNotSupported;
 	if (pcm.iWidening == aEnabled)
 		return KErrNone;
-	if (pcm.iPrepared)
-		return KErrInUse;
 	if (pcm.iStarted) {
 		TInt r = CheckPcm0Processed();
 		if (r != KErrNone)
@@ -974,8 +971,6 @@ static TInt CheckEqHistory() {
 	const TPcmConfig& pcm = ThePcm[0];
 	if (!pcm.iEqualizer)
 		return KErrNotReady;
-	if (pcm.iPrepared)
-		return KErrInUse;
 	return pcm.iStarted ? CheckPcm0Processed() : KErrNone;
 }
 
@@ -1011,8 +1006,6 @@ EXPORT_C TInt Audio::SetPlaybackEqualizer(const TInt (&aGainQ12)[5], TEqualizerB
 	for (TInt i = 0; i < 5; ++i)
 		if (aGainQ12[i] < 512 || aGainQ12[i] > 16384)
 			return KErrArgument;
-	if (pcm.iPrepared)
-		return KErrInUse;
 	if (pcm.iStarted) {
 		TInt r = CheckPcm0Processed();
 		if (r != KErrNone)
@@ -1081,13 +1074,6 @@ EXPORT_C TBool Audio::PlaybackReady(TUint aChannel) {
 }
 
 EXPORT_C TInt Audio::WritePlayback(TUint aChannel, const TUint16* aSamples, TInt aWords) {
-	TInt r = PreparePlayback(aChannel, aSamples, aWords);
-	if (r != KErrNone)
-		return r;
-	return PublishPlayback(aChannel);
-}
-
-EXPORT_C TInt Audio::PreparePlayback(TUint aChannel, const TUint16* aSamples, TInt aWords) {
 	if (!IsPcmChannel(aChannel))
 		return KErrNotReady;
 	TPcmConfig& config = ThePcm[aChannel];
@@ -1100,7 +1086,7 @@ EXPORT_C TInt Audio::PreparePlayback(TUint aChannel, const TUint16* aSamples, TI
 			if (aSamples[i])
 				return KErrNotReady;
 	}
-	if (config.iPrepared || !PlaybackReady(aChannel))
+	if (!PlaybackReady(aChannel))
 		return KErrInUse;
 	volatile TUint16* pcm = reinterpret_cast<volatile TUint16*>(DSP_RAM_BASE) + (config.iAddress - KDspSharedBase);
 	TInt i = 0;
@@ -1123,23 +1109,16 @@ EXPORT_C TInt Audio::PreparePlayback(TUint aChannel, const TUint16* aSamples, TI
 	}
 	for (; i < config.iWords; ++i)
 		pcm[i] = 0;
-	config.iPrepared = ETrue;
-	return KErrNone;
-}
 
-EXPORT_C TInt Audio::PublishPlayback(TUint aChannel) {
-	if (aChannel >= 2 || !ThePcm[aChannel].iPrepared)
-		return KErrNotReady;
-	TPcmConfig& config = ThePcm[aChannel];
-	config.iPrepared = EFalse;
 	DSP_COM_SET = KPcmFlag[aChannel];
 	if (config.iStarted)
 		return KErrNone;
 	TInt r = ConfigurePcm(aChannel, ETrue);
-	if (r == KErrNone)
+	if (r == KErrNone) {
 		config.iStarted = ETrue;
-	else
+	} else {
 		DSP_COM_CLEAR = KPcmFlag[aChannel];
+	}
 	return r;
 }
 

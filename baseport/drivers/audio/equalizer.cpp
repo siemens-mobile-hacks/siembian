@@ -3,50 +3,19 @@
 
 const TInt KUnity = 1 << 12;
 
-static TInt Level(const TUint8* aValue) {
-	TUint32 bits = (TUint32(aValue[0]) << 24) | (aValue[1] << 16) | (aValue[2] << 8) | aValue[3];
-	if (bits < 0x3e000000 || bits > 0x40800000)
-		return KErrArgument;
-	TInt exponent = (bits >> 23) - 127;
-	return ((bits & 0x7fffff) | 0x800000) >> (11 - exponent);
-}
-
-TBool TMdaifEqualizer::Configure(const TUint8* aData, TInt aLength) {
-	if (aLength < 10)
-		return EFalse;
-	if (aLength == 10 && !aData[4] && !aData[5]) {
-		Reset();
-		return ETrue;
-	}
-	const TInt KGainOffset = 300;
-	const TInt KBandStride = 24;
-	if (aLength != 438 || aData[4] || aData[5] != 2 || aData[6] || aData[7] != 0x32 ||
-			aData[8] != 1 || aData[9] != 0x94 || aData[410] || aData[411] != 0x33 ||
-			aData[412] || aData[413] != 0x44)
-		return EFalse;
-	TInt gains[KBands];
-	for (TInt i = 0; i < KBands; ++i) {
-		TInt gain = Level(aData + KGainOffset + i * KBandStride);
-		if (gain < 0)
-			return EFalse;
-		gains[i] = gain;
-	}
-	SetGains(gains);
-	return ETrue;
-}
-
-void TMdaifEqualizer::SetGains(const TInt (&aGainQ12)[5]) {
+void TEqualizer::SetGains(const TInt (&aGainQ12)[5]) {
 	iEnabled = EFalse;
 	for (TInt i = 0; i < KBands; ++i) {
-		if (aGainQ12[i] == KUnity)
+		if (aGainQ12[i] == KUnity) {
 			memclr(&iBands[i], sizeof(TBand));
-		else
+		} else {
 			iEnabled = ETrue;
+		}
 		iBands[i].iGain = aGainQ12[i] - KUnity;
 	}
 }
 
-void TMdaifEqualizer::LoadHistory(const TUint16 (&aPass)[10], const TUint16 (&aLow)[10]) {
+void TEqualizer::LoadHistory(const TUint16 (&aPass)[10], const TUint16 (&aLow)[10]) {
 	for (TInt c = 0; c < 2; ++c) {
 		for (TInt i = 0; i < KBands; ++i) {
 			TBand& band = iBands[i];
@@ -56,7 +25,7 @@ void TMdaifEqualizer::LoadHistory(const TUint16 (&aPass)[10], const TUint16 (&aL
 	}
 }
 
-void TMdaifEqualizer::SaveHistory(TUint16 (&aPass)[10], TUint16 (&aLow)[10]) const {
+void TEqualizer::SaveHistory(TUint16 (&aPass)[10], TUint16 (&aLow)[10]) const {
 	for (TInt c = 0; c < 2; ++c) {
 		for (TInt i = 0; i < KBands; ++i) {
 			aPass[c * KBands + i] = iBands[i].iBandPass[c];
@@ -65,12 +34,12 @@ void TMdaifEqualizer::SaveHistory(TUint16 (&aPass)[10], TUint16 (&aLow)[10]) con
 	}
 }
 
-void TMdaifEqualizer::Reset() {
+void TEqualizer::Reset() {
 	memclr(iBands, sizeof(iBands));
 	iEnabled = EFalse;
 }
 
-void TMdaifEqualizer::GetGains(TInt (&aGainQ12)[5]) const {
+void TEqualizer::GetGains(TInt (&aGainQ12)[5]) const {
 	for (TInt i = 0; i < KBands; ++i)
 		aGainQ12[i] = iBands[i].iGain + KUnity;
 }
@@ -79,7 +48,7 @@ static TInt Clip(TInt aValue) {
 	return Max(-32768, Min(32767, aValue));
 }
 
-inline TInt TMdaifEqualizer::TBand::Advance(TInt aIndex, TInt aChannel, TInt aInput) {
+inline TInt TEqualizer::TBand::Advance(TInt aIndex, TInt aChannel, TInt aInput) {
 	struct TCoefficients {
 		TInt iA1;
 		TInt iA2;
@@ -117,7 +86,7 @@ inline TInt TMdaifEqualizer::TBand::Advance(TInt aIndex, TInt aChannel, TInt aIn
 	return pass;
 }
 
-void TMdaifEqualizer::Process(TUint16* aBuffer, TInt aWords, TBool aRate44, TBool aMedia) {
+void TEqualizer::Process(TUint16* aBuffer, TInt aWords, TBool aRate44, TBool aMedia) {
 	if (!iEnabled)
 		return;
 	TInt base = (aMedia ? 2 * KBands : 0) + (aRate44 ? KBands : 0);

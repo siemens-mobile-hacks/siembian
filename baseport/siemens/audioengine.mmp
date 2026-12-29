@@ -1,0 +1,19 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				VariantTarget(audioengine,dll)
+targettype			kext
+romtarget			audioengine.dll
+linkas				audioengine.dll
+
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+sourcepath			../drivers/audio
+source				engine.cpp playback.cpp effects.cpp equalizer.cpp tone.cpp capture.cpp
+
+library				VariantTarget(dsp,lib)
+deffile				./~/audioengine.def
+nostrictdef
+epocallowdlldata
+uid					0x1000008d 0x100039e8
+capability			all
+vendorid			0x70000001

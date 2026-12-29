@@ -123,12 +123,9 @@ TInt CSpeaker::RunError(TInt aError) {
 
 void CSpeaker::RunL() {
 	User::LeaveIfError(iStatus.Int());
-	if ((iState == EStart || iState == EWrite) && iIsc.iReply.Length() == 10 && iIsc.iReply[3] == KResourcePlayback) {
-		if (iIsc.iReply[9] == KPlaybackPreempted)
-			User::Leave(KErrInUse);
-		if (iIsc.iReply[9] == KPlaybackDisconnected)
-			User::Leave(KErrDisconnected);
-	}
+	if ((iState == EStart || iState == EWrite) && iIsc.iReply.Length() == 10 && iIsc.iReply[3] == KResourcePlayback &&
+		iIsc.iReply[9] == KPlaybackDisconnected)
+		User::Leave(KErrDisconnected);
 	static const TUint8 replies[] = { 0x01, 0x15, 0x15, 0x33, 0x35, 0x33, 0x15, 0x15 };
 	if (iIsc.iReply.Length() < 12 || iIsc.iReply[9] != replies[iState])
 		User::Leave(KErrCorrupt);

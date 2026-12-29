@@ -3,7 +3,7 @@ targettype exe
 always_build_as_arm
 sourcepath .
 source mixer.cpp speaker.cpp reverb.cpp
-sourcepath ../isi
+sourcepath ../audio
 source equalizer.cpp
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform

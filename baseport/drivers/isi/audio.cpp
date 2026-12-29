@@ -1,3 +1,4 @@
+#include <audioengine.h>
 #include "isi.h"
 
 const TUint8 KResourceAudio = 0x0B;
@@ -101,8 +102,7 @@ void DAudioServer::SelectRoutes(TAudioOutput aOutput, TAudioInput aInput) {
 	iOutput = aOutput;
 	iValues[ESpeakerVolume] = iMedia[iOutput].iVolume;
 	iValues[EOutputEnabled] = iMedia[iOutput].iEnabled;
-	Audio::SetOutput(iOutput);
-	MdaifRoutesChanged(iOutput, aInput);
+	AudioEngine::SelectRoutes(iOutput, aInput);
 }
 
 void AudioAccessoryChanged(TWiredAccessory aAccessory) {
@@ -278,6 +278,6 @@ TInt AudioStart() {
 	TheAudioServer = new DAudioServer;
 	if (!TheAudioServer)
 		return KErrNoMemory;
-	IsiRouter::Register(KResourceAudio, TheAudioServer);
+	IsiRouter::Register(KResourceAudio, TheAudioServer, EIsiAudioThread);
 	return KErrNone;
 }

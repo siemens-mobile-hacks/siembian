@@ -9,6 +9,7 @@ struct TMdaifMapping {
 	TMdaifMapping* iNext;
 };
 
+// The queue of the audio engine runs MapDirectory, Map and Unmap
 class Mdaif {
 public:
 	static TUint32 BufferSize(TInt aSlot) {
@@ -24,7 +25,7 @@ public:
 		TSecurityPolicy server(TSecureId(0x101f457f));
 		return vendor.CheckPolicy(aProcess) && server.CheckPolicy(aProcess);
 	}
-	IMPORT_C static TInt MapDirectory(TMdaifMapping& aMapping);
+	IMPORT_C static void MapDirectory(TMdaifMapping& aMapping);
 	IMPORT_C static TInt Map(TInt aSlot, TLinAddr aBase);
 	IMPORT_C static void Unmap(TLinAddr aBase);
 };

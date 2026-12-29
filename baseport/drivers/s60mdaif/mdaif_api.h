@@ -3,10 +3,7 @@
 
 const TUint32 KPlaybackServerSid = 0x7f887603;
 const TUint8 KResourcePlayback = 0xE9;
-enum TPlaybackInterruption {
-	KPlaybackDisconnected = 0x36,
-	KPlaybackPreempted = 0x37
-};
+const TUint8 KPlaybackDisconnected = 0x36;
 const TUint8 KMdaifResetEq = 1;
 const TUint8 KMdaifWidening = 2;
 const TInt KMdaifBufferCount = 4;

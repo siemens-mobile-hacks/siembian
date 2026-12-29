@@ -15,16 +15,14 @@ EXPORTS
 	_ZN5Audio14NotifyPlaybackEjP4TDfc @ 14 NONAME
 	_ZN5Audio14OpenAmrCaptureE8TAmrMode11TAudioInput @ 15 NONAME
 	_ZN5Audio14WriteEqHistoryERK17TEqualizerHistory @ 16 NONAME
-	_ZN5Audio15PreparePlaybackEjPKti @ 17 NONAME
-	_ZN5Audio15PublishPlaybackEj @ 18 NONAME
-	_ZN5Audio17OpenHandsetSpeechEv @ 19 NONAME
-	_ZN5Audio17OpenStereoOverlayEv @ 20 NONAME
-	_ZN5Audio17SetPlaybackVolumeEii @ 21 NONAME
-	_ZN5Audio17SetStereoWideningEi @ 22 NONAME
-	_ZN5Audio18CloseHandsetSpeechEv @ 23 NONAME
-	_ZN5Audio18WaitForSpeakerGainEP4TDfc @ 24 NONAME
-	_ZN5Audio20SetPlaybackEqualizerERA5_Ki14TEqualizerBank @ 25 NONAME
-	_ZN5Audio4InitEP7TDfcQuePFviE @ 26 NONAME
-	_ZN5Audio7SetToneEiiii @ 27 NONAME
-	_ZN5Audio8OpenToneEv @ 28 NONAME
-	_ZN5Audio9SetOutputE12TAudioOutput @ 29 NONAME
+	_ZN5Audio17OpenHandsetSpeechEv @ 17 NONAME
+	_ZN5Audio17OpenStereoOverlayEv @ 18 NONAME
+	_ZN5Audio17SetPlaybackVolumeEii @ 19 NONAME
+	_ZN5Audio17SetStereoWideningEi @ 20 NONAME
+	_ZN5Audio18CloseHandsetSpeechEv @ 21 NONAME
+	_ZN5Audio18WaitForSpeakerGainEP4TDfc @ 22 NONAME
+	_ZN5Audio20SetPlaybackEqualizerERA5_Ki14TEqualizerBank @ 23 NONAME
+	_ZN5Audio4InitEP7TDfcQuePFviE @ 24 NONAME
+	_ZN5Audio7SetToneEiiii @ 25 NONAME
+	_ZN5Audio8OpenToneEv @ 26 NONAME
+	_ZN5Audio9SetOutputE12TAudioOutput @ 27 NONAME

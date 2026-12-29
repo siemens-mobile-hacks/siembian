@@ -23,7 +23,7 @@ const TInt KStateRespSize = 6;
 
 class DAccessoryServer : public DBase, public MIsiServer {
 public:
-	DAccessoryServer() : iChanged(AccessoryChanged, this, IsiRouter::DfcQ(), 1) {
+	DAccessoryServer() : iChanged(AccessoryChanged, this, IsiRouter::DfcQ(EIsiAudioThread), 1) {
 		iState.FillZ(KStateRespSize);
 		iState[0] = KAccessoryNone;
 		iState[1] = KAccessoryNone;
@@ -111,6 +111,6 @@ TInt AccessoryStart() {
 		delete server;
 		return r;
 	}
-	IsiRouter::Register(KResourceAccessory, server);
+	IsiRouter::Register(KResourceAccessory, server, EIsiAudioThread);
 	return KErrNone;
 }
