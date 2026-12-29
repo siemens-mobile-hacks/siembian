@@ -21,7 +21,8 @@ struct TKeyLockParams {
 	TBool iEnabled;
 };
 
-// RM-170 AVKON ordinals 90-92 use a 12-byte request with a signature and an 8-byte inquiry reply.
+// RAknKeyLock (RM-170 AVKON ordinals 90-92) sends a 12-byte request with a signature and gets an 8-byte inquiry reply.
+// Its functions drop the error of a busy notifier, so a caller cannot retry.
 struct TKeyLockMessage {
 	TInt iSignature;
 	TKeyLockParams iParams;
