@@ -14,11 +14,75 @@ struct TAudioScriptHeader {
 	TUint16 iMaskRom;
 };
 
+#define ROUTE(name) (1u << (name))
+#define JOB(routes, mask, job) { routes, EDConfJTab, mask, job }
+#define COMMAND(routes, opcode) { routes, opcode, 0, 0 }
+
+const TUint16 KAnySlot = 0xe0ff;
+const TUint16 KAnySlotOrBank = 0xe07f;
+const TUint16 KAnyJob = 0xe000;
+const TUint16 KJobNumber = 0x7f;
+const TUint16 KOutputGroup = 0x6000;
+const TUint16 KFirstMovedSlot = 0x200;
+const TUint16 KAfeOutput = 6;
+const TUint16 KToneGroupInput = 4;
+
+const TUint KAddRoutes = ROUTE(EAddPcm) | ROUTE(EAddVoice) | ROUTE(EAddPcmToMidi) | ROUTE(EAddMidi);
+const TUint KAddToSpeaker = ROUTE(EAddPcm) | ROUTE(EAddVoice);
+const TUint KAddToMidi = ROUTE(EAddPcmToMidi);
+const TUint KAddPcmRoutes = KAddToSpeaker | KAddToMidi;
+const TUint KPartialRoutes = ROUTE(EOpenEarpiece) | ROUTE(ERestorePcm) | ROUTE(ERestoreWired) |
+	ROUTE(EMoveSpeakerFilters);
+
+// A partial route runs only these commands. PCM0 owns the speaker filters, so its return restores
+// only its input and group 3 while PCM1 keeps the DAC running.
+static const TScriptMatch KPartialCommands[] = {
+	COMMAND(ROUTE(EOpenEarpiece), EDConf2S),
+	COMMAND(ROUTE(EOpenEarpiece), EDSetVol),
+	COMMAND(ROUTE(EOpenEarpiece), EDAfeVrx1),
+	COMMAND(ROUTE(EOpenEarpiece), EWaitMs),
+	COMMAND(ROUTE(ERestorePcm), EDConfPcmA),
+	COMMAND(ROUTE(ERestorePcm) | ROUTE(EMoveSpeakerFilters), EDSetVol),
+	JOB(ROUTE(ERestorePcm) | ROUTE(ERestoreWired) | ROUTE(EMoveSpeakerFilters), KAnyJob, KOutputGroup)
+};
+
+// The add table targets 32 kHz. DSP 0801 P:0B86 selects 6:1 for 8 kHz into a live 48 kHz sink.
+// P:4AA6 must leave room for 320 * 6 words and a 96-word guard in the 2400-word ring.
+#define COMMON_EDITS \
+	{ COMMAND(KAddRoutes, EDSetLevels), ESkip, 0, 0 }, \
+	{ COMMAND(ROUTE(EAddVoice), EDUser15), ESetArgument, 3, 2400 - 320 * 6 - 96 }, \
+	{ JOB(ROUTE(EAddVoice), KAnySlotOrBank, 0xa057), ESetArgument, 2, 5 }
+
+static const TScriptEdit KEl71Edits[] = {
+	COMMON_EDITS,
+	{ COMMAND(ROUTE(ERestorePcm), EDSetVol), ESkip, 0, 0 },
+	{ COMMAND(ROUTE(EOpenReceiver), EDConfLib), ESetArgument, 10, 0 },
+	{ COMMAND(ROUTE(EOpenReceiver), EDConfLib), ESetArgument, 12, KAfeOutput },
+	{ JOB(ROUTE(EOpenReceiver), KAnySlot, 0x6006), ESetArgument, 2, 0 }
+};
+
+static const TScriptEdit KE71Edits[] = {
+	COMMON_EDITS,
+	// DSP 0801 P:13CC..13D0 skips group 0, including job 07, for the script's zero input.
+	{ COMMAND(ROUTE(EOpenLoudspeaker), EDConfLib), ESetArgument, 10, KToneGroupInput },
+	// P:E403 applies the shared ECFE gain before the PCM converter.
+	{ JOB(KAddPcmRoutes, KJobNumber, 0x17), ESkip, 0, 0 },
+	// The PCM0 add branch assumes an 8 kHz sink. Keep the active speaker clock.
+	{ JOB(KAddToSpeaker, KJobNumber, 0x05), ESetArgument, 2, 0 },
+	{ JOB(KAddToSpeaker, KJobNumber, 0x06), ESetArgument, 2, 0 },
+	{ JOB(KAddToMidi, KJobNumber, 0x05), ESetArgument, 2, 0xfff9 },
+	{ JOB(KAddToMidi, KJobNumber, 0x06), ESetArgument, 2, 0xfff9 },
+	{ JOB(KAddToMidi, KJobNumber, 0x05), ESetJob, 0, 0x29 },
+	// P:E1D0 skips the input gain on a zero level. Install silent oscillators before enabling the output.
+	{ JOB(ROUTE(EOpenTone), 0xffff, 0x07), EMuteTone, 0, 0 }
+};
+
 // By TSiemensAudio
 static const TAudioProfile KProfiles[] = {
-	{ KEl71Script, sizeof(KEl71Script) / sizeof(TUint16), EEarpieceOnAfe | EStereoOverlay },
-	{ KE71Script, sizeof(KE71Script) / sizeof(TUint16), EScriptSelectsAsp | EToneNeedsMutedInput |
-		EPcmRestoreNeedsVolume | ESpeakerNeedsGroupInput | EScriptAddsPcmAt8kHz }
+	{ KEl71Script, sizeof(KEl71Script) / sizeof(TUint16), EEarpieceOnAfe | EStereoOverlay,
+		KEl71Edits, sizeof(KEl71Edits) / sizeof(TScriptEdit) },
+	{ KE71Script, sizeof(KE71Script) / sizeof(TUint16), EScriptSelectsAsp | EToneNeedsMutedInput,
+		KE71Edits, sizeof(KE71Edits) / sizeof(TScriptEdit) }
 };
 
 const TInt KCountMask = 0x3f;
@@ -84,14 +148,21 @@ TInt TAudioScript::FindProfile(TSiemensAudio aAudio, TInt aMaskRom, const TAudio
 	return KErrNone;
 }
 
-TInt TAudioScript::Start(TEntry aEntry, const TAudioProfile& aProfile) {
-	return Start(aEntry, aProfile.iScript, aProfile.iScriptWords);
+TInt TAudioScript::Start(TEntry aEntry, const TAudioProfile& aProfile, TScriptRoute aRoute) {
+	TInt r = Start(aEntry, aProfile.iScript, aProfile.iScriptWords);
+	iProfile = &aProfile;
+	iRoute = aRoute;
+	if (aRoute == EMoveSpeakerFilters)
+		iIndices[KOutputGroup >> 13] = KFirstMovedSlot;
+	return r;
 }
 
 TInt TAudioScript::Start(TEntry aEntry, const TUint16* aScript, TInt aWords) {
 	iDepth = 0;
 	if (!aScript || aEntry < EOpen || aEntry > ESetVolume || aWords <= aEntry)
 		return KErrCorrupt;
+	iProfile = NULL;
+	iRoute = EWholeScript;
 	iScript = aScript;
 	iScriptWords = aWords;
 	iBank = 0;
@@ -122,6 +193,53 @@ TInt TAudioScript::Enter(TInt aPc) {
 	frame.iRemaining = iScript[aPc] >> 10;
 	frame.iPc = aPc + 1;
 	return KErrNone;
+}
+
+TBool TScriptMatch::Matches(TScriptRoute aRoute, const TAudioCommand& aCommand) const {
+	return (iRoutes & (1u << aRoute)) && iOpcode == aCommand.iOpcode &&
+		(iOpcode != EDConfJTab || (aCommand.iArgs[1] & iJobMask) == iJob);
+}
+
+TBool TAudioScript::IsUsed(const TAudioCommand& aCommand) const {
+	if (!iProfile)
+		return ETrue;
+	for (TInt i = 0; i < iProfile->iEditCount; ++i) {
+		const TScriptEdit& edit = iProfile->iEdits[i];
+		if (edit.iAction == ESkip && edit.iMatch.Matches(iRoute, aCommand))
+			return EFalse;
+	}
+	if (!(KPartialRoutes & (1u << iRoute)))
+		return ETrue;
+	for (TUint i = 0; i < sizeof(KPartialCommands) / sizeof(TScriptMatch); ++i) {
+		if (KPartialCommands[i].Matches(iRoute, aCommand))
+			return ETrue;
+	}
+	return EFalse;
+}
+
+void TAudioScript::Edit(TAudioCommand& aCommand) const {
+	TUint16* args = aCommand.iArgs;
+	for (TInt i = 0; iProfile && i < iProfile->iEditCount; ++i) {
+		const TScriptEdit& edit = iProfile->iEdits[i];
+		if (!edit.iMatch.Matches(iRoute, aCommand))
+			continue;
+		switch (edit.iAction) {
+			case ESkip:
+				break;
+			case ESetArgument:
+				args[edit.iArgument] = edit.iValue;
+				break;
+			case ESetJob:
+				args[1] = (args[1] & ~KJobNumber) | edit.iValue;
+				break;
+			case EMuteTone:
+				args[0] = 9;
+				args[2] = iToneLevel;
+				memclr(args + 3, 7 * sizeof(TUint16));
+				aCommand.iCount = 10;
+				break;
+		}
+	}
 }
 
 TInt TAudioScript::Decode(TFrame& aFrame, TAudioCommand& aCommand) {
@@ -202,7 +320,7 @@ TInt TAudioScript::Decode(TFrame& aFrame, TAudioCommand& aCommand) {
 				args[i] = args[i - 1];
 			args[0] = absolute ? -count : count;
 			args[1] += iBank;
-			if (!absolute) {
+			if (!absolute && IsUsed(aCommand)) {
 				args[1] += iIndices[group];
 				iIndices[group] += 0x100;
 			}
@@ -247,6 +365,11 @@ TInt TAudioScript::Next(TAudioCommand& aCommand) {
 			case EAudioExit:
 				return KErrNotSupported;
 			default:
+				if (!IsUsed(aCommand))
+					break;
+				if (aCommand.iOpcode == EDSetLevels)
+					iToneLevel = aCommand.iArgs[0];
+				Edit(aCommand);
 				return KErrNone;
 		}
 	}
