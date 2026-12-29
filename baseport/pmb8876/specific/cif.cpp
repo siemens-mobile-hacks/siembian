@@ -1,5 +1,7 @@
-#include <pmb8876_cif.h>
+#include <kernel/kern_priv.h>
 #include <pmb8876.h>
+#include <pmb8876_clock_client.h>
+#include <camera_hardware.h>
 
 const TUint32 KCifYuvInput = CIF_INPUT_CONFIG_SYNC_PCLK | CIF_INPUT_CONFIG_MODE_YUV | CIF_INPUT_CONFIG_UNK4 |
 	CIF_INPUT_CONFIG_EN;
@@ -38,7 +40,33 @@ struct TCifRegisters {
 
 __ASSERT_COMPILE(_FOFF(TCifRegisters, iClear) == 0xac);
 
-TInt TPmb8876Cif::Open(TDfc& aFrame) {
+class DPmb8876Cif : public DCameraPort {
+public:
+	virtual TInt Open(TDfc& aFrame);
+	virtual TInt Capture(const TCameraFrameSize& aFrame, const TCameraFrameSize& aSource);
+	virtual TInt Result(TPtrC8& aFrame);
+	virtual void Stop();
+	virtual void Close();
+private:
+	static void FrameIsr(TAny* aSelf);
+	TInt Allocate(TInt aSize);
+	void Release();
+private:
+	RPmb8876Clock iClock;
+	TDfc* iFrame;
+	DPlatChunkHw* iMapping;
+	volatile TCifRegisters* iRegs;
+	DPlatChunkHw* iBuffer;
+	TPhysAddr iPhysical;
+	TInt iCapacity;
+	TInt iBytes;
+};
+
+DCameraPort* DCameraPort::New() {
+	return new DPmb8876Cif;
+}
+
+TInt DPmb8876Cif::Open(TDfc& aFrame) {
 	TInt r = iClock.Open(EClkCamif);
 	if (r != KErrNone)
 		return r;
@@ -61,7 +89,7 @@ TInt TPmb8876Cif::Open(TDfc& aFrame) {
 	return Interrupt::Enable(VIC_CIF_FRAME_IRQ);
 }
 
-void TPmb8876Cif::Release() {
+void DPmb8876Cif::Release() {
 	if (!iBuffer)
 		return;
 	iBuffer->Close(NULL);
@@ -70,7 +98,7 @@ void TPmb8876Cif::Release() {
 	iCapacity = 0;
 }
 
-TInt TPmb8876Cif::Allocate(TInt aSize) {
+TInt DPmb8876Cif::Allocate(TInt aSize) {
 	if (iCapacity == aSize)
 		return KErrNone;
 	NKern::ThreadEnterCS();
@@ -88,24 +116,24 @@ TInt TPmb8876Cif::Allocate(TInt aSize) {
 	return r;
 }
 
-TInt TPmb8876Cif::Capture(TInt aWidth, TInt aHeight, TInt aSourceWidth, TInt aSourceHeight) {
+TInt DPmb8876Cif::Capture(const TCameraFrameSize& aFrame, const TCameraFrameSize& aSource) {
 	if (iRegs->iStatus & CIF_STAT_BUSY)
 		return KErrInUse;
-	TInt pixels = aWidth * aHeight;
+	TInt pixels = aFrame.iWidth * aFrame.iHeight;
 	iBytes = pixels * 3 / 2;
 	TInt r = Allocate(Kern::RoundToPageSize(iBytes));
 	if (r != KErrNone)
 		return r;
 
-	TInt height = aSourceWidth * aHeight / aWidth;
+	TInt height = aSource.iWidth * aFrame.iHeight / aFrame.iWidth;
 	iRegs->iX = 0;
-	iRegs->iYStart = (aSourceHeight - height) / 2;
-	iRegs->iWidth = aSourceWidth;
+	iRegs->iYStart = (aSource.iHeight - height) / 2;
+	iRegs->iWidth = aSource.iWidth;
 	iRegs->iHeight = height;
-	iRegs->iHScale = (TUint64(aWidth) << 22) / aSourceWidth;
-	iRegs->iVScale = (TUint64(aHeight) << 22) / height;
-	iRegs->iWidth0 = aWidth;
-	iRegs->iWidth1 = aWidth;
+	iRegs->iHScale = (TUint64(aFrame.iWidth) << 22) / aSource.iWidth;
+	iRegs->iVScale = (TUint64(aFrame.iHeight) << 22) / height;
+	iRegs->iWidth0 = aFrame.iWidth;
+	iRegs->iWidth1 = aFrame.iWidth;
 	iRegs->iY = iPhysical;
 	iRegs->iCb = iPhysical + pixels;
 	iRegs->iCr = iPhysical + pixels + pixels / 4;
@@ -118,21 +146,21 @@ TInt TPmb8876Cif::Capture(TInt aWidth, TInt aHeight, TInt aSourceWidth, TInt aSo
 	return KErrNone;
 }
 
-void TPmb8876Cif::FrameIsr(TAny* aSelf) {
-	TPmb8876Cif& self = *static_cast<TPmb8876Cif*>(aSelf);
+void DPmb8876Cif::FrameIsr(TAny* aSelf) {
+	DPmb8876Cif& self = *static_cast<DPmb8876Cif*>(aSelf);
 	self.iRegs->iMask = 0;
 	self.iRegs->iClear = CIF_ICR_FRAME;
 	self.iFrame->Add();
 }
 
-TInt TPmb8876Cif::Result(TPtrC8& aFrame) {
+TInt DPmb8876Cif::Result(TPtrC8& aFrame) {
 	if (iRegs->iErrorStatus & (CIF_ERRIRQSS_OVERRUN | CIF_ERRIRQSS_UNK2))
 		return KErrCorrupt;
 	aFrame.Set(reinterpret_cast<const TUint8*>(iBuffer->LinearAddress()), iBytes);
 	return KErrNone;
 }
 
-void TPmb8876Cif::Stop() {
+void DPmb8876Cif::Stop() {
 	if (!iRegs)
 		return;
 	iRegs->iMask = 0;
@@ -146,7 +174,7 @@ void TPmb8876Cif::Stop() {
 	iRegs->iClc = MOD_CLC_DISR;
 }
 
-void TPmb8876Cif::Close() {
+void DPmb8876Cif::Close() {
 	NKern::ThreadEnterCS();
 	Release();
 	if (iMapping) {

@@ -1,13 +1,8 @@
-#include <pmb8876_cif.h>
+#include <kernel/kern_priv.h>
+#include <camera_hardware.h>
 #include "camera.h"
-#include "sensor.h"
 
-struct TCameraFormat {
-	TInt iWidth;
-	TInt iHeight;
-};
-
-static const TCameraFormat KFormats[] = {
+static const TCameraFrameSize KFormats[] = {
 	{ 320, 240 },
 	{ 640, 480 },
 	{ 1280, 1024 }
@@ -54,21 +49,26 @@ private:
 	TRequestStatus* iStatus;
 	TAny* iOutput;
 	TBool iColorBars;
-	TCameraBoard iBoard;
-	TOv9650 iSensor;
-	TPmb8876Cif iCif;
 };
 
 class DCameraDevice : public DLogicalDevice {
 public:
 	TDynamicDfcQue* iQueue;
 	DCameraChannel* iOwner;
+	DCameraBoard* iBoard;
+	DCameraPort* iPort;
 
 	~DCameraDevice() {
+		delete iPort;
+		delete iBoard;
 		if (iQueue)
 			iQueue->Destroy();
 	}
 	TInt Install() {
+		iBoard = DCameraBoard::New();
+		iPort = DCameraPort::New();
+		if (!iBoard || !iPort)
+			return KErrNoMemory;
 		TInt r = Kern::DynamicDfcQCreate(iQueue, 24, KCameraDevice);
 		if (r != KErrNone)
 			return r;
@@ -194,12 +194,13 @@ TInt DCameraChannel::Start(TInt aRequest, TAny* aBuffer, TInt aSize) {
 			return KErrInUse;
 		if (iState != EOff)
 			return KErrAlreadyExists;
-		TInt r = iBoard.PowerOn();
+		TInt settle;
+		TInt r = iCamera.iBoard->PowerOn(settle);
 		if (r != KErrNone)
 			return r;
 		iColorBars = aSize != 0;
 		iState = EPowering;
-		r = iTimer.OneShot(NKern::TimerTicks(10), iTimerDfc);
+		r = iTimer.OneShot(NKern::TimerTicks(settle), iTimerDfc);
 		if (r != KErrNone)
 			PowerOff();
 		return r;
@@ -210,7 +211,7 @@ TInt DCameraChannel::Start(TInt aRequest, TAny* aBuffer, TInt aSize) {
 		return KErrNotReady;
 	if (aSize < ECameraQvga || aSize > ECameraSxga)
 		return KErrArgument;
-	const TCameraFormat& format = KFormats[aSize];
+	const TCameraFrameSize& format = KFormats[aSize];
 	TInt capacity = Kern::ThreadGetDesMaxLength(iClient, aBuffer);
 	if (capacity < 0)
 		return capacity;
@@ -224,11 +225,10 @@ TInt DCameraChannel::Start(TInt aRequest, TAny* aBuffer, TInt aSize) {
 }
 
 TInt DCameraChannel::StartCapture(TInt aSize) {
-	const TCameraFormat& format = KFormats[aSize];
 	TInt r = iTimer.OneShot(NKern::TimerTicks(2000), iTimerDfc);
 	if (r != KErrNone)
 		return r;
-	r = iCif.Capture(format.iWidth, format.iHeight, 1280, 1024);
+	r = iCamera.iPort->Capture(KFormats[aSize], iCamera.iBoard->Sensor().FrameSize());
 	if (r != KErrNone) {
 		iTimer.Cancel();
 		iTimerDfc.Cancel();
@@ -241,28 +241,27 @@ TInt DCameraChannel::StartCapture(TInt aSize) {
 
 void DCameraChannel::Timer(TAny* aSelf) {
 	DCameraChannel& self = *static_cast<DCameraChannel*>(aSelf);
+	DCameraBoard& board = *self.iCamera.iBoard;
 	TInt delay = 0;
 	TInt r = KErrNone;
 	if (self.iState == ECapturing) {
 		r = KErrTimedOut;
 	} else if (self.iState == EPowering) {
-		r = self.iBoard.StartClock();
-		if (r == KErrNone) {
+		r = board.StartClock(delay);
+		if (r == KErrNone)
 			self.iState = EClocking;
-			delay = 30;
-		}
 	} else {
 		if (self.iState == EClocking) {
-			r = self.iSensor.Probe();
+			r = board.Sensor().StartSetup(board);
 			self.iState = EInitializing;
 		}
 		if (r == KErrNone)
-			r = self.iSensor.InitializeNext(delay);
+			r = board.Sensor().ContinueSetup(board, delay);
 		if (r == KErrNone && !delay && self.iColorBars)
-			r = self.iSensor.ColorBars();
+			r = board.Sensor().ShowColorBars(board);
 		if (r == KErrNone && !delay) {
 			NKern::ThreadEnterCS();
-			r = self.iCif.Open(self.iFrameDfc);
+			r = self.iCamera.iPort->Open(self.iFrameDfc);
 			NKern::ThreadLeaveCS();
 			if (r == KErrNone)
 				self.iState = EReady;
@@ -277,7 +276,7 @@ void DCameraChannel::Timer(TAny* aSelf) {
 void DCameraChannel::Frame(TAny* aSelf) {
 	DCameraChannel& self = *static_cast<DCameraChannel*>(aSelf);
 	TPtrC8 frame;
-	TInt r = self.iCif.Result(frame);
+	TInt r = self.iCamera.iPort->Result(frame);
 	self.iTimer.Cancel();
 	self.iTimerDfc.Cancel();
 	self.iState = EReady;
@@ -308,10 +307,9 @@ void DCameraChannel::Finish(TInt aResult) {
 void DCameraChannel::PowerOff() {
 	if (iState == EOff)
 		return;
-	iCif.Stop();
-	iBoard.PowerOff();
-	iCif.Close();
-	iSensor = TOv9650();
+	iCamera.iPort->Stop();
+	iCamera.iBoard->PowerOff();
+	iCamera.iPort->Close();
 	iState = EOff;
 }
 

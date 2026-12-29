@@ -4,6 +4,8 @@ ARMV5
 PRJ_EXPORTS
 inc/slider.h				SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
 inc/display_panel.h		SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
+inc/camera_hardware.h	SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
+inc/ov9650.h			SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
 inc/notification_light.h	SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
 inc/audio.h				SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
 inc/audio_hal.h			SYMBIAN_OS_LAYER_PLATFORM_EXPORT_PATH(drivers/)
