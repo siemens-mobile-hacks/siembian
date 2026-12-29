@@ -1,20 +1,11 @@
 #ifndef SIMBA_MDAIF_API_H
 #define SIMBA_MDAIF_API_H
 
-const TUint32 KPlaybackServerSid = 0x7f887603;
-const TUint8 KResourcePlayback = 0xE9;
-const TUint8 KPlaybackDisconnected = 0x36;
-const TUint8 KMdaifResetEq = 1;
-const TUint8 KMdaifWidening = 2;
 const TInt KMdaifBufferCount = 4;
 const TInt KMdaifChannelSamples = 240;
 const TInt KMdaifBlockBytes = KMdaifChannelSamples * 2 * sizeof(TInt32);
 const TUint32 KMdaifBufferSize = 4 * KMdaifBlockBytes;
 const TInt KMdaifMediaSlot = 0;
-const TInt KMdaifSecondarySlot = KMdaifBufferCount;
-const TInt KMdaifPrimarySlot = KMdaifSecondarySlot + 1;
-const TInt KMdaifRecordingSlot = KMdaifPrimarySlot + 1;
-const TInt KMdaifSlotCount = KMdaifRecordingSlot + 1;
 const TInt KMdaifVoiceSlot = 2;
 const TUint32 KMdaifVoiceBytes = 8000 * 40 / 1000 * sizeof(TInt16);
 const TUint32 KMdaifBufferBase = 0x10000000;
@@ -34,10 +25,7 @@ __ASSERT_COMPILE(_FOFF(TMdaifDirectory, iPosition) == 12);
 const TUint32 KMdaifDirectory = 0x08000000;
 
 enum TMdaifControl {
-	EMdaifMap = 2,
-	EMdaifMapSecondary = 3,
-	EMdaifMapPrimary = 4,
-	EMdaifMapRecording = 5
+	EMdaifMap = 2
 };
 
 struct TMdaifMap {

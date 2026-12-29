@@ -1,0 +1,16 @@
+#include <variant.mmh>
+#include "kernel/kern_ext.mmh"
+
+target				audiostream.ldd
+targettype			ldd
+
+SYMBIAN_BASE_SYSTEMINCLUDE(drivers)
+sourcepath			../drivers/audio
+source				stream.cpp
+
+library				VariantTarget(dsp,lib)
+library				VariantTarget(audioengine,lib)
+epocallowdlldata
+uid					0x100000af
+capability			all
+vendorid			0x70000001

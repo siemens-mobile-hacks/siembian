@@ -21,6 +21,19 @@ EXPORT_C void TPlaybackStream::SetMuted(TBool aMuted) {
 		iChannel->SetMuted(aMuted);
 }
 
+EXPORT_C TInt TPlaybackStream::SetVolume(TInt aVolume) {
+	if (aVolume < 0 || aVolume > KSpeakerMaxVolume)
+		return KErrArgument;
+	TInt previous = iVolume;
+	iVolume = aVolume;
+	if (!iChannel)
+		return KErrNone;
+	TInt r = TheEngine->UpdateVolume();
+	if (r != KErrNone)
+		iVolume = previous;
+	return r;
+}
+
 DPlaybackChannel::DPlaybackChannel(DAudioEngine& aEngine, TDfcQue* aQueue, TUint aIndex)
 	: iEngine(aEngine), iIndex(aIndex), iDfc(Refill, this, aQueue, 1) {
 }
@@ -62,6 +75,11 @@ TInt DPlaybackChannel::Open(TPlaybackStream& aStream, TPlaybackKind aKind, TInt 
 	iStream = &aStream;
 	iKind = aKind;
 	aStream.iChannel = this;
+	r = iEngine.UpdateVolume();
+	if (r != KErrNone) {
+		Detach();
+		return r;
+	}
 	TBool voice = aKind == EVoicePlayback;
 	if (HasTone() && (voice || !MixesTone())) {
 		r = Audio::ClosePlayback(iIndex);
@@ -96,6 +114,7 @@ void DPlaybackChannel::FinishOpen(TInt aResult) {
 		iEngine.iTone.End(ETrue);
 	if (aResult != KErrNone) {
 		Detach();
+		iEngine.UpdateVolume();
 		return;
 	}
 	iWaitingForGain = EFalse;
@@ -154,6 +173,7 @@ TInt DPlaybackChannel::Stop() {
 		iEngine.iEffects.Reset();
 	Detach();
 	TInt close = Audio::ClosePlayback(iIndex);
+	iEngine.UpdateVolume();
 	Kern::Printf("Playback %d: %d writes, %u ticks, %d silence blocks, close %d", iIndex, iWrites,
 		NKern::TickCount() - iStarted, iSilenceBlocks, close);
 	return r == KErrNone ? close : r;
@@ -189,8 +209,10 @@ TInt DPlaybackChannel::Write(const TPcmWrite& aWrite) {
 		return KErrInUse;
 	if (aWrite.iBlockCount <= 0 || aWrite.iBlockCount > KPcmWriteBlocks)
 		return KErrArgument;
-	if (iKind == EMixerPlayback && aWrite.iBlockCount != KPcmWriteBlocks)
+	if (iKind == EMixerPlayback &&
+		(aWrite.iBlockCount != KPcmWriteBlocks || !TSpeakerEffects::AreGainsValid(aWrite.iEffects.iGainsQ12))) {
 		return KErrArgument;
+	}
 	TBool priming = iWords && NeedsPriming();
 	if (iKind == EVoicePlayback) {
 		iVoice = aWrite;

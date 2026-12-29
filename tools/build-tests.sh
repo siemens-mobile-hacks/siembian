@@ -28,6 +28,7 @@ printf 'testrunner.exe\r\n' > "$ROM/autoexec.bat"
 {
 	echo "extension[0x09880001]= $RELEASE/_sg2_audioengine.dll \\sys\\bin\\audioengine.dll"
 	echo "extension[0x09880001]= $RELEASE/_sg2_isi.dll \\sys\\bin\\isi.dll"
+	echo "device[0x09880001]= $RELEASE/audiostream.ldd \\sys\\bin\\audiostream.ldd"
 	echo "device[0x09880001]= $RELEASE/aamdaifdriver.ldd \\sys\\bin\\AAMdaifDriver.ldd"
 	echo "extension[0x09880001]= $RELEASE/_sg2_usbcc.dll \\sys\\bin\\usbcc.dll"
 	echo "device[0x09880001]= $RELEASE/usbc.ldd \\sys\\bin\\eusbc.ldd"

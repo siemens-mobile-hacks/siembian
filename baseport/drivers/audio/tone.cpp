@@ -104,7 +104,9 @@ TInt DToneEngine::Play(TToneStream& aStream, const TToneNote* aNotes, TInt aCoun
 		return KRequestPending;
 	}
 	if (!channel.IsOpen()) {
-		r = iSoftware ? Audio::OpenPlayback() : Audio::OpenTone();
+		r = iEngine.UpdateVolume();
+		if (r == KErrNone)
+			r = iSoftware ? Audio::OpenPlayback() : Audio::OpenTone();
 		if (r == KRequestPending) {
 			channel.iOpening = DPlaybackChannel::EWaitingForOpen;
 			iStarting = ETrue;
@@ -152,6 +154,7 @@ void DToneEngine::End(TBool aNotify) {
 	iStream = NULL;
 	iChannel = NULL;
 	iStarting = EFalse;
+	iEngine.UpdateVolume();
 	if (!aNotify)
 		return;
 	if (starting) {

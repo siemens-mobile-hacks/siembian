@@ -1,11 +1,11 @@
 #ifndef SIMBA_DEVSOUND_CAPTURE_H
 #define SIMBA_DEVSOUND_CAPTURE_H
 
-#include "audio_channel.h"
+#include <drivers/audiostream.h>
 #include "playback.h"
 
-const TInt KCaptureBytes = 2560;
 const TInt KAmrBytes = 32;
+const TInt KCaptureBytes = 2560;
 
 struct TBufferEvent {
 	TInt iSize;
@@ -28,27 +28,21 @@ private:
 	void RunL();
 	TInt RunError(TInt aError);
 	void Close();
-	void ReadL();
-	enum TState { EReserve, EPreroll, ERoute, EStart, ERead, EReady, EOutstanding, ELast, EFailed };
+	void Read();
+	enum TState { EReserve, EPreroll, ERead, EReady, EOutstanding, ELast, EFailed };
 	TState iState;
 	RMessage2& iBuffer;
 	RMessage2& iError;
 	RPlayback iReservation;
 	RTimer iPreroll;
 	TUint32 iStartTick;
-	RAudioChannel iDriver;
-	RAudioIsc iIsc;
+	RAudioStream iStream;
 	RChunk iChunk;
-	TLinAddr iRing;
-	TInt iOffset;
-	TInt iFailure;
+	TPtr8 iData;
 	TInt iMode;
 	TInt iBytes;
+	TInt iFailure;
 	TBool iShared;
-	enum { KQueueFrames = 16 };
-	TUint8 iFrames[KQueueFrames][KAmrBytes];
-	TInt iHead;
-	TInt iQueued;
 };
 
 #endif

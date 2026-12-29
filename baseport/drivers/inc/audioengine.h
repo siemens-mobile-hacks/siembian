@@ -2,14 +2,11 @@
 #define __AUDIO_ENGINE_H__
 
 #include <audio.h>
+#include <audiostream.h>
 #include <tone_note.h>
 
-const TInt KPcmBlockFrames = 240;
-const TInt KPcmWriteBlocks = 4;
-const TInt KEqualizerBands = 5;
-const TInt KEqualizerUnityQ12 = 4096;
-const TInt KEqualizerMinQ12 = 512;
-const TInt KEqualizerMaxQ12 = 16384;
+// The volume of a stream that follows AudioEngine::SetVolume
+const TInt KSharedVolume = -1;
 
 enum TPlaybackKind {
 	// Stereo sound with the gains of AudioEngine::SetEqualizer
@@ -22,14 +19,8 @@ enum TPlaybackKind {
 	EVoicePlayback
 };
 
-struct TPcmEffects {
-	TInt iGainsQ12[KEqualizerBands];
-	TBool iResetEqualizer;
-	TBool iWidening;
-};
-
-// A part of a ring of blocks. A stereo block holds 24-bit samples in 32-bit words: KPcmBlockFrames samples of the left
-// channel, then the right one. A voice block holds KAudioReceiverWords 16-bit samples.
+// A part of a ring of blocks. A stereo block has the layout of TAudioStreamBuffer. A voice block holds
+// KAudioReceiverWords 16-bit samples.
 struct TPcmWrite {
 	const TAny* iRing;
 	TInt iRingBlocks;
@@ -55,27 +46,32 @@ class DPlaybackChannel;
 
 class TPlaybackStream {
 	friend class DPlaybackChannel;
+	friend class DAudioEngine;
 public:
-	explicit TPlaybackStream(MPlaybackClient& aClient) : iClient(aClient), iChannel(NULL) {
+	explicit TPlaybackStream(MPlaybackClient& aClient) : iClient(aClient), iChannel(NULL), iVolume(KSharedVolume) {
 	}
 	IMPORT_C TInt Open(TPlaybackKind aKind, TInt aRateHz);
 	IMPORT_C TInt Write(const TPcmWrite& aWrite);
 	IMPORT_C TInt Close();
 	IMPORT_C void SetMuted(TBool aMuted);
+	// Gives the stream its own speaker volume, before or after Open
+	IMPORT_C TInt SetVolume(TInt aVolume);
 	TBool IsOpen() const {
 		return iChannel != NULL;
 	}
 private:
 	MPlaybackClient& iClient;
 	DPlaybackChannel* iChannel;
+	TInt iVolume;
 };
 
 class MCaptureClient {
 public:
 	// One PCM block of KAudioCaptureSamples or one AMR frame. EFalse ends the capture.
 	virtual TBool Captured(const TDesC8& aData) = 0;
-	// The engine ended the capture: the client refused a block, the microphone was unplugged or the DSP gave no sound
-	virtual void CaptureStopped() = 0;
+	// The engine closed the stream: KErrAbort after a refused block, KErrDisconnected without the microphone, or an
+	// error
+	virtual void CaptureStopped(TInt aReason) = 0;
 };
 
 class TCaptureStream {
@@ -98,10 +94,16 @@ public:
 	virtual void ToneEnded() = 0;
 };
 
+// The speaker volume of a tone that plays alone
+enum TToneVolume {
+	ESharedVolume,
+	EOwnVolume
+};
+
 class TToneStream {
 	friend class DToneEngine;
 public:
-	explicit TToneStream(MToneClient& aClient) : iClient(aClient) {
+	TToneStream(MToneClient& aClient, TToneVolume aSpeaker) : iClient(aClient), iSpeaker(aSpeaker) {
 	}
 	// The notes stay in place until the tone ends
 	IMPORT_C TInt Play(const TToneNote* aNotes, TInt aCount, TInt aVolume);
@@ -110,12 +112,15 @@ public:
 	IMPORT_C TBool IsPlaying() const;
 private:
 	MToneClient& iClient;
+	TToneVolume iSpeaker;
 };
 
 class AudioEngine {
 public:
 	IMPORT_C static TDfcQue* DfcQ();
 	IMPORT_C static TBool IsActive();
+	// The volume of the streams without their own one, kept for every output
+	IMPORT_C static TInt SetVolume(TInt aSpeaker, TInt aReceiver);
 	IMPORT_C static TInt SetEqualizer(const TInt (&aGainsQ12)[KEqualizerBands]);
 	IMPORT_C static void SelectRoutes(TAudioOutput aOutput, TAudioInput aInput);
 };

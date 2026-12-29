@@ -5,7 +5,7 @@
 #include "resample.h"
 #include <e32svr.h>
 #include <u32hal.h>
-#include "../inc/audio_hal.h"
+#include <drivers/audio_hal.h>
 
 using namespace Pcm;
 
@@ -166,9 +166,9 @@ void CSource::ScheduleL(TUint32 aPosition) {
 			step = iConverter.InputFrames((i + 1) * KBlockFrames) - iConverter.InputFrames(i * KBlockFrames);
 		item.iFrames = Min(step, frames);
 		frames -= item.iFrames;
-		item.iEnd = aPosition + (i + 1) * 5;
+		item.iEnd = aPosition + i + 1;
 		if ((mono || iConvert) && iLast && !frames)
-			item.iEnd += 5;
+			++item.iEnd;
 	}
 }
 
@@ -275,7 +275,7 @@ void CSource::ServiceL(const RMessage2& aMessage) {
 	}
 	iCount += samples;
 	if (last && !iCount && iPending && (iPacketBytes == KMonoBytes || iConvert))
-		iHistory[(iHead + iPending - 1) % KHistory].iEnd += 5;
+		++iHistory[(iHead + iPending - 1) % KHistory].iEnd;
 	iLast = last;
 	if (!iLast && iCount * TInt(sizeof(TInt16)) <= iQueueLimit)
 		aMessage.Complete(KErrNone);
@@ -702,8 +702,8 @@ void CMixer::RenderL(CSpeaker& aSpeaker, TInt32* aOutput, TUint32 aPosition) {
 	}
 	AdmitTone();
 	for (TInt i = 0; i < 5; ++i)
-		aSpeaker.iGains[i] = iGains[i];
-	aSpeaker.iWidening = iEffects[EWidening].iState.iEnabled && iEffects[EWidening].iState.iWidth;
+		aSpeaker.iEffects.iGainsQ12[i] = iGains[i];
+	aSpeaker.iEffects.iWidening = iEffects[EWidening].iState.iEnabled && iEffects[EWidening].iState.iWidth;
 	if (iRoom && iRoomDirty) {
 		iRoom->Configure(iEffects[EReverb].iState.iRoom, iRate == ERate44100 ? 44100 : 48000);
 		iRoomDirty = EFalse;

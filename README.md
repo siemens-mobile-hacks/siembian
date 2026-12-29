@@ -201,7 +201,9 @@ AMR-NB files under `C:\Data\Sounds\Digital`. Simba's DevSoundAudioInput delivers
 #### Playback
 
 The stock MMF host uses a source-built DevSound endpoint with a separate
-`simbaplayback.exe` mixer.
+`simbaplayback.exe` mixer. The mixer, the recording input and the tones use
+the `audiostream.ldd` channel of the audio engine. MDAIF serves the stock
+clients.
 
 Stock Camera saved H.263 and AMR-NB on E71. DevSound accounts for
 the RM-170 controller preroll
@@ -222,7 +224,7 @@ not advance the media counter. DSP input release precedes physical
 speaker output.
 
 On E71, the factory speaker script waits 200 ms before setting the
-amplifier gain. MDAIF can play silent PCM0 buffers during this wait
+amplifier gain. The audio engine can play silent PCM0 buffers during this wait
 once the DSP input is configured. The first buffer with a nonzero
 sample waits for the gain update. Volume changes during active
 playback keep the refill path running.

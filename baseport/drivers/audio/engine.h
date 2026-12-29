@@ -6,7 +6,6 @@
 #include "equalizer.h"
 
 const TInt KVoiceRateHz = 8000;
-const TInt KPcmBlockWords = 2 * KPcmBlockFrames;
 const TInt KPrimeWords = KPcmWriteBlocks * KPcmBlockWords;
 const TInt KQueueWords = 12 * KAudioPcmWords;
 const TInt KRingWords = KQueueWords + KPrimeWords;
@@ -18,6 +17,7 @@ class DAudioEngine;
 // The equalizer of the speaker. The DSP runs it when it can, and the CPU otherwise.
 class TSpeakerEffects {
 public:
+	static TBool AreGainsValid(const TInt (&aGainsQ12)[KEqualizerBands]);
 	void Reset();
 	TInt RestartEqualizer(TEqualizerBank aBank);
 	TInt Filter(TUint16* aBuffer, TInt aWords, TBool aRate44, TEqualizerBank aBank, TBool aCanUseDsp);
@@ -30,6 +30,7 @@ private:
 };
 
 class DPlaybackChannel {
+	friend class DAudioEngine;
 	friend class DToneEngine;
 public:
 	DPlaybackChannel(DAudioEngine& aEngine, TDfcQue* aQueue, TUint aIndex);
@@ -108,6 +109,9 @@ public:
 	TBool UsesPcm() const {
 		return iStream && iSoftware;
 	}
+	TBool HasOwnVolume() const {
+		return iStream && iStream->iSpeaker == EOwnVolume;
+	}
 	TBool IsDraining() const {
 		return iDraining;
 	}
@@ -156,9 +160,9 @@ private:
 	TInt Begin(TCaptureStream& aStream, TBool aAmr);
 	TInt Arm();
 	void Disarm();
-	TBool Deliver();
+	TInt Deliver();
 	TInt Close();
-	void Abort();
+	void Abort(TInt aReason);
 	TCaptureStream* iStream;
 	TBool iAmr;
 	TAudioInput iRequestedInput;
@@ -174,13 +178,18 @@ public:
 	static void AudioOpened(TInt aResult);
 	TInt OpenPlayback(TPlaybackStream& aStream, TPlaybackKind aKind, TInt aRateHz);
 	void SelectRoutes(TAudioOutput aOutput, TAudioInput aInput);
+	TInt UpdateVolume();
 	TDfcQue* iQueue;
 	TAudioOutput iOutput;
+	TInt iSpeakerVolume[EAudioOutputCount];
+	TInt iReceiverVolume;
 	DPlaybackChannel iPrimary;
 	DPlaybackChannel iSecondary;
 	TSpeakerEffects iEffects;
 	DToneEngine iTone;
 	DCaptureEngine iCapture;
+private:
+	TInt SpeakerVolume() const;
 };
 
 extern DAudioEngine* TheEngine;

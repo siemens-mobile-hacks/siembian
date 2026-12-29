@@ -45,7 +45,8 @@ mkdir -p "$OUT/include"
 python3 tools/brf6150.py "$SIMBA_BASE_FULLFLASH" "$OUT/include/brf6150.inc"
 python3 tools/devsound-coefficients.py > "$OUT/include/devsound-coefficients.inc"
 python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp.mmp" "$VARIANT_DIR/audioengine.mmp" \
-	"$VARIANT_DIR/isi.mmp" "$VARIANT_DIR/btpower.mmp" baseport/drivers/bt/hci.mmp "$VARIANT_DIR/aamdaifdriver.mmp" \
+	"$VARIANT_DIR/audiostream.mmp" "$VARIANT_DIR/isi.mmp" "$VARIANT_DIR/btpower.mmp" \
+	baseport/drivers/bt/hci.mmp "$VARIANT_DIR/aamdaifdriver.mmp" \
 	baseport/drivers/camera/ecam.mmp "$ACCEL/scdv.mmp" "$VARIANT_DIR/dsp/controller.mmp" \
 	"$DEVSOUND/server.mmp" "$DEVSOUND/mixer.mmp" "$DEVSOUND/input.mmp" "$DEVSOUND/mp3.mmp"
 tools/build-usbphonet.sh
@@ -86,7 +87,7 @@ OURS_SIZE=$(printf "0x%X" $((ROM_SIZE - CORE_SIZE)))
 OURS_BASE=$(printf "0x%X" $((0xF8000000 + CORE_SIZE)))
 sed -E -e "s/^romsize=.*/romsize=$OURS_SIZE/" -e "s/^romlinearbase=.*/romlinearbase=$OURS_BASE/" \
 	-e "s|^romname=.*|romname=$OUT/ours.img|" -e "/^romchecksum=/r $OUT/files.oby" "$ROM/hybrid.oby" |
-	sed -E "s@$RELEASE/(_sg2_dsp.dll|_sg2_audioengine.dll|_sg2_isi.dll|aamdaifdriver.ldd|scdv.dll)@$OUT/urel/\\1@g" > "$OUT/ours.oby"
+	sed -E "s@$RELEASE/(_sg2_dsp.dll|_sg2_audioengine.dll|_sg2_isi.dll|audiostream.ldd|aamdaifdriver.ldd|scdv.dll)@$OUT/urel/\\1@g" > "$OUT/ours.oby"
 build/hosttools/rombuild -logfile="$OUT/rombuild.log" "$OUT/ours.oby"
 python3 tools/romlink.py "$DONOR/core.rom" "$OUT/ours.img" "$OUT/hybrid.img" --rofs "$DONOR/rofs.img" \
 	--keep-both drtaeabi.dll --keep-both scppnwdl.dll --keep-both scdv.dll \

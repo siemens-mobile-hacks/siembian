@@ -15,3 +15,5 @@ EXPORTS
 	_ZN11TToneStream9SetVolumeEi @ 14 NONAME
 	_ZN11TToneStream4StopEv @ 15 NONAME
 	_ZNK11TToneStream9IsPlayingEv @ 16 NONAME
+	_ZN15TPlaybackStream9SetVolumeEi @ 17 NONAME
+	_ZN11AudioEngine9SetVolumeEii @ 18 NONAME

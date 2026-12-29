@@ -4,6 +4,14 @@ static const TInt KFlat[KEqualizerBands] = {
 	KEqualizerUnityQ12, KEqualizerUnityQ12, KEqualizerUnityQ12, KEqualizerUnityQ12, KEqualizerUnityQ12
 };
 
+TBool TSpeakerEffects::AreGainsValid(const TInt (&aGainsQ12)[KEqualizerBands]) {
+	for (TInt i = 0; i < KEqualizerBands; ++i) {
+		if (aGainsQ12[i] < KEqualizerMinQ12 || aGainsQ12[i] > KEqualizerMaxQ12)
+			return EFalse;
+	}
+	return ETrue;
+}
+
 void TSpeakerEffects::Reset() {
 	iEqualizer.Reset();
 	iDspActive = EFalse;

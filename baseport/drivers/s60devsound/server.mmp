@@ -2,6 +2,8 @@ target mmfdevsoundserver.dll
 targettype dll
 sourcepath .
 source server.cpp tone_job.cpp capture.cpp playback.cpp audio_decoder.cpp
+sourcepath ../isi
+source tonesequence.cpp
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform
 library euser.lib

@@ -69,7 +69,7 @@ enum TMdaifRoute {
 	EPcmMicrophone
 };
 
-static TLinAddr TheBuffers[KMdaifSlotCount];
+static TLinAddr TheBuffers[KMdaifBufferCount];
 static TMdaifMapping* TheDirectories;
 static TUint32 TheMediaPosition;
 
@@ -105,7 +105,7 @@ public:
 	TMdaifCapture() : iStream(*this) {
 	}
 	virtual TBool Captured(const TDesC8& aData);
-	virtual void CaptureStopped();
+	virtual void CaptureStopped(TInt aReason);
 	TInt Start(const TIsiFrame& aRequest);
 	TInt Stop(const TIsiFrame& aRequest);
 	TBool Read(const TIsiFrame& aRequest, TBool aSeparateReader);
@@ -130,7 +130,7 @@ private:
 
 class TMdaifTone : public MToneClient {
 public:
-	TMdaifTone() : iStream(*this) {
+	TMdaifTone() : iStream(*this, ESharedVolume) {
 	}
 	virtual void ToneStarted(TInt aResult);
 	virtual void ToneEnded();
@@ -138,7 +138,6 @@ public:
 	void CheckOwner();
 private:
 	TInt Play(const TIsiFrame& aRequest);
-	void SetVolume(const TIsiFrame& aRequest);
 	void Stop(const TIsiFrame& aRequest);
 	TBool IsOwner(const TIsiFrame& aRequest) const;
 	TToneStream iStream;
@@ -158,7 +157,6 @@ public:
 private:
 	static void CheckOwners(TAny* aSelf);
 	TMdaifPlayback* FindPlayback(TInt aSlot);
-	void HandlePlayback(const TIsiFrame& aRequest);
 	void HandleAmr(const TIsiFrame& aRequest);
 	TBool HandleMdaif(const TIsiFrame& aRequest);
 	TBool ControlStream(const TIsiFrame& aRequest);
@@ -170,8 +168,6 @@ private:
 	TMdaifTone iTone;
 	TMdaifPlayback iMedia;
 	TMdaifPlayback iVoice;
-	TMdaifPlayback iMixer;
-	TMdaifPlayback iOverlay;
 };
 
 static DMdaifServer* TheMdaifServer;
@@ -189,14 +185,10 @@ EXPORT_C void Mdaif::MapDirectory(TMdaifMapping& aMapping) {
 }
 
 EXPORT_C TInt Mdaif::Map(TInt aSlot, TLinAddr aBase) {
-	if (aSlot < 0 || aSlot >= KMdaifSlotCount)
+	if (aSlot < 0 || aSlot >= KMdaifBufferCount)
 		return KErrArgument;
 	if (TheBuffers[aSlot] && TheBuffers[aSlot] != aBase)
 		return KErrInUse;
-	for (TInt i = 0; i < KMdaifSlotCount; ++i) {
-		if (TheBuffers[i] == aBase && i != aSlot && (i >= KMdaifBufferCount || aSlot >= KMdaifBufferCount))
-			return KErrInUse;
-	}
 	TheBuffers[aSlot] = aBase;
 	return KErrNone;
 }
@@ -208,7 +200,7 @@ EXPORT_C void Mdaif::Unmap(TLinAddr aBase) {
 	if (*link)
 		*link = (*link)->iNext;
 	TheMdaifServer->Unmap(aBase);
-	for (TInt i = 0; i < KMdaifSlotCount; ++i) {
+	for (TInt i = 0; i < KMdaifBufferCount; ++i) {
 		if (TheBuffers[i] == aBase)
 			TheBuffers[i] = 0;
 	}
@@ -226,7 +218,7 @@ static void PutUint32(TUint8* aData, TUint32 aValue) {
 }
 
 static TLinAddr SlotAddress(TInt aSlot) {
-	return TheBuffers[aSlot] + (aSlot >= KMdaifBufferCount ? 0 : aSlot * KMdaifBufferSize);
+	return TheBuffers[aSlot] + aSlot * KMdaifBufferSize;
 }
 
 static TInt RateHz(TUint16 aRate) {
@@ -310,11 +302,7 @@ void TMdaifPlayback::CheckOwner() {
 
 void TMdaifPlayback::PlaybackOpened(TInt aResult) {
 	iStarting = EFalse;
-	if (aResult == KErrDisconnected && iKind != EMediaPlayback) {
-		IsiRouter::Reply(iRequest, KPlaybackDisconnected, KNullDesC8);
-	} else {
-		ReplyStream(iRequest, aResult == KErrNone);
-	}
+	ReplyStream(iRequest, aResult == KErrNone);
 }
 
 void TMdaifPlayback::PlaybackWritten() {
@@ -323,28 +311,15 @@ void TMdaifPlayback::PlaybackWritten() {
 }
 
 void TMdaifPlayback::PlaybackAdvanced(TInt aBlocks) {
-	TBool overlay = iKind == EOverlayPlayback;
-	if (!overlay)
-		TheMediaPosition += aBlocks * KPositionStep;
-	for (TMdaifMapping* map = TheDirectories; map; map = map->iNext) {
-		if (map->iBase == TheBuffers[KMdaifSecondarySlot]) {
-			if (overlay)
-				map->iDirectory->iPosition += aBlocks * KPositionStep;
-		} else if (!overlay) {
-			map->iDirectory->iPosition = TheMediaPosition;
-		}
-	}
+	TheMediaPosition += aBlocks * KPositionStep;
+	for (TMdaifMapping* map = TheDirectories; map; map = map->iNext)
+		map->iDirectory->iPosition = TheMediaPosition;
 }
 
-void TMdaifPlayback::PlaybackStopped(TInt aReason) {
-	if (!iWriting)
-		return;
-	iWriting = EFalse;
-	if (aReason == KErrDisconnected && iKind != EMediaPlayback) {
-		IsiRouter::Reply(iRequest, KPlaybackDisconnected, KNullDesC8);
-	} else {
+void TMdaifPlayback::PlaybackStopped(TInt /*aReason*/) {
+	if (iWriting)
 		IsiRouter::NotIdentified(iRequest);
-	}
+	iWriting = EFalse;
 }
 
 TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
@@ -363,18 +338,6 @@ TBool TMdaifPlayback::Write(const TIsiFrame& aRequest) {
 
 	TPcmWrite write;
 	memclr(&write, sizeof(write));
-	if (iKind == EMixerPlayback) {
-		if (position || (data[13] & ~(KMdaifResetEq | KMdaifWidening)))
-			return EFalse;
-		write.iEffects.iResetEqualizer = data[13] & KMdaifResetEq;
-		write.iEffects.iWidening = (data[13] & KMdaifWidening) != 0;
-		for (TInt i = 0; i < KEqualizerBands; ++i) {
-			TInt gain = GetUint16(data + 14 + i * 2);
-			if (gain < KEqualizerMinQ12 || gain > KEqualizerMaxQ12)
-				return EFalse;
-			write.iEffects.iGainsQ12[i] = gain;
-		}
-	}
 	write.iRing = reinterpret_cast<const TAny*>(SlotAddress(iSlot));
 	write.iRingBlocks = ringBlocks;
 	write.iFirstBlock = iFirstBlock;
@@ -512,7 +475,7 @@ TBool TMdaifCapture::Captured(const TDesC8& aData) {
 	return !iPending || Publish();
 }
 
-void TMdaifCapture::CaptureStopped() {
+void TMdaifCapture::CaptureStopped(TInt /*aReason*/) {
 	if (iPending)
 		IsiRouter::NotIdentified(iReader);
 	iPending = EFalse;
@@ -554,10 +517,7 @@ TInt TMdaifTone::Play(const TIsiFrame& aRequest) {
 	TInt length = GetUint16(data + 26);
 	if (length > space || data[1] != 2 || data[28] != 1)
 		return KErrArgument;
-	TBool simba = aRequest.iData[EIsiMessage] == ESimbaTonePlay;
-	if (simba && aRequest.iData[EIsiSenderObject] != KSimbaToneChannel)
-		return KErrAccessDenied;
-	if (!simba && data[0])
+	if (data[0])
 		return KErrArgument;
 	TPtrC8 sequence(data + KSequenceOffset, length);
 	if (ToneSequence::HasNotes(sequence) && (data[9] || data[10]))
@@ -567,13 +527,7 @@ TInt TMdaifTone::Play(const TIsiFrame& aRequest) {
 		return count;
 	iRequest.iSender = aRequest.iSender;
 	memcpy(iRequest.iData, aRequest.iData, KIsiHeaderSize);
-	return iStream.Play(iNotes, count, simba ? data[0] : KToneMaxVolume);
-}
-
-void TMdaifTone::SetVolume(const TIsiFrame& aRequest) {
-	if (aRequest.iLength != KIsiHeaderSize + 2 || !IsOwner(aRequest) || iRequest.iData[EIsiMessage] != ESimbaTonePlay)
-		return;
-	iStream.SetVolume(aRequest.iData[EIsiData]);
+	return iStream.Play(iNotes, count, KToneMaxVolume);
 }
 
 void TMdaifTone::Stop(const TIsiFrame& aRequest) {
@@ -598,10 +552,6 @@ void TMdaifTone::CheckOwner() {
 
 void TMdaifTone::HandleRequest(const TIsiFrame& aRequest) {
 	switch (aRequest.iData[EIsiMessage]) {
-		case ESimbaToneVolume:
-			SetVolume(aRequest);
-			return;
-		case ESimbaTonePlay:
 		case ETonePlayReq: {
 			TInt r = Play(aRequest);
 			if (r == KRequestPending) {
@@ -622,8 +572,7 @@ void TMdaifTone::HandleRequest(const TIsiFrame& aRequest) {
 
 DMdaifServer::DMdaifServer()
 	: iCheck(CheckOwners, this, IsiRouter::DfcQ(EIsiAudioThread), 1), iMedia(KMdaifMediaSlot, EMediaPlayback),
-	iVoice(KMdaifVoiceSlot, EVoicePlayback), iMixer(KMdaifPrimarySlot, EMixerPlayback),
-	iOverlay(KMdaifSecondarySlot, EOverlayPlayback) {
+	iVoice(KMdaifVoiceSlot, EVoicePlayback) {
 }
 
 void DMdaifServer::SessionClosed(TUint /*aSession*/) {
@@ -636,17 +585,14 @@ void DMdaifServer::CheckOwners(TAny* aSelf) {
 	self.iTone.CheckOwner();
 	self.iMedia.CheckOwner();
 	self.iVoice.CheckOwner();
-	self.iMixer.CheckOwner();
-	self.iOverlay.CheckOwner();
 }
 
 void DMdaifServer::Unmap(TLinAddr aBase) {
 	iCapture.Unmap(aBase);
-	TMdaifPlayback* playbacks[] = { &iMedia, &iVoice, &iMixer, &iOverlay };
-	for (TUint i = 0; i < sizeof(playbacks) / sizeof(playbacks[0]); ++i) {
-		if (TheBuffers[playbacks[i]->iSlot] == aBase)
-			playbacks[i]->Abandon();
-	}
+	if (TheBuffers[KMdaifMediaSlot] == aBase)
+		iMedia.Abandon();
+	if (TheBuffers[KMdaifVoiceSlot] == aBase)
+		iVoice.Abandon();
 }
 
 TMdaifPlayback* DMdaifServer::FindPlayback(TInt aSlot) {
@@ -688,36 +634,6 @@ static void ReplyDone(const TIsiFrame& aRequest, TUint8 aMessage) {
 	IsiRouter::Reply(aRequest, aMessage, reply);
 }
 
-void DMdaifServer::HandlePlayback(const TIsiFrame& aRequest) {
-	const TUint8* data = aRequest.iData + EIsiData;
-	TInt length = aRequest.iLength - KIsiHeaderSize;
-	TInt slot = GetUint16(data);
-	TUint8 message = aRequest.iData[EIsiMessage];
-	TInt expected = message == EMdaifWriteReq && slot == KMdaifPrimarySlot ? 24 : 14;
-	if (length != expected || (slot != KMdaifPrimarySlot && slot != KMdaifSecondarySlot)) {
-		IsiRouter::NotIdentified(aRequest);
-		return;
-	}
-	TMdaifPlayback& playback = slot == KMdaifPrimarySlot ? iMixer : iOverlay;
-	if (message == EMdaifStreamReq) {
-		TInt operation = GetUint16(data + 2);
-		if (operation == EMdaifStart) {
-			playback.Start(aRequest);
-		} else if (operation == EMdaifStop && playback.iStream.IsOpen() && playback.IsOwner(aRequest)) {
-			playback.Stop(aRequest);
-		} else {
-			ReplyStream(aRequest, EFalse);
-		}
-		return;
-	}
-	if (message == EMdaifWriteReq && !playback.iStream.IsOpen() && playback.IsOwner(aRequest)) {
-		IsiRouter::Reply(aRequest, KPlaybackDisconnected, KNullDesC8);
-		return;
-	}
-	if (message != EMdaifWriteReq || !playback.Write(aRequest))
-		IsiRouter::NotIdentified(aRequest);
-}
-
 void DMdaifServer::HandleAmr(const TIsiFrame& aRequest) {
 	const TUint8* data = aRequest.iData + EIsiData;
 	TInt length = aRequest.iLength - KIsiHeaderSize;
@@ -745,12 +661,13 @@ TBool DMdaifServer::ControlStream(const TIsiFrame& aRequest) {
 	const TUint8* data = aRequest.iData + EIsiData;
 	TInt slot = GetUint16(data);
 	TInt operation = GetUint16(data + 2);
-	if (slot == KMdaifCaptureSlot || slot == KMdaifRecordingSlot) {
+	if (slot == KMdaifCaptureSlot) {
 		TInt r = KErrNotReady;
-		if (operation == EMdaifStop)
+		if (operation == EMdaifStop) {
 			r = iCapture.Stop(aRequest);
-		else if (operation == EMdaifStart && HasMicrophoneRoute())
+		} else if (operation == EMdaifStart && HasMicrophoneRoute()) {
 			r = iCapture.Start(aRequest);
+		}
 		if (!ReplyStream(aRequest, r == KErrNone) && operation == EMdaifStart && r == KErrNone)
 			iCapture.Abandon();
 		return ETrue;
@@ -917,9 +834,6 @@ void DMdaifServer::HandleRequest(const TIsiFrame& aRequest) {
 		case KResourceTone:
 			iTone.HandleRequest(aRequest);
 			break;
-		case KResourcePlayback:
-			HandlePlayback(aRequest);
-			break;
 		case KResourceAmr:
 			HandleAmr(aRequest);
 			break;
@@ -935,7 +849,6 @@ TInt MdaifStart() {
 	if (!TheMdaifServer)
 		return KErrNoMemory;
 	IsiRouter::Register(KResourceMdaif, TheMdaifServer, EIsiAudioThread);
-	IsiRouter::Register(KResourcePlayback, TheMdaifServer, EIsiAudioThread);
 	IsiRouter::Register(KResourceAmr, TheMdaifServer, EIsiAudioThread);
 	IsiRouter::Register(KResourceTone, TheMdaifServer, EIsiAudioThread);
 	return KErrNone;

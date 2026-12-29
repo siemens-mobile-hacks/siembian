@@ -62,18 +62,22 @@ void DCaptureEngine::Disarm() {
 void DCaptureEngine::Ready(TAny* aSelf) {
 	DCaptureEngine& self = *static_cast<DCaptureEngine*>(aSelf);
 	self.Disarm();
-	if (!self.Deliver() || self.Arm() != KErrNone)
-		self.Abort();
+	TInt r = self.Deliver();
+	if (r == KErrNone)
+		r = self.Arm();
+	if (r != KErrNone)
+		self.Abort(r);
 }
 
-TBool DCaptureEngine::Deliver() {
-	if (iAmr) {
-		TBuf8<KAmrFrameMaxBytes> frame;
-		return Audio::ReadAmrFrame(frame) == KErrNone && iStream->iClient.Captured(frame);
-	}
-	if (Audio::ReadCapture(iSamples, KAudioCaptureSamples) != KErrNone)
-		return EFalse;
-	return iStream->iClient.Captured(TPtrC8(reinterpret_cast<const TUint8*>(iSamples), sizeof(iSamples)));
+TInt DCaptureEngine::Deliver() {
+	TBuf8<KAmrFrameMaxBytes> frame;
+	TPtrC8 data(reinterpret_cast<const TUint8*>(iSamples), sizeof(iSamples));
+	TInt r = iAmr ? Audio::ReadAmrFrame(frame) : Audio::ReadCapture(iSamples, KAudioCaptureSamples);
+	if (r != KErrNone)
+		return r;
+	if (iAmr)
+		data.Set(frame);
+	return iStream->iClient.Captured(data) ? KErrNone : KErrAbort;
 }
 
 TInt DCaptureEngine::Close() {
@@ -86,14 +90,14 @@ TInt DCaptureEngine::Stop(const TCaptureStream& aStream) {
 	return IsOpen(aStream) ? Close() : KErrNone;
 }
 
-void DCaptureEngine::Abort() {
+void DCaptureEngine::Abort(TInt aReason) {
 	MCaptureClient& client = iStream->iClient;
 	Close();
-	client.CaptureStopped();
+	client.CaptureStopped(aReason);
 }
 
 void DCaptureEngine::SelectInput(TAudioInput aInput) {
 	iRequestedInput = aInput;
 	if (iStream && iInput != EAudioInternalMic && iInput != aInput)
-		Abort();
+		Abort(KErrDisconnected);
 }

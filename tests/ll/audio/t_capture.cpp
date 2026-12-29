@@ -1,4 +1,5 @@
 #include <e32std.h>
+#include "audioclient.h"
 #include "isichannel.h"
 #include "mdaif_api.h"
 #include "stopwatch.h"
@@ -42,6 +43,8 @@ const TInt KAmrFrameUs = 20000;
 const TInt KCaptureUs = 160000;
 const TInt KRateTolerancePercent = 3;
 const TInt KStallUs = 400000;
+const TInt KChannelQueueLimit = 32;
+const TInt KChannelStallUs = 800000;
 const TInt KAnswerTimeoutUs = 1000000;
 
 _LIT8(KMicrophoneRoute, "\x00\x12\x00\x01\x00\x05\x00\xff\x00\x00");
@@ -59,11 +62,6 @@ public:
 		TMdaifMap map = { KMdaifBufferBase + KCaptureSlot * KMdaifBufferSize, KMdaifBufferSize,
 			reinterpret_cast<TLinAddr*>(&iRing), 1 };
 		return DoControl(EMdaifMap, &map);
-	}
-	TInt MapPrimary() {
-		TLinAddr ring;
-		TMdaifMap map = { KMdaifBufferBase, KMdaifBufferSize, &ring, 1 };
-		return DoControl(EMdaifMapPrimary, &map);
 	}
 	TUint8* iRing;
 };
@@ -182,10 +180,11 @@ static void TestAmrModes(RRecorder& aRecorder) {
 		if (r == KErrNone)
 			r = ReadFrames(aRecorder, mode, KAmrQueueLimit + 1);
 		TInt stop = aRecorder.StopAmr();
-		if (r == KErrNone && stop == KErrNone)
+		if (r == KErrNone && stop == KErrNone) {
 			++recorded;
-		else
+		} else {
 			Tap::Print("    # mode %d: read %d, stop %d\n", mode, r, stop);
+		}
 	}
 	Tap::Equal(recorded, KAmrModes, "record in every AMR mode");
 	aRecorder.StartAmr(KAmrModes);
@@ -245,7 +244,6 @@ static TBool IsWritten(const TUint8* aBlock) {
 
 static void TestPcm(RMdaifDriver& aDriver, RRecorder& aOwner, RRecorder& aForeign) {
 	Tap::Equal(aOwner.ControlPcm(EStart), KErrAccessDenied, "no PCM capture without a buffer");
-	Tap::Equal(aDriver.MapPrimary(), KErrPermissionDenied, "the buffers of the playback server are not for S60");
 	TInt r = aDriver.MapCapture();
 	Tap::Equal(r, KErrNone, "map the capture buffer");
 	if (r != KErrNone)
@@ -267,6 +265,78 @@ static void TestPcm(RMdaifDriver& aDriver, RRecorder& aOwner, RRecorder& aForeig
 	Tap::Equal(aOwner.ReadPcm(position), KErrAccessDenied, "a skipped block is refused");
 	Tap::Equal(aOwner.ControlPcm(EStop), KErrNone, "stop the PCM capture");
 	Tap::Equal(aOwner.ReadPcm(0), KErrAccessDenied, "no data after the stop");
+}
+
+static TInt ReadChannel(RAudioClient& aChannel, TInt aCount, TInt aBytes) {
+	TBuf8<KCaptureBytes> data;
+	TInt r = KErrNone;
+	for (TInt i = 0; i < aCount && r == KErrNone; ++i) {
+		r = aChannel.ReadCapture(data);
+		if (r == KErrNone && data.Length() != aBytes)
+			r = KErrCorrupt;
+	}
+	return r;
+}
+
+static void TestChannelAmr(RAudioClient& aChannel) {
+	static const TInt KFrameBytes[KAmrModes] = { 13, 14, 16, 18, 20, 21, 27, 32 };
+	Tap::Equal(aChannel.StartCapture(KAmrModes), KErrArgument, "the channel refuses an unknown AMR mode");
+	TInt recorded = 0;
+	for (TInt mode = 0; mode < KAmrModes; ++mode) {
+		TInt r = aChannel.StartCapture(mode);
+		if (r == KErrNone)
+			r = ReadChannel(aChannel, KAmrQueueLimit, KFrameBytes[mode]);
+		TInt stop = aChannel.Stop();
+		if (r == KErrNone && stop == KErrNone) {
+			++recorded;
+		} else {
+			Tap::Print("    # mode %d: read %d, stop %d\n", mode, r, stop);
+		}
+	}
+	Tap::Equal(recorded, KAmrModes, "the channel records in every AMR mode");
+
+	aChannel.StartCapture(KFastestAmrMode);
+	User::After(KChannelStallUs);
+	Tap::Equal(ReadChannel(aChannel, KAmrQueueLimit, KFrameBytes[KFastestAmrMode]), KErrNone,
+		"a slow reader of the channel gets the queued frames");
+	Tap::Equal(ReadChannel(aChannel, KChannelQueueLimit, KFrameBytes[KFastestAmrMode]), KErrAbort,
+		"the channel tells that the capture has a gap");
+	aChannel.Stop();
+}
+
+static void TestChannelPcm(RAudioClient& aChannel, RRecorder& aRecorder) {
+	Tap::Equal(aChannel.StartCapture(KAudioCapturePcm), KErrNone, "the channel starts a PCM capture");
+	TInt r = ReadChannel(aChannel, 1, KCaptureBytes);
+	TStopwatch stopwatch;
+	if (r == KErrNone)
+		r = ReadChannel(aChannel, 7, KCaptureBytes);
+	CheckRate(r, stopwatch.ElapsedUs(), 7 * KCaptureUs, "PCM of the channel comes at 8 kHz");
+	aRecorder.StartAmr(0);
+	Tap::Equal(aRecorder.ReadAmr(0), KErrAccessDenied, "S60 gets no capture next to the channel");
+}
+
+// The channel closes with a read on its way
+static void TestChannelClose(RAudioClient& aChannel, RRecorder& aRecorder) {
+	TBuf8<KCaptureBytes> data;
+	TRequestStatus status;
+	aChannel.RAudioStream::ReadCapture(data, status);
+	aChannel.Close();
+	User::WaitForRequest(status);
+	Tap::Check(status == KErrCancel || status == KErrNone, "the close ends the read");
+	aRecorder.StartAmr(0);
+	Tap::Equal(ReadFrames(aRecorder, 0, KAmrQueueLimit), KErrNone, "a closed channel frees the microphone");
+	Tap::Equal(aRecorder.StopAmr(), KErrNone, "stop the capture of S60");
+}
+
+static void TestChannel(RRecorder& aRecorder) {
+	RAudioClient channel;
+	TInt r = channel.Open();
+	Tap::Equal(r, KErrNone, "open an audio channel");
+	if (r != KErrNone)
+		return;
+	TestChannelAmr(channel);
+	TestChannelPcm(channel, aRecorder);
+	TestChannelClose(channel, aRecorder);
 }
 
 GLDEF_C TInt E32Main() {
@@ -291,6 +361,7 @@ GLDEF_C TInt E32Main() {
 	TestAmrOwner(owner, foreign);
 	TestAmrStall(owner);
 	TestPcm(driver, owner, foreign);
+	TestChannel(owner);
 	foreign.Close();
 	owner.Close();
 	driver.Close();

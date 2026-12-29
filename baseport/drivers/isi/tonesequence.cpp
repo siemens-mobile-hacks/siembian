@@ -68,14 +68,24 @@ private:
 	TInt iUnitMs;
 };
 
-static TBool AddKey(TNoteWriter& aNotes, TUint8 aKey, TInt aUnits) {
+TBool ToneSequence::FindKey(TUint aKey, TInt& aFirstHz, TInt& aSecondHz) {
 	static const TUint16 KRows[] = { 697, 770, 852, 941 };
 	static const TUint16 KColumns[] = { 1209, 1336, 1477, 1633 };
 	_LIT8(KKeys, "123A456B789C*0#D");
-	if (!aKey)
-		return aNotes.Add(0, 0, aUnits);
 	TInt key = KKeys().Locate(aKey);
-	return key >= 0 && aNotes.Add(KRows[key / 4], KColumns[key % 4], aUnits);
+	if (key < 0)
+		return EFalse;
+	aFirstHz = KRows[key / 4];
+	aSecondHz = KColumns[key % 4];
+	return ETrue;
+}
+
+static TBool AddKey(TNoteWriter& aNotes, TUint8 aKey, TInt aUnits) {
+	TInt first = 0;
+	TInt second = 0;
+	if (aKey && !ToneSequence::FindKey(aKey, first, second))
+		return EFalse;
+	return aNotes.Add(first, second, aUnits);
 }
 
 static TBool DecodeKeys(TNoteWriter& aNotes, const TDesC8& aCodes) {

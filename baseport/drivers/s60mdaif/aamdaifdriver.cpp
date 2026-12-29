@@ -12,9 +12,8 @@ public:
 	void HandleMsg(TMessageBase* aMessage);
 private:
 	TInt CreateBuffers(DProcess* aProcess);
-	TInt Map(DThread* aClient, TInt aFunction, const TAny* aRequest);
+	TInt Map(DThread* aClient, const TAny* aRequest);
 	TInt MapDirectory(DThread* aClient, const TMdaifMap& aMap);
-	TInt MapOwnSlot(DThread* aClient, const TMdaifMap& aMap, TInt aSlot);
 	TInt MapSlot(DThread* aClient, const TMdaifMap& aMap);
 	TMdaifMapping iMapping;
 	TBool iDirectoryMapped;
@@ -46,14 +45,13 @@ DMdaifChannel::~DMdaifChannel() {
 }
 
 TInt DMdaifChannel::DoCreate(TInt /*aUnit*/, const TDesC8* /*aInfo*/, const TVersion& aVersion) {
-	DProcess* process = &Kern::CurrentProcess();
-	if (!Mdaif::CheckAccess(process) && !Mdaif::CheckPlayback(process))
+	if (!Kern::CurrentThreadHasCapability(ECapabilityMultimediaDD, __PLATSEC_DIAGNOSTIC_STRING("MDAIF")))
 		return KErrPermissionDenied;
 	if (!iDevice->QueryVersionSupported(aVersion))
 		return KErrNotSupported;
 	TInt r = Audio::CheckRuntime();
 	if (r == KErrNone)
-		r = CreateBuffers(process);
+		r = CreateBuffers(&Kern::CurrentProcess());
 	if (r != KErrNone)
 		return r;
 	SetDfcQ(AudioEngine::DfcQ());
@@ -94,28 +92,17 @@ void DMdaifChannel::HandleMsg(TMessageBase* aMessage) {
 		msg.Complete(KErrNone, ETrue);
 		return;
 	}
-	msg.Complete(Map(msg.Client(), id, msg.Ptr0()), ETrue);
+	msg.Complete(id == EMdaifMap ? Map(msg.Client(), msg.Ptr0()) : KErrNotSupported, ETrue);
 }
 
-TInt DMdaifChannel::Map(DThread* aClient, TInt aFunction, const TAny* aRequest) {
-	if (aFunction < EMdaifMap || aFunction > EMdaifMapRecording)
-		return KErrNotSupported;
+TInt DMdaifChannel::Map(DThread* aClient, const TAny* aRequest) {
 	if (iBuffers->iUserProcess != aClient->iOwningProcess)
 		return KErrPermissionDenied;
 	TMdaifMap map;
 	TInt r = Kern::ThreadRawRead(aClient, aRequest, &map, sizeof(map));
 	if (r != KErrNone)
 		return r;
-	switch (aFunction) {
-		case EMdaifMapSecondary:
-			return MapOwnSlot(aClient, map, KMdaifSecondarySlot);
-		case EMdaifMapPrimary:
-			return MapOwnSlot(aClient, map, KMdaifPrimarySlot);
-		case EMdaifMapRecording:
-			return MapOwnSlot(aClient, map, KMdaifRecordingSlot);
-		default:
-			return map.iAddress == KMdaifDirectory && !map.iWritable ? MapDirectory(aClient, map) : MapSlot(aClient, map);
-	}
+	return map.iAddress == KMdaifDirectory && !map.iWritable ? MapDirectory(aClient, map) : MapSlot(aClient, map);
 }
 
 TInt DMdaifChannel::MapDirectory(DThread* aClient, const TMdaifMap& aMap) {
@@ -131,20 +118,7 @@ TInt DMdaifChannel::MapDirectory(DThread* aClient, const TMdaifMap& aMap) {
 	return KErrNone;
 }
 
-TInt DMdaifChannel::MapOwnSlot(DThread* aClient, const TMdaifMap& aMap, TInt aSlot) {
-	DProcess* process = aClient->iOwningProcess;
-	TBool allowed = aSlot == KMdaifRecordingSlot ? Mdaif::CheckAccess(process) : Mdaif::CheckPlayback(process);
-	if (!allowed)
-		return KErrPermissionDenied;
-	if (aMap.iAddress != KMdaifBufferBase || aMap.iSize != KMdaifBufferSize || aMap.iWritable != 1)
-		return KErrArgument;
-	TInt r = Kern::ThreadRawWrite(aClient, aMap.iResult, &iBuffers->iUserAddress, sizeof(TLinAddr));
-	return r == KErrNone ? Mdaif::Map(aSlot, iBuffers->iAddress) : r;
-}
-
 TInt DMdaifChannel::MapSlot(DThread* aClient, const TMdaifMap& aMap) {
-	if (!Mdaif::CheckAccess(aClient->iOwningProcess))
-		return KErrPermissionDenied;
 	TUint32 offset = aMap.iAddress - KMdaifBufferBase;
 	if (offset >= KMdaifBufferSize * KMdaifBufferCount || aMap.iWritable != 1)
 		return KErrNotSupported;

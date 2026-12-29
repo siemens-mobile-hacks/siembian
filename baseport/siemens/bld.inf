@@ -41,5 +41,6 @@ sieffs/sieffs
 s60display
 sim
 audioengine
+audiostream
 isi
 aamdaifdriver

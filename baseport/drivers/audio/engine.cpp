@@ -36,6 +36,19 @@ void DAudioEngine::SelectRoutes(TAudioOutput aOutput, TAudioInput aInput) {
 	iPrimary.Disconnect();
 }
 
+TInt DAudioEngine::SpeakerVolume() const {
+	if (iPrimary.IsOpen() && iPrimary.iStream->iVolume != KSharedVolume)
+		return iPrimary.iStream->iVolume;
+	if (iSecondary.IsOpen() && iSecondary.iStream->iVolume != KSharedVolume)
+		return iSecondary.iStream->iVolume;
+	TBool toneAlone = !iPrimary.IsOpen() && !iSecondary.IsOpen();
+	return toneAlone && iTone.HasOwnVolume() ? KSpeakerMaxVolume : iSpeakerVolume[iOutput];
+}
+
+TInt DAudioEngine::UpdateVolume() {
+	return Audio::SetPlaybackVolume(SpeakerVolume(), iReceiverVolume);
+}
+
 EXPORT_C TDfcQue* AudioEngine::DfcQ() {
 	return TheEngine->iQueue;
 }
@@ -44,13 +57,27 @@ EXPORT_C TBool AudioEngine::IsActive() {
 	return TheEngine->iPrimary.IsOpen() || TheEngine->iSecondary.IsOpen() || TheEngine->iCapture.IsOpen();
 }
 
+EXPORT_C TInt AudioEngine::SetVolume(TInt aSpeaker, TInt aReceiver) {
+	if (aSpeaker < 0 || aSpeaker > KSpeakerMaxVolume)
+		return KErrArgument;
+	TInt& shared = TheEngine->iSpeakerVolume[TheEngine->iOutput];
+	TInt speaker = shared;
+	TInt receiver = TheEngine->iReceiverVolume;
+	shared = aSpeaker;
+	TheEngine->iReceiverVolume = aReceiver;
+	TInt r = TheEngine->UpdateVolume();
+	if (r != KErrNone) {
+		shared = speaker;
+		TheEngine->iReceiverVolume = receiver;
+	}
+	return r;
+}
+
 EXPORT_C TInt AudioEngine::SetEqualizer(const TInt (&aGainsQ12)[KEqualizerBands]) {
 	if (TheEngine->iPrimary.IsOpen(EMixerPlayback) || TheEngine->iSecondary.IsOpen(EMixerPlayback))
 		return KErrInUse;
-	for (TInt i = 0; i < KEqualizerBands; ++i) {
-		if (aGainsQ12[i] < KEqualizerMinQ12 || aGainsQ12[i] > KEqualizerMaxQ12)
-			return KErrArgument;
-	}
+	if (!TSpeakerEffects::AreGainsValid(aGainsQ12))
+		return KErrArgument;
 	TheEngine->iEffects.iEqualizer.SetGains(aGainsQ12);
 	return KErrNone;
 }

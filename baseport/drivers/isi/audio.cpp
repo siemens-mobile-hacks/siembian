@@ -141,7 +141,7 @@ TBool DAudioServer::ApplyParameters(const TUint16* aValues) {
 		aValues[EOutputEnabled] != iValues[EOutputEnabled] || aValues[KReceiverEnabled] != iValues[KReceiverEnabled]) {
 		TInt speaker = aValues[EOutputEnabled] ? (aValues[ESpeakerVolume] * 15 + 5) / 10 : 0;
 		TInt receiver = aValues[KReceiverEnabled] ? ((aValues[EReceiverVolume] + 1) * 15 + 5) / 10 : 0;
-		if (Audio::SetPlaybackVolume(speaker, receiver) != KErrNone)
+		if (AudioEngine::SetVolume(speaker, receiver) != KErrNone)
 			return EFalse;
 	}
 	memcpy(iValues, aValues, sizeof(iValues));

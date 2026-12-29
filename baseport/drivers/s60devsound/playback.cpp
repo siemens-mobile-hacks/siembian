@@ -1,5 +1,6 @@
 #include "playback.h"
-#include "../s60mdaif/mdaif_api.h"
+
+const TUint32 KPlaybackServerSid = 0x7f887603;
 
 TInt RPlayback::Open(TInt aRate, TInt aChannels, TBool aPrebuffer) {
 	TInt r = Connect();

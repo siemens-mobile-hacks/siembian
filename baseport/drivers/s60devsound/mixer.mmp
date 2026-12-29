@@ -10,6 +10,6 @@ systeminclude /epoc32/include/platform
 library euser.lib
 uid 0 0x7f887603
 vendorid 0x70000001
-capability MultimediaDD CommDD ProtServ
+capability MultimediaDD ProtServ
 epocstacksize 0x4000
 epocheapsize 0x4000 0x30000

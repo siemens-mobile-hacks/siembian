@@ -673,7 +673,7 @@ void CPlaybackRequest::SetPausedL(TBool aPaused) {
 
 void CPlaybackRequest::SetGainL(TInt aVolume, TInt aLeft) {
 	if (iTone)
-		iTone->SetVolumeL(aVolume);
+		iTone->SetVolume(aVolume);
 	if (!iMixer.Handle())
 		return;
 	User::LeaveIfError(iMixer.SetGain(aVolume, aLeft));

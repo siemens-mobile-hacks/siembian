@@ -8,9 +8,9 @@ from romlink import ROM_BASE, Rom, exports
 rom = Rom(Path(sys.argv[1]).read_bytes(), ROM_BASE)
 files = list(rom.files())
 worker, = [addr for path, _, _, addr, _ in files if path[-1].lower() == "simbaplayback.exe"]
-# TRomImageHeader::iS, MultimediaDD | CommDD | ProtServ.
+# TRomImageHeader::iS, MultimediaDD | ProtServ.
 sid, vendor, capabilities = struct.unpack_from("<IIQ", rom.data, worker - ROM_BASE + 0x44)
-if (sid, vendor, capabilities) != (0x7f887603, 0x70000001, 0x10a):
+if (sid, vendor, capabilities) != (0x7f887603, 0x70000001, 0x108):
 	raise ValueError("Unexpected playback worker identity or capabilities")
 server, = [addr for path, _, _, addr, _ in files if path[-1].lower() == "mmfdevsoundserver.dll"]
 slots = exports(rom, server)
