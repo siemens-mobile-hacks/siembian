@@ -32,25 +32,25 @@ public:
 	virtual void HandleRequest(const TIsiFrame& aRequest);
 private:
 	static void AccessoryChanged(TAny* aServer);
-	void Update(const TPhyWasState& aState, TBool aResync);
-	TPhyWasState iWired;
+	void Update(const TAccessoryPortState& aState, TBool aResync);
+	TAccessoryPortState iWired;
 	TBool iPressed;
 	TBuf8<KStateRespSize> iState;
 };
 
 void DAccessoryServer::AccessoryChanged(TAny* aServer) {
 	DAccessoryServer& self = *static_cast<DAccessoryServer*>(aServer);
-	TPhyWasState state;
+	TAccessoryPortState state;
 	for (;;) {
-		TInt r = PhyWas::NextChange(self.iChanged, state);
+		TInt r = AccessoryPort::NextChange(self.iChanged, state);
 		if (r != KErrNone && r != KErrOverflow)
 			return;
 		self.Update(state, r == KErrOverflow);
 	}
 }
 
-void DAccessoryServer::Update(const TPhyWasState& aState, TBool aResync) {
-	TPhyWasState previous = iWired;
+void DAccessoryServer::Update(const TAccessoryPortState& aState, TBool aResync) {
+	TAccessoryPortState previous = iWired;
 	iWired = aState;
 	if (!aResync && aState.iAccessory == previous.iAccessory) {
 		if (previous.iButtonDown == aState.iButtonDown)
@@ -106,7 +106,7 @@ TInt AccessoryStart() {
 	DAccessoryServer* server = new DAccessoryServer;
 	if (server == NULL)
 		return KErrNoMemory;
-	TInt r = PhyWas::Subscribe(server->iChanged);
+	TInt r = AccessoryPort::Subscribe(server->iChanged);
 	if (r != KErrNone) {
 		delete server;
 		return r;

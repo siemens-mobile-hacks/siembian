@@ -1,2 +1,2 @@
 EXPORTS
-	_ZN11SystemPower18SetPowerOffPendingEi @ 1 NONAME
+	_Z25BoardSetNotificationLighti @ 1 NONAME

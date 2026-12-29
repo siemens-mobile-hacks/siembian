@@ -14,13 +14,13 @@ TInt UsbBoardSetPullUp(TBool aOn) {
 }
 
 TInt UsbBoardSubscribeCable(TDfc& aChanged) {
-	return PhyWas::Subscribe(aChanged);
+	return AccessoryPort::Subscribe(aChanged);
 }
 
 void UsbBoardUnsubscribeCable(TDfc& aChanged) {
-	PhyWas::Unsubscribe(aChanged);
+	AccessoryPort::Unsubscribe(aChanged);
 }
 
 TBool UsbBoardIsCablePowered() {
-	return PhyWas::State().iAccessory == EWiredUsbPowered;
+	return AccessoryPort::State().iAccessory == EWiredUsbPowered;
 }

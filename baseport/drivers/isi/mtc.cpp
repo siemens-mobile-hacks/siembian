@@ -1,4 +1,3 @@
-#include <systempower.h>
 #include "isi.h"
 
 const TUint8 KResourceMtc = 0x15;
@@ -50,32 +49,25 @@ TBool MtcIsRfActive() {
 	return MtcState() == EMtcNormal;
 }
 
-static void CancelShutdown() {
-	if (ShutdownConfirmed)
-		SystemPower::SetPowerOffPending(EFalse);
-	__e32_atomic_store_rel32(&PowerOffSession, 0);
-}
-
 void DMtcServer::SessionClosed(TUint aSession) {
 	if (PowerOffSession == aSession)
-		CancelShutdown();
+		__e32_atomic_store_rel32(&PowerOffSession, 0);
 }
 
 static void CommitState(const TIsiFrame& aRequest) {
 	TUint8 message = aRequest.iData[EIsiMessage];
 	if (message == EMtcShutdownSyncReq) {
 		ShutdownConfirmed = ETrue;
-		SystemPower::SetPowerOffPending(ETrue);
 		return;
 	}
 
-	if (PowerOffSession)
-		CancelShutdown();
 	ShutdownConfirmed = EFalse;
-	if (message == EMtcPowerOffReq)
+	if (message == EMtcPowerOffReq) {
 		__e32_atomic_store_rel32(&PowerOffSession, aRequest.iSender.iSession);
-	else
+	} else {
+		__e32_atomic_store_rel32(&PowerOffSession, 0);
 		RadioState = static_cast<TMtcState>(aRequest.iData[EIsiData]);
+	}
 }
 
 void DMtcServer::HandleRequest(const TIsiFrame& aRequest) {

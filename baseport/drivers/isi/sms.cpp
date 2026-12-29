@@ -54,7 +54,6 @@ static TUint32 ToolkitSession;
 static TSmsMoControl MoControl = ESmsMoControlDisabled;
 static TUint32 BroadcastSession;
 static TSmsBroadcastSubjects BroadcastSubjects;
-static TSmsBearer OutgoingBearer = ESmsCircuit;
 
 enum TSmsParameterBlock {
 	ESmsParameters = 0x0B,
@@ -250,17 +249,14 @@ static void CommitMoControl(const TIsiFrame& aRequest) {
 	MoControl = static_cast<TSmsMoControl>(aRequest.iData[EIsiData]);
 }
 
-static void CommitBearer(const TIsiFrame& aRequest) {
-	OutgoingBearer = static_cast<TSmsBearer>(aRequest.iData[EIsiData + 8]);
-}
-
+// The telephony server waits a minute for the preference to be accepted. No message can be sent, so it is not kept.
 static void HandleBearer(const TIsiFrame& aRequest, const TDesC8& aPayload) {
 	_LIT8(KBearerHeader, "\x00\x01\x10\x08\x01\xfb\x00\x00");
 	TBuf8<2> data;
 	data.FillZ(2);
 	if (aPayload.Length() != 10 || aPayload.Left(8) != KBearerHeader || aPayload[8] > ESmsPacket)
 		data[1] = ESmsInvalidParameter;
-	IsiRouter::Reply(aRequest, ESmsSetBearerResp, data, data[1] == ESmsOk ? CommitBearer : NULL);
+	IsiRouter::Reply(aRequest, ESmsSetBearerResp, data);
 }
 
 void DSmsServer::HandleRequest(const TIsiFrame& aRequest) {

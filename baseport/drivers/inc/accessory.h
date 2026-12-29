@@ -17,16 +17,16 @@ enum TWiredAccessory {
 	EWiredOther
 };
 
-struct TPhyWasState {
+struct TAccessoryPortState {
 	TWiredAccessory iAccessory;
 	TBool iButtonDown;
 	TBool iChargerPresent;
 };
 
-class PhyWas {
+class AccessoryPort {
 public:
-	IMPORT_C static TPhyWasState State();
-	IMPORT_C static TInt NextChange(TDfc& aDfc, TPhyWasState& aState);
+	IMPORT_C static TAccessoryPortState State();
+	IMPORT_C static TInt NextChange(TDfc& aDfc, TAccessoryPortState& aState);
 	IMPORT_C static TInt Subscribe(TDfc& aDfc);
 	IMPORT_C static void Unsubscribe(TDfc& aDfc);
 };

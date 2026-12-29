@@ -49,7 +49,8 @@ void DCallServer::RejectCall(const TIsiFrame& aRequest) {
 	IsiRouter::Reply(aRequest, ECallCreateResp, TPtrC8(KReply, sizeof(KReply)));
 }
 
-// S60 sets the properties before each call. No call is possible, so there is nothing to keep.
+// S60 sets the properties before each call. If they are refused, it does not tell the user that the call failed.
+// No call is possible, so there is nothing to keep.
 void DCallServer::SetProperty(const TIsiFrame& aRequest) {
 	const TUint8* data = aRequest.iData + EIsiData;
 	if (aRequest.iLength < KIsiHeaderSize + 6 || data[2] != KPropertyInfo) {

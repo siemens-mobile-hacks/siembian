@@ -3,10 +3,7 @@
 #include <pasic.h>
 #include <accessory.h>
 #include <battery.h>
-#include <systempower.h>
 #include <siemens_board.h>
-
-static TUint32 PowerOffPending;
 
 NONSHARABLE_CLASS(DSiemensPowerController) : public DPowerController {
 public:
@@ -39,7 +36,7 @@ static TInt GetSupplyInfo(TDes8& aInfo) {
 	info.iMainBatteryStatus = battery.iLow ? ELow : EGood;
 	info.iMainBatteryMilliVolts = battery.iMilliVolts;
 	info.iBackupBatteryStatus = EZero;
-	info.iExternalPowerPresent = PhyWas::State().iChargerPresent;
+	info.iExternalPowerPresent = AccessoryPort::State().iChargerPresent;
 	Kern::InfoCopy(aInfo, reinterpret_cast<const TUint8*>(&info), sizeof(info));
 	return KErrNone;
 }
@@ -63,13 +60,7 @@ void DSiemensPowerController::CpuIdle() {
 	Arch::TheAsic()->Idle();
 }
 
-EXPORT_C void SystemPower::SetPowerOffPending(TBool aPending) {
-	__e32_atomic_swp_ord32(&PowerOffPending, aPending);
-}
-
 void DSiemensPowerController::EnableWakeupEvents() {
-	if (__e32_atomic_swp_ord32(&PowerOffPending, 0) && iTargetState == EPwStandby)
-		iTargetState = EPwOff;
 }
 
 void DSiemensPowerController::DisableWakeupEvents() {

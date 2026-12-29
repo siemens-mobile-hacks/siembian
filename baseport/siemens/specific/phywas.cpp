@@ -15,17 +15,17 @@ public:
 
 static DSubscription* TheSubscribers;
 const TUint KHistorySize = 32;
-static TPhyWasState TheHistory[KHistorySize];
+static TAccessoryPortState TheHistory[KHistorySize];
 static TUint TheChange;
 
-EXPORT_C TPhyWasState PhyWas::State() {
+EXPORT_C TAccessoryPortState AccessoryPort::State() {
 	NKern::Lock();
-	TPhyWasState state = TheHistory[TheChange % KHistorySize];
+	TAccessoryPortState state = TheHistory[TheChange % KHistorySize];
 	NKern::Unlock();
 	return state;
 }
 
-EXPORT_C TInt PhyWas::NextChange(TDfc& aDfc, TPhyWasState& aState) {
+EXPORT_C TInt AccessoryPort::NextChange(TDfc& aDfc, TAccessoryPortState& aState) {
 	NKern::Lock();
 	TInt result = KErrNotFound;
 	for (DSubscription* sub = TheSubscribers; sub; sub = sub->iNext) {
@@ -47,7 +47,7 @@ EXPORT_C TInt PhyWas::NextChange(TDfc& aDfc, TPhyWasState& aState) {
 	return result;
 }
 
-EXPORT_C TInt PhyWas::Subscribe(TDfc& aDfc) {
+EXPORT_C TInt AccessoryPort::Subscribe(TDfc& aDfc) {
 	DSubscription* entry = new DSubscription;
 	if (!entry)
 		return KErrNoMemory;
@@ -68,7 +68,7 @@ EXPORT_C TInt PhyWas::Subscribe(TDfc& aDfc) {
 	return KErrNone;
 }
 
-EXPORT_C void PhyWas::Unsubscribe(TDfc& aDfc) {
+EXPORT_C void AccessoryPort::Unsubscribe(TDfc& aDfc) {
 	NKern::Lock();
 	DSubscription** link = &TheSubscribers;
 	while (*link && (*link)->iDfc != &aDfc)
@@ -84,7 +84,7 @@ EXPORT_C void PhyWas::Unsubscribe(TDfc& aDfc) {
 
 static void Publish(TWiredAccessory aAccessory, TBool aButtonDown, TBool aChargerPresent) {
 	NKern::Lock();
-	TPhyWasState& state = TheHistory[++TheChange % KHistorySize];
+	TAccessoryPortState& state = TheHistory[++TheChange % KHistorySize];
 	state.iAccessory = aAccessory;
 	state.iButtonDown = aButtonDown;
 	state.iChargerPresent = aChargerPresent;
@@ -298,7 +298,7 @@ void DPhyWas::PowerChanged(TAny* aSelf) {
 	}
 	if (self.iChargerPresent != charger) {
 		self.iChargerPresent = charger;
-		TPhyWasState current = PhyWas::State();
+		TAccessoryPortState current = AccessoryPort::State();
 		Publish(current.iAccessory, current.iButtonDown, charger);
 		// A pending charger IRQ holds PM_INT high across a concurrent VBUS edge.
 		if (Pasic::ReadUsbPresent(present) != KErrNone) {
@@ -334,7 +334,7 @@ void DPhyWas::CheckButton(TAny* aSelf) {
 	TBool down = !High(KDcd);
 	if (down == self.iButtonSample && down != self.iButtonDown) {
 		self.iButtonDown = down;
-		Publish(PhyWas::State().iAccessory, down, self.iChargerPresent);
+		Publish(AccessoryPort::State().iAccessory, down, self.iChargerPresent);
 		Kern::Printf("PhyWAS button %d", down);
 	}
 }

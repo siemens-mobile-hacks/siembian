@@ -1,4 +1,4 @@
-#include <e32power.h>
+#include <e32hal.h>
 #include <f32file.h>
 #include <hal.h>
 #include "hostlink.h"
@@ -127,9 +127,7 @@ GLDEF_C TInt E32Main() {
 	else
 		Tap::Print("Bail out! Cannot read the test list: %d\n", r);
 
-	r = Power::EnableWakeupEvents(EPwOff);
-	if (r == KErrNone)
-		r = Power::PowerDown();
+	r = UserHal::SwitchOff();
 	Tap::Print("Power off returned %d\n", r);
 	return r;
 }

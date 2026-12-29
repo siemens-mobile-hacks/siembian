@@ -1,4 +1,3 @@
-#include <e32power.h>
 #include "isichannel.h"
 #include "tap.h"
 
@@ -147,12 +146,6 @@ static void TestOfflineMode(RIsiChannel& aChannel) {
 	Tap::Equal(Registration(aChannel), registration, "the network service works again");
 }
 
-// The standby after a confirmed power off switches the phone off.
-static TInt EnterStandby() {
-	TInt r = Power::EnableWakeupEvents(EPwStandby);
-	return r == KErrNone ? Power::PowerDown() : r;
-}
-
 // The last channel that asks for the power off owns it until it closes, and a confirmed one cannot be taken over.
 static void TestShutdownOwner(RIsiChannel& aChannel) {
 	RIsiChannel owner;
@@ -175,7 +168,6 @@ static void TestShutdownOwner(RIsiChannel& aChannel) {
 	owner.Close();
 	Tap::Equal(State(aChannel), EMtcNormal, "closing the channel of the owner cancels the power off");
 	Tap::Equal(SetState(aChannel, EMtcNormal), EMtcOk, "the other channel controls the state again");
-	Tap::Equal(EnterStandby(), KErrNone, "the standby does not switch the phone off");
 }
 
 GLDEF_C TInt E32Main() {

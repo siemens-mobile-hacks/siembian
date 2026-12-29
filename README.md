@@ -265,8 +265,7 @@ and `qom-set SLIDER open true` to open it. E71 has no slider.
 
 Select **Switch off!** in the power menu to shut down.
 The modem accepts SHUTDOWN_SYNC from the ISC session that sent the last
-POWER_OFF. The platform consumes the confirmed request on the next
-power transition and converts standby to power-off before notifying drivers.
+POWER_OFF. S60 then calls `UserHal::SwitchOff()`, which requests `EPwOff`.
 
 #### USB
 

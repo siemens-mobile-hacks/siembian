@@ -85,7 +85,7 @@ static void AppendSubBlock(TDes8& aData, TUint8 aId, const TBatteryInfo& aBatter
 	TUint8 second = 0;
 	switch (aId) {
 		case ESubBlockPowerSource:
-			first = PhyWas::State().iChargerPresent ? EPowerSourceExternal : EPowerSourceBattery;
+			first = AccessoryPort::State().iChargerPresent ? EPowerSourceExternal : EPowerSourceBattery;
 			break;
 		case ESubBlockChargingStatus:
 			first = EChargingNotConnected;
@@ -118,7 +118,7 @@ TInt DEnergyServer::Start() {
 	Battery::GetState(battery);
 	iBars = Bars(battery);
 	iBatteryStatus = BatteryStatus(battery);
-	TInt r = PhyWas::Subscribe(iAccessoryDfc);
+	TInt r = AccessoryPort::Subscribe(iAccessoryDfc);
 	if (r != KErrNone)
 		return r;
 	IsiRouter::Register(KResourceEnergy, this);
@@ -194,7 +194,7 @@ void DEnergyServer::BatteryChanged(TAny* aServer) {
 
 void DEnergyServer::AccessoryChanged(TAny* aServer) {
 	DEnergyServer& server = *static_cast<DEnergyServer*>(aServer);
-	TBool chargerPresent = PhyWas::State().iChargerPresent;
+	TBool chargerPresent = AccessoryPort::State().iChargerPresent;
 	if (chargerPresent == server.iChargerPresent)
 		return;
 	server.iChargerPresent = chargerPresent;

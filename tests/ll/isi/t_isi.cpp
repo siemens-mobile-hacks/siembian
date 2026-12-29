@@ -13,6 +13,8 @@ const TUint8 KNameAdd = 0x05;
 const TUint8 KCall = 0x01;
 const TUint8 KCallCreate = 0x01;
 const TUint8 KCallPropertySet = 0x21;
+const TUint8 KSms = 0x02;
+const TUint8 KSmsSetBearer = 0x18;
 const TUint8 KUnknownResource = 0x7E;
 const TUint8 KOwnResource = 0x7D;
 
@@ -66,6 +68,19 @@ static void TestCallRefusal(RIsiChannel& aChannel) {
 	Tap::Equal(RIsiChannel::Tail(reply, EIsiMessage), KPropertySet, "a property of the calls is set");
 	aChannel.Ask(KCall, 11, KCallCreate, KNumber, reply);
 	Tap::Equal(RIsiChannel::Tail(reply, EIsiMessage), KNoCoverage, "a call is refused without a network");
+}
+
+// The TSY of RM-170 waits a minute for the answer to its preference and fails the request of the client without it.
+static void TestSmsBearer(RIsiChannel& aChannel) {
+	_LIT8(KPacketPreferred, "\x00\x01\x10\x08\x01\xfb\x00\x00\x01\x00");
+	_LIT8(KUnknownBearer, "\x00\x01\x10\x08\x01\xfb\x00\x00\x02\x00");
+	_LIT8(KAccepted, "\x19\x00\x00");
+	_LIT8(KInvalidParameter, "\x19\x00\x02");
+	TFrame reply;
+	aChannel.Ask(KSms, 12, KSmsSetBearer, KPacketPreferred, reply);
+	Tap::Equal(RIsiChannel::Tail(reply, EIsiMessage), KAccepted, "the bearer of messages is accepted");
+	aChannel.Ask(KSms, 13, KSmsSetBearer, KUnknownBearer, reply);
+	Tap::Equal(RIsiChannel::Tail(reply, EIsiMessage), KInvalidParameter, "an unknown bearer is refused");
 }
 
 static void TestOwnership() {
@@ -181,6 +196,7 @@ GLDEF_C TInt E32Main() {
 		return Tap::Finish();
 	TestRequests(channel);
 	TestCallRefusal(channel);
+	TestSmsBearer(channel);
 	TestOwnership();
 	TestShortBuffer(channel);
 	TestCancel(channel);
