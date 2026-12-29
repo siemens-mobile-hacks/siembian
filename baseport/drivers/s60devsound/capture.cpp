@@ -2,9 +2,6 @@
 #include <u32hal.h>
 #include "capture.h"
 
-const TInt KVideoRecordingPreference = 0x00950001;
-const TInt KVideoPrerollUs = 330000;
-
 CCapture::CCapture(RMessage2& aBuffer, RMessage2& aError) :
 	CActive(EPriorityStandard), iBuffer(aBuffer), iError(aError), iData(NULL, 0) {
 	CActiveScheduler::Add(this);
@@ -17,7 +14,7 @@ CCapture::~CCapture() {
 
 void CCapture::Close() {
 	Cancel();
-	iPreroll.Close();
+	iTimer.Close();
 	iStream.Close();
 	iReservation.Close();
 }
@@ -25,19 +22,18 @@ void CCapture::Close() {
 void CCapture::DoCancel() {
 	if (iState == EReserve) {
 		iReservation.Stop();
-	} else if (iState == EPreroll) {
-		iPreroll.Cancel();
+	} else if (iState == EDelay) {
+		iTimer.Cancel();
 	} else {
 		iStream.Stop();
 	}
 }
 
-void CCapture::StartL(TInt aMode, TInt aPreference) {
+void CCapture::StartL(TInt aMode, TInt aDelayUs) {
 	static const TInt sizes[] = { 13, 14, 16, 18, 20, 21, 27, 32 };
-	if (aMode >= 0 && aPreference == KVideoRecordingPreference) {
-		iStartTick = User::NTickCount();
-		User::LeaveIfError(iPreroll.CreateLocal());
-	}
+	iStartTick = User::NTickCount();
+	iDelayUs = aDelayUs;
+	User::LeaveIfError(iTimer.CreateLocal());
 	iMode = aMode;
 	iBytes = iMode >= 0 ? sizes[iMode] : KCaptureBytes;
 	User::LeaveIfError(iChunk.CreateGlobal(KNullDesC, iBytes, iBytes, EOwnerThread));
@@ -68,13 +64,13 @@ void CCapture::PauseL() {
 
 void CCapture::RunL() {
 	User::LeaveIfError(iStatus.Int());
-	if (iState == EReserve && iPreroll.Handle()) {
+	if (iState == EReserve && iDelayUs) {
 		TInt period;
 		User::LeaveIfError(UserSvr::HalFunction(EHalGroupKernel, EKernelHalNTickPeriod, &period, NULL));
 		TUint32 elapsed = (User::NTickCount() - iStartTick) * period;
-		if (elapsed < KVideoPrerollUs) {
-			iState = EPreroll;
-			iPreroll.After(iStatus, KVideoPrerollUs - elapsed);
+		if (elapsed < TUint32(iDelayUs)) {
+			iState = EDelay;
+			iTimer.After(iStatus, iDelayUs - elapsed);
 			SetActive();
 			return;
 		}

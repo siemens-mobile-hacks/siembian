@@ -18,7 +18,8 @@ class CCapture : public CActive {
 public:
 	CCapture(RMessage2& aBuffer, RMessage2& aError);
 	~CCapture();
-	void StartL(TInt aMode, TInt aPreference);
+	// The capture begins aDelayUs after the call or later
+	void StartL(TInt aMode, TInt aDelayUs);
 	void NextL();
 	void PauseL();
 	void Deliver();
@@ -29,12 +30,13 @@ private:
 	TInt RunError(TInt aError);
 	void Close();
 	void Read();
-	enum TState { EReserve, EPreroll, ERead, EReady, EOutstanding, ELast, EFailed };
+	enum TState { EReserve, EDelay, ERead, EReady, EOutstanding, ELast, EFailed };
 	TState iState;
 	RMessage2& iBuffer;
 	RMessage2& iError;
 	RPlayback iReservation;
-	RTimer iPreroll;
+	RTimer iTimer;
+	TInt iDelayUs;
 	TUint32 iStartTick;
 	RAudioStream iStream;
 	RChunk iChunk;

@@ -181,6 +181,16 @@ __ASSERT_COMPILE(sizeof(TBandSettings) == 20);
 const TInt KAmrRates[] = { 4750, 5150, 5900, 6700, 7400, 7950, 10200, 12200 };
 const TInt KRateCount = sizeof(KAmrRates) / sizeof(KAmrRates[0]);
 
+struct TCaptureDelay {
+	TInt iPreference;
+	TInt iDelayUs;
+};
+
+// The video recorder of S60 (CAMCMEDIARECORDER.DLL) drops the picture of its first 330 ms
+const TCaptureDelay KCaptureDelays[] = {
+	{ 0x00950001, 330000 }
+};
+
 struct TDestination {
 	TUint32 iUid;
 	TInt iHandle;
@@ -624,6 +634,14 @@ void CPlaybackRequest::RequestBufferL(RMessage2& aMessage) {
 		aMessage.Complete(iChunk);
 		iShared = ETrue;
 	}
+}
+
+static TInt CaptureDelay(TInt aPreference) {
+	for (TUint i = 0; i < sizeof(KCaptureDelays) / sizeof(KCaptureDelays[0]); ++i) {
+		if (KCaptureDelays[i].iPreference == aPreference)
+			return KCaptureDelays[i].iDelayUs;
+	}
+	return 0;
 }
 
 static void ReadPackageL(const RMessage2& aMessage, TDes8& aPackage) {
@@ -1223,7 +1241,7 @@ void CDevSoundSession::ServiceL(const RMessage2& aMessage) {
 				User::Leave(KErrInUse);
 			CCapture* capture = new (ELeave) CCapture(iEvents[EBufferSlot], iEvents[EFinishedSlot]);
 			CleanupStack::PushL(capture);
-			capture->StartL(iAmrMode, iPriority.iPreference);
+			capture->StartL(iAmrMode, iAmrMode >= 0 ? CaptureDelay(iPriority.iPreference) : 0);
 			iCapture = capture;
 			CleanupStack::Pop(capture);
 			break;
