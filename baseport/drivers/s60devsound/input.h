@@ -1,29 +1,20 @@
 #ifndef SIMBA_RECORDING_INPUT_H
 #define SIMBA_RECORDING_INPUT_H
 
-#include <e32base.h>
-
-struct TInputPriority {
-	TInt iFields[4];
-};
-
-struct TInputEvent {
-	TUid iCategory;
-	TInt iError;
-};
+#include "devsound.h"
 
 class MInputSink {
 public:
 	virtual void WriteL(CBase* aBuffer) = 0;
 	virtual void BufferEmptied(CBase* aBuffer) = 0;
-	virtual TInt SendEvent(const TInputEvent& aEvent) = 0;
+	virtual TInt SendEvent(const TMMFEvent& aEvent) = 0;
 };
 
 class MCodecObserver {
 public:
 	virtual void RequestData() = 0;
 	virtual void OutputReady(CBase* aBuffer) = 0;
-	virtual TInt SendEvent(const TInputEvent& aEvent) = 0;
+	virtual TInt SendEvent(const TMMFEvent& aEvent) = 0;
 };
 
 class CRecordingBuffer : public CBase {
@@ -68,9 +59,9 @@ public:
 	virtual void SetFormatL(TInt aRate, TInt aChannels, TUint32 aFourCC, const RArray<TUint>& aRates) = 0;
 	virtual void SetCodec(CRecordCodec* aCodec) = 0;
 	virtual void SetBitRateL(TInt aRate, RArray<TUint>& aRates) = 0;
-	virtual void SetPriority(const TInputPriority& aPriority) = 0;
+	virtual void SetPriority(const TMMFPrioritySettings& aPriority) = 0;
 };
 
-typedef CControllerInput* (*TNewRecordingInput)(const TInputPriority&, MInputSink&, CBase*);
+typedef CControllerInput* (*TNewRecordingInput)(const TMMFPrioritySettings&, MInputSink&, CBase*);
 
 #endif

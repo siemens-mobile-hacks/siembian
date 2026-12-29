@@ -1,26 +1,23 @@
+#include "audiocodecs.h"
 #include "audio_decoder.h"
 
-void CAudioDecoder::OpenL(TCodec aCodec, TInt aRate) {
+void CAudioDecoder::Open(TCodec aCodec, TInt aRate) {
 	iFormat = aCodec;
 	if (aCodec == EAmr) {
-		User::LeaveIfError(iLibrary.Load(_L("AmrToPcm16Codec.dll")));
+		iCodec = AmrDecoderNew();
+		iDecode = AmrDecoderDecode;
+		iDestroy = AmrDecoderDelete;
 	} else {
-		User::LeaveIfError(iLibrary.Load(_L("Mp3ToPcm16Codec.dll")));
+		iCodec = Mp3DecoderNew();
+		iDecode = Mp3DecoderDecode;
+		iDestroy = Mp3DecoderDelete;
 	}
-	typedef TAny* (*TNew)();
-	TNew create = reinterpret_cast<TNew>(iLibrary.Lookup(aCodec == EAmr ? 2 : 3));
-	iDecode = reinterpret_cast<TDecode>(iLibrary.Lookup(aCodec == EAmr ? 3 : 5));
-	iDestroy = reinterpret_cast<TCleanupOperation>(iLibrary.Lookup(aCodec == EAmr ? 4 : 10));
-	if (!create || !iDecode || !iDestroy)
-		User::Leave(KErrNotSupported);
-	iCodec = create();
 	iRate = aRate == ERate44100 ? 44100 : 48000;
 }
 
 CAudioDecoder::~CAudioDecoder() {
 	if (iCodec)
 		iDestroy(iCodec);
-	iLibrary.Close();
 }
 
 void CAudioDecoder::Append(const TUint8* aData, TInt aBytes, TBool aLast) {

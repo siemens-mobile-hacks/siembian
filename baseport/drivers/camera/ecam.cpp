@@ -2,6 +2,7 @@
 #include <u32hal.h>
 #include "ecam.h"
 #include "camera.h"
+#include "fbsclient.h"
 #include "jpeg.h"
 
 const TUid KReserveComplete = { 0x101f7d3b };
@@ -101,80 +102,17 @@ public:
 	TBool iHeld;
 };
 
-class TBitmapServer {
-public:
-	void OpenL();
-	void Close();
-	CFbsBitmap* ConvertL(const TDesC8& aI420, TSize aSize);
-	void Destroy(CFbsBitmap* aBitmap);
-private:
-	typedef void (*TBitmapFunction)(CFbsBitmap*);
-	typedef void (*TBitmapLock)(CFbsBitmap*, TBool);
-	typedef TInt (*TCreate)(CFbsBitmap*, const TSize&, TInt);
-	typedef TUint16* (*TAddress)(CFbsBitmap*);
-	RLibrary iFbs;
-	TBitmapFunction iConstruct;
-	TBitmapFunction iDestruct;
-	TCreate iCreate;
-	TBitmapLock iLock;
-	TBitmapLock iUnlock;
-	TAddress iAddress;
-	typedef void (*TDisconnect)();
-	TDisconnect iDisconnect;
-};
-
-void TBitmapServer::OpenL() {
-	if (iFbs.Handle())
-		return;
-	User::LeaveIfError(iFbs.Load(_L("fbscli.dll")));
-	typedef TInt (*TConnect)();
-	TConnect connect = reinterpret_cast<TConnect>(iFbs.Lookup(41));
-	iDisconnect = reinterpret_cast<TDisconnect>(iFbs.Lookup(36));
-	iConstruct = reinterpret_cast<TBitmapFunction>(iFbs.Lookup(31));
-	iDestruct = reinterpret_cast<TBitmapFunction>(iFbs.Lookup(34));
-	iCreate = reinterpret_cast<TCreate>(iFbs.Lookup(26));
-	iLock = reinterpret_cast<TBitmapLock>(iFbs.Lookup(133));
-	iUnlock = reinterpret_cast<TBitmapLock>(iFbs.Lookup(107));
-	iAddress = reinterpret_cast<TAddress>(iFbs.Lookup(108));
-	if (!connect || !iDisconnect || !iConstruct || !iDestruct || !iCreate || !iLock || !iUnlock || !iAddress) {
-		iFbs.Close();
-		Unsupported();
-	}
-	TInt r = connect();
-	if (r != KErrNone) {
-		iFbs.Close();
-		User::Leave(r);
-	}
-}
-
-void TBitmapServer::Destroy(CFbsBitmap* aBitmap) {
-	if (!aBitmap)
-		return;
-	iDestruct(aBitmap);
-	User::Free(aBitmap);
-}
-
-void TBitmapServer::Close() {
-	if (iFbs.Handle())
-		iDisconnect();
-	iFbs.Close();
-}
-
 static TInt Clamp(TInt aValue) {
 	return Min(255, Max(0, aValue >> 8));
 }
 
-CFbsBitmap* TBitmapServer::ConvertL(const TDesC8& aI420, TSize aSize) {
-	const TInt KColor64K = 7;
-	CFbsBitmap* bitmap = static_cast<CFbsBitmap*>(User::AllocZL(6 * sizeof(TUint32)));
-	iConstruct(bitmap);
-	TInt r = iCreate(bitmap, aSize, KColor64K);
-	if (r != KErrNone) {
-		Destroy(bitmap);
-		User::Leave(r);
-	}
-	iLock(bitmap, ETrue);
-	TUint16* dst = iAddress(bitmap);
+static CFbsBitmap* ConvertL(const TDesC8& aI420, TSize aSize) {
+	CFbsBitmap* bitmap = new(ELeave) CFbsBitmap;
+	CleanupStack::PushL(bitmap);
+	User::LeaveIfError(bitmap->Create(aSize, EColor64K));
+	CleanupStack::Pop(bitmap);
+	bitmap->LockHeap(ETrue);
+	TUint16* dst = reinterpret_cast<TUint16*>(bitmap->DataAddress());
 	TInt pixels = aSize.iWidth * aSize.iHeight;
 	const TUint8* y = aI420.Ptr();
 	const TUint8* cb = y + pixels;
@@ -191,7 +129,7 @@ CFbsBitmap* TBitmapServer::ConvertL(const TDesC8& aI420, TSize aSize) {
 			*dst++ = ((red >> 3) << 11) | ((green >> 2) << 5) | (blue >> 3);
 		}
 	}
-	iUnlock(bitmap, ETrue);
+	bitmap->UnlockHeap(ETrue);
 	return bitmap;
 }
 
@@ -238,7 +176,7 @@ public:
 	TCameraFrame* iFrame;
 	TInt iBuffers;
 	TPtr8 iOutput;
-	TBitmapServer iServer;
+	TBool iFbsConnected;
 	TUint32 iStarted;
 	TInt iTickPeriod;
 	TInt iIndex;
@@ -254,13 +192,14 @@ CCameraSession::CCameraSession(MCameraObserver* aOld, MCameraObserver2* aNew)
 CCameraSession::~CCameraSession() {
 	PowerOff();
 	iCamera.Close();
-	iServer.Close();
+	if (iFbsConnected)
+		RFbsSession::Disconnect();
 }
 
 void CCameraSession::ClearFrame() {
 	delete iFrame->iData;
 	iFrame->iData = NULL;
-	iServer.Destroy(iFrame->iBitmap);
+	delete iFrame->iBitmap;
 	iFrame->iBitmap = NULL;
 	iFrame->iHeld = EFalse;
 }
@@ -308,8 +247,10 @@ void CCameraSession::PowerOn() {
 void CCameraSession::StartPreviewL(TBool aBitmaps, TSize& aSize) {
 	if (iPreview)
 		User::Leave(KErrInUse);
-	if (aBitmaps)
-		iServer.OpenL();
+	if (aBitmaps && !iFbsConnected) {
+		User::LeaveIfError(RFbsSession::Connect());
+		iFbsConnected = ETrue;
+	}
 	if (iOperation != EDiscard && iOperation != EResume)
 		StartL(EPreview, ECameraQvga);
 	iBitmaps = aBitmaps;
@@ -365,7 +306,7 @@ void CCameraSession::DeliverL(TOperation aOp) {
 		iFrame->iData = data;
 	}
 	if (aOp == EPreview && iBitmaps) {
-		iFrame->iBitmap = iServer.ConvertL(*iFrame->iData, FrameSize(ECameraQvga));
+		iFrame->iBitmap = ConvertL(*iFrame->iData, FrameSize(ECameraQvga));
 		delete iFrame->iData;
 		iFrame->iData = NULL;
 	}

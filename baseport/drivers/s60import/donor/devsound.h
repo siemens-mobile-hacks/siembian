@@ -2,8 +2,9 @@
 #define __DEVSOUND_H__
 
 #include <e32base.h>
+#include "mmfevent.h"
 
-// The part of the DevSound client that the tests use. The names and the layout follow sounddevice.h.
+// The part of the DevSound client that Simba uses. The names and the layout follow sounddevice.h.
 enum TMMFState {
 	EMMFStateIdle,
 	EMMFStatePlaying,
@@ -17,6 +18,7 @@ enum TSampleRate {
 };
 
 const TInt KEncodingPcm16 = 2;
+const TUint32 KPcm16 = 0x36315020;
 const TUint32 KAmr = 0x524D4120;
 
 class TFourCC {
@@ -27,6 +29,8 @@ public:
 private:
 	TUint32 iFourCC;
 };
+
+class TMMFPrioritySettings;
 
 struct TMMFCapabilities {
 	TInt iRate;
@@ -56,7 +60,7 @@ public:
 	virtual void RecordError(TInt aError) = 0;
 	virtual void ConvertError(TInt aError) = 0;
 	virtual void DeviceMessage(TUid aType, const TDesC8& aMessage) = 0;
-	virtual void SendEventToClient(const TAny* aEvent) = 0;
+	virtual void SendEventToClient(const TMMFEvent& aEvent) = 0;
 };
 
 class CMMFDevSound : public CBase {
@@ -79,6 +83,10 @@ public:
 	IMPORT_C void PlayDTMFStringL(const TDesC& aDigits);
 	IMPORT_C TInt SamplesPlayed();
 	IMPORT_C TInt SamplesRecorded();
+	IMPORT_C TInt MaxGain();
+	IMPORT_C TInt Gain();
+	IMPORT_C void SetGain(TInt aGain);
+	IMPORT_C void SetPrioritySettings(const TMMFPrioritySettings& aSettings);
 };
 
 #endif

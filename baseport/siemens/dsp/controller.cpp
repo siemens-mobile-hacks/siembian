@@ -1,5 +1,6 @@
 #include <e32base.h>
 #include <e32math.h>
+#include "mmfcontroller.h"
 #include "midi_file.h"
 
 enum TMidiState {
@@ -72,12 +73,6 @@ struct TAudioConfig {
 __ASSERT_COMPILE(_FOFF(TAudioConfig, iRamp) == 64);
 __ASSERT_COMPILE(sizeof(TAudioConfig) == 640);
 
-struct TAudioEvent {
-	TInt iCategory;
-	TInt iError;
-	TInt iReserved;
-};
-
 const TInt KMaxVolume = 10;
 
 struct TMidiConfig {
@@ -149,23 +144,6 @@ __ASSERT_COMPILE(sizeof(TMidiConfig3) == 64);
 __ASSERT_COMPILE(_FOFF(TMidiConfig3, iMessage) == 60);
 __ASSERT_COMPILE(_FOFF(TMidiConfig3, iBytesProcessed) == 16);
 
-struct TControllerMessage {
-	RMessagePtr2 iMessage;
-	TInt iFunction;
-	TInt iPadding[6];
-	TUid iInterface;
-	TInt iHandle;
-	TInt iReserved[3];
-	TBool iCompleted;
-
-	void Complete(TInt aResult) {
-		iMessage.Complete(aResult);
-		iCompleted = ETrue;
-	}
-};
-
-__ASSERT_COMPILE(sizeof(TControllerMessage) == 56);
-
 struct TMidiNotificationData {
 	TInt iType;
 	TInt iError;
@@ -208,24 +186,14 @@ public:
 	virtual void SourceStopL() = 0;
 };
 
-class CDataBuffer : public CBase {
-public:
-	virtual void SetStatus(TInt) = 0;
-	virtual TUint BufferSize() const = 0;
-	virtual void SetPosition(TUint) = 0;
-	virtual TUint Position() const = 0;
-	virtual TInt RequestSize() const = 0;
-	virtual TDes8& Data() = 0;
-};
-
 class CClip : public CBase, public MSource {
 public:
-	virtual void ReadBufferL(TInt, CDataBuffer*, TInt, TAny*) = 0;
-	virtual void WriteBufferL(TInt, CDataBuffer*, TInt, TAny*) = 0;
-	virtual void ReadBufferL(CDataBuffer*, TInt, TAny*) = 0;
-	virtual void WriteBufferL(CDataBuffer*, TInt, TAny*) = 0;
-	virtual void ReadBufferL(CDataBuffer*, TInt) = 0;
-	virtual void WriteBufferL(CDataBuffer*, TInt) = 0;
+	virtual void ReadBufferL(TInt, CMMFDataBuffer*, TInt, TAny*) = 0;
+	virtual void WriteBufferL(TInt, CMMFDataBuffer*, TInt, TAny*) = 0;
+	virtual void ReadBufferL(CMMFDataBuffer*, TInt, TAny*) = 0;
+	virtual void WriteBufferL(CMMFDataBuffer*, TInt, TAny*) = 0;
+	virtual void ReadBufferL(CMMFDataBuffer*, TInt) = 0;
+	virtual void WriteBufferL(CMMFDataBuffer*, TInt) = 0;
 	virtual TInt64 BytesFree() = 0;
 	virtual TInt Size() = 0;
 };
@@ -270,56 +238,40 @@ private:
 	TInt64 iSilenceUs;
 };
 
-typedef void (*TDispatch)(CMidiController*, TControllerMessage&);
-typedef TInt (*TSendEvent)(CMidiController*, const TAudioEvent&);
-typedef void (*TDestroy)(CMidiController*);
-typedef CDataBuffer* (*TNewBuffer)(TInt);
-
-class CMidiController : public CBase {
+class CMidiController : public CMMFController {
 public:
 	static CBase* NewL();
 	static CBase* NewAudioL();
 	~CMidiController();
-	virtual void HandleRequestL(TControllerMessage& aMessage);
 	virtual void AddDataSourceL(MSource& aSource);
 	virtual void AddDataSinkL(TAny*) {}
 	virtual void RemoveDataSourceL(MSource& aSource);
 	virtual void RemoveDataSinkL(TAny*) {}
 	virtual void ResetL();
 	virtual void PrimeL();
-	virtual void PrimeL(TControllerMessage& aMessage);
+	virtual void PrimeL(TMMFMessage& aMessage);
 	virtual void PlayL();
-	virtual void PlayL(TControllerMessage& aMessage);
+	virtual void PlayL(TMMFMessage& aMessage);
 	virtual void PauseL();
-	virtual void PauseL(TControllerMessage& aMessage);
+	virtual void PauseL(TMMFMessage& aMessage);
 	virtual void StopL();
-	virtual void StopL(TControllerMessage& aMessage);
+	virtual void StopL(TMMFMessage& aMessage);
 	virtual TTimeIntervalMicroSeconds PositionL() const;
 	virtual void SetPositionL(const TTimeIntervalMicroSeconds& aPosition);
 	virtual TTimeIntervalMicroSeconds DurationL() const;
 	virtual void SetPrioritySettings(const TAny*) {}
-	virtual void CustomCommand(TControllerMessage& aMessage);
+	virtual void CustomCommand(TMMFMessage& aMessage);
 	virtual void GetNumberOfMetaDataEntriesL(TInt& aCount) { aCount = 0; }
 	virtual CBase* GetMetaDataEntryL(TInt) { User::Leave(KErrNotFound); return NULL; }
 	void Finished(TInt aError);
 private:
 	void Notify(TMidiNotification aType, TMidiState aState, TInt aError);
 	void Deliver();
-	TInt SendMessage(TControllerMessage& aMessage);
-	TInt BankCommand(TControllerMessage& aMessage);
-	TInt AudioCommand(TControllerMessage& aMessage);
+	TInt SendMessage(TMMFMessage& aMessage);
+	TInt BankCommand(TMMFMessage& aMessage);
+	TInt AudioCommand(TMMFMessage& aMessage);
 	TInt SetVolume(TInt aVolume);
-	TAny* iMetaData;
-	TUid iDestructorKey;
-	TAny* iEventHandler;
-	TAny* iObjects;
-	TAny* iParsers;
-	RLibrary iFramework;
-	RLibrary iBuffers;
-	TDispatch iDispatch;
-	TDestroy iDestroy;
-	TSendEvent iSendEvent;
-	TNewBuffer iNewBuffer;
+	TBool iIsAudio;
 	CMidiPlayback* iPlayback;
 	MSource* iSource;
 	RArray<TMidiEvent> iEvents;
@@ -710,10 +662,10 @@ void CMidiController::Finished(TInt aError) {
 		iPlayback->ResetChanges();
 	}
 	iFading = EFalse;
-	if (iSendEvent) {
+	if (iIsAudio) {
 		iState = EOpen;
-		TAudioEvent event = { 0x101f7ea0, aError, 0 };
-		iSendEvent(this, event);
+		TMMFEvent event = { { KMMFEventCategoryPlaybackComplete }, aError, 0 };
+		DoSendEventToClient(event);
 	} else {
 		Notify(EFinished, EEngaged, aError);
 	}
@@ -722,13 +674,6 @@ void CMidiController::Finished(TInt aError) {
 CBase* CMidiController::NewL() {
 	CMidiController* self = new(ELeave) CMidiController;
 	CleanupStack::PushL(self);
-	User::LeaveIfError(self->iFramework.Load(_L("MMFControllerFramework.dll")));
-	self->iDispatch = reinterpret_cast<TDispatch>(self->iFramework.Lookup(25));
-	self->iDestroy = reinterpret_cast<TDestroy>(self->iFramework.Lookup(35));
-	User::LeaveIfError(self->iBuffers.Load(_L("MMFServerBaseClasses.dll")));
-	self->iNewBuffer = reinterpret_cast<TNewBuffer>(self->iBuffers.Lookup(52));
-	if (!self->iDispatch || !self->iDestroy || !self->iNewBuffer)
-		User::Leave(KErrNotSupported);
 	self->iVolume = 9;
 	self->iPlayback = new(ELeave) CMidiPlayback(*self);
 	CleanupStack::Pop(self);
@@ -737,11 +682,7 @@ CBase* CMidiController::NewL() {
 
 CBase* CMidiController::NewAudioL() {
 	CMidiController* self = static_cast<CMidiController*>(NewL());
-	self->iSendEvent = reinterpret_cast<TSendEvent>(self->iFramework.Lookup(26));
-	if (!self->iSendEvent) {
-		delete self;
-		User::Leave(KErrNotSupported);
-	}
+	self->iIsAudio = ETrue;
 	return self;
 }
 
@@ -751,14 +692,6 @@ CMidiController::~CMidiController() {
 	if (!iReceiver.IsNull())
 		iReceiver.Complete(KErrCancel);
 	iQueue.Close();
-	if (iDestroy)
-		iDestroy(this);
-	iBuffers.Close();
-	iFramework.Close();
-}
-
-void CMidiController::HandleRequestL(TControllerMessage& aMessage) {
-	iDispatch(this, aMessage);
 }
 
 void CMidiController::AddDataSourceL(MSource& aSource) {
@@ -772,7 +705,7 @@ void CMidiController::AddDataSourceL(MSource& aSource) {
 	TInt size = clip.Size();
 	if (size <= 0)
 		User::Leave(KErrCorrupt);
-	CDataBuffer* data = iNewBuffer(size);
+	CMMFDataBuffer* data = CMMFDataBuffer::NewL(size);
 	CleanupStack::PushL(data);
 	clip.ReadBufferL(data, 0);
 	if (data->Data().Length() != size)
@@ -822,7 +755,7 @@ void CMidiController::PrimeL() {
 		User::Leave(KErrNotReady);
 }
 
-void CMidiController::PrimeL(TControllerMessage& aMessage) {
+void CMidiController::PrimeL(TMMFMessage& aMessage) {
 	PrimeL();
 	aMessage.Complete(KErrNone);
 }
@@ -837,7 +770,7 @@ void CMidiController::PlayL() {
 	Notify(EStarted, EPlaying, KErrNone);
 }
 
-void CMidiController::PlayL(TControllerMessage& aMessage) {
+void CMidiController::PlayL(TMMFMessage& aMessage) {
 	PlayL();
 	aMessage.Complete(KErrNone);
 }
@@ -850,7 +783,7 @@ void CMidiController::PauseL() {
 	Notify(EFinished, EEngaged, KErrNone);
 }
 
-void CMidiController::PauseL(TControllerMessage& aMessage) {
+void CMidiController::PauseL(TMMFMessage& aMessage) {
 	PauseL();
 	aMessage.Complete(KErrNone);
 }
@@ -858,12 +791,12 @@ void CMidiController::PauseL(TControllerMessage& aMessage) {
 void CMidiController::StopL() {
 	if (iState == EPlaying)
 		PauseL();
-	if (iSendEvent)
+	if (iIsAudio)
 		iPosition = 0;
 	iPlayback->SetRepeats(0, 0);
 }
 
-void CMidiController::StopL(TControllerMessage& aMessage) {
+void CMidiController::StopL(TMMFMessage& aMessage) {
 	StopL();
 	aMessage.Complete(KErrNone);
 }
@@ -906,7 +839,7 @@ void CMidiController::Deliver() {
 }
 
 void CMidiController::Notify(TMidiNotification aType, TMidiState aState, TInt aError) {
-	if (iSendEvent) {
+	if (iIsAudio) {
 		iState = aState;
 		return;
 	}
@@ -940,7 +873,7 @@ TInt CMidiController::SetVolume(TInt aVolume) {
 	return KErrNone;
 }
 
-TInt CMidiController::AudioCommand(TControllerMessage& aMessage) {
+TInt CMidiController::AudioCommand(TMMFMessage& aMessage) {
 	if (aMessage.iInterface.iUid != 0x101f76d6)
 		return KErrNotSupported;
 	TPckgBuf<TAudioConfig> config;
@@ -975,7 +908,7 @@ TInt CMidiController::AudioCommand(TControllerMessage& aMessage) {
 	}
 }
 
-TInt CMidiController::SendMessage(TControllerMessage& aMessage) {
+TInt CMidiController::SendMessage(TMMFMessage& aMessage) {
 	TPckgBuf<TMidiConfig3> config;
 	TInt r = aMessage.iMessage.Read(1, config);
 	if (r != KErrNone)
@@ -1028,7 +961,7 @@ TInt CMidiController::SendMessage(TControllerMessage& aMessage) {
 	return aMessage.iMessage.Write(3, config);
 }
 
-TInt CMidiController::BankCommand(TControllerMessage& aMessage) {
+TInt CMidiController::BankCommand(TMMFMessage& aMessage) {
 	TPckgBuf<TMidiConfig2> config;
 	TInt r = aMessage.iMessage.Read(1, config);
 	if (r != KErrNone)
@@ -1069,8 +1002,8 @@ TInt CMidiController::BankCommand(TControllerMessage& aMessage) {
 	return aMessage.iMessage.Write(3, config);
 }
 
-void CMidiController::CustomCommand(TControllerMessage& aMessage) {
-	if (iSendEvent) {
+void CMidiController::CustomCommand(TMMFMessage& aMessage) {
+	if (iIsAudio) {
 		aMessage.Complete(AudioCommand(aMessage));
 		return;
 	}

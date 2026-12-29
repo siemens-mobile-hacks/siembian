@@ -4,9 +4,10 @@ sourcepath .
 source server.cpp tone_job.cpp capture.cpp playback.cpp audio_decoder.cpp
 sourcepath ../isi
 source tonesequence.cpp
+userinclude ../s60import/donor
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform
-library euser.lib
+library euser.lib audiopolicyclient.lib audiopolicyapimsgs.lib mp3topcm16codec.lib amrtopcm16codec.lib
 deffile ./server.def
 uid 0x101f4549 0x101f4582
 capability all -tcb

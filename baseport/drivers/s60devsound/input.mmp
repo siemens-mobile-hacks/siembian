@@ -2,9 +2,10 @@ target devsoundaudioinput.dll
 targettype dll
 sourcepath .
 source input.cpp
+userinclude ../s60import/donor
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform
-library euser.lib
+library euser.lib mmfdevsound.lib
 deffile ./input.def
 uid 0x1000008d 0x101fafae
 capability all -tcb

@@ -4,9 +4,10 @@
 The donor ROM keeps its user-side files at their addresses. Its kernel side and every file that one of
 ours replaces (executables by name, other files by path) are dropped. Each reference of a kept donor
 file to a dropped user-side DLL (resolved import slots, vtable entries and TDllRefTable entries) is
-redirected by export ordinal to our DLL of the same name. Our ROM is built by rombuild at a linear base above the donor ROM; its bootstrap
-and header become the start of the result, and a merged root directory and exception search table are
-appended. Layouts follow kernel/eka/include/e32rom.h and rombuild r_dir.cpp / r_rom.cpp.
+redirected by export ordinal to our DLL of the same name. Our files import donor DLLs through the stubs
+of mmpbuild.py in \\donor, whose exports are replaced by those of the donor DLL. Our ROM is built by
+rombuild at a linear base above the donor ROM; its bootstrap and header become the start of the result,
+and a merged root directory and exception search table are appended. Layouts follow kernel/eka/include/e32rom.h and rombuild r_dir.cpp / r_rom.cpp.
 """
 import argparse
 import bisect
@@ -28,6 +29,7 @@ IMG_CODE_ADDRESS = 0x14
 IMG_DATA_ADDRESS = 0x18
 IMG_CODE_SIZE = 0x1C
 IMG_DATA_SIZE = 0x24
+IMG_BSS_SIZE = 0x28
 IMG_DLL_REF_TABLE = 0x38
 IMG_FLAGS = 0x58
 IMG_EXPORT_DIR_COUNT = 0x3C
@@ -178,6 +180,49 @@ def donor_aliases(args, donor, donor_files, ours, ours_files, keep_both):
 	return aliases
 
 
+def has_static_data(rom: Rom, img: int) -> bool:
+	return rom.u32(img + IMG_DATA_SIZE) != 0 or rom.u32(img + IMG_BSS_SIZE) != 0
+
+
+def donor_imports(donor, donor_files, ours, ours_files, stubs) -> dict:
+	"""The words of our images that refer to a stub, with the address in the donor DLL that belongs there."""
+	donor_images = {f[0][-1].lower(): f[3] for f in donor_files if is_executable(donor, f[3], f[2])}
+	targets = {}
+	for path, _, _, stub, _ in stubs:
+		name = path[-1].lower()
+		if name not in donor_images:
+			raise SystemExit(f"the donor has no {name}")
+		image = donor_images[name]
+		donor_exports = exports(donor, image)
+		for ordinal, value in enumerate(exports(ours, stub), 1):
+			if not value:
+				continue
+			if ordinal > len(donor_exports) or not donor_exports[ordinal - 1]:
+				raise SystemExit(f"{name} of the donor has no export {ordinal}")
+			targets[value] = donor_exports[ordinal - 1]
+		# The images whose static data the kernel must set up before a process may call the DLL
+		initialised = [target for _, target in dll_refs(donor, image)]
+		if has_static_data(donor, image):
+			initialised.append(image)
+		if len(initialised) != int(has_static_data(ours, stub)):
+			raise SystemExit(f"{name} needs static data of {len(initialised)} donor images, unlike its import library")
+		if initialised:
+			targets[stub] = initialised[0]
+
+	words = {}
+	for _, _, size, image, _ in ours_files:
+		if not is_executable(ours, image, size):
+			continue
+		for slot, target in dll_refs(ours, image):
+			if target in targets:
+				words[slot] = targets[target]
+		for word in image_words(ours, image):
+			value = ours.u32(word)
+			if value in targets and not is_thumb_bl_within(ours, image, word, value):
+				words[word] = targets[value]
+	return words
+
+
 def main() -> None:
 	parser = argparse.ArgumentParser()
 	parser.add_argument("donor", help="donor XIP core ROM linked at 0xF8000000")
@@ -208,7 +253,8 @@ def main() -> None:
 		raise SystemExit(f"our ROM base {ours.base:#x} overlaps the donor ROM, which ends at {donor_end:#x}")
 
 	keep_both = {n.lower() for n in args.keep_both}
-	ours_files = ours.files()
+	stubs = [f for f in ours.files() if f[0][0].lower() == "donor"]
+	ours_files = [f for f in ours.files() if f not in stubs]
 	ours_by_name = {f[0][-1].lower(): f for f in ours_files if is_executable(ours, f[3], f[2])}
 	ours_by_path = {"/".join(f[0]).lower(): f for f in ours_files if not is_executable(ours, f[3], f[2])}
 
@@ -278,6 +324,9 @@ def main() -> None:
 
 	for slot, value in shared_export_slots:
 		put32(slot, value)
+	imports = donor_imports(donor, donor_files, ours, ours_files, stubs)
+	for word, value in imports.items():
+		put32(word, value)
 
 	unresolved = {}
 	unknown = {}
@@ -420,7 +469,8 @@ def main() -> None:
 	open(args.output, "wb").write(out)
 
 	print(f"donor files kept {len(kept)}, dropped {len(dropped)} ({len(replaced)} replaced by ours); "
-		f"our files {len(ours_files)}; references redirected {patched}; size {total:#x}")
+		f"our files {len(ours_files)}; references redirected {patched}; "
+		f"donor imports {len(imports)}; size {total:#x}")
 	if args.show_unknown:
 		for path, values in sorted(unknown.items()):
 			print(f"not an export: {path} -> {', '.join(sorted(values))}")

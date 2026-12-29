@@ -1,0 +1,5 @@
+target mp3topcm16codec.lib
+targettype implib
+deffile ./mp3topcm16codec.def
+uid 0x1000008d 0
+linkas mp3topcm16codec.dll

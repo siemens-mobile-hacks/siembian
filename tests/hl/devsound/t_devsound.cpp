@@ -53,7 +53,7 @@ public:
 	}
 	void DeviceMessage(TUid, const TDesC8&) {
 	}
-	void SendEventToClient(const TAny*) {
+	void SendEventToClient(const TMMFEvent&) {
 	}
 	TInt Wait();
 	TInt OpenL(TMMFState aMode);

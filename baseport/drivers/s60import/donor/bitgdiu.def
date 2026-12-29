@@ -1,0 +1,6 @@
+EXPORTS
+	_ZN10CFbsDevice13CreateContextERP9CFbsBitGc @ 14 NONAME
+	_ZN16CFbsBitmapDevice4NewLEP10CFbsBitmap @ 44 NONAME
+	_ZN22TAcceleratedBitmapSpec6DoLockER16TBitmapLockCount @ 63 NONAME
+	_ZN22TAcceleratedBitmapSpec8DoUnlockER16TBitmapLockCount @ 65 NONAME
+	_ZNK22TAcceleratedBitmapSpec7GetInfoER22TAcceleratedBitmapInfo @ 198 NONAME

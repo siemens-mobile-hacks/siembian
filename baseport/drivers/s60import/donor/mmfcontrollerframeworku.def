@@ -1,4 +1,7 @@
 EXPORTS
+	_ZN14CMMFController14HandleRequestLER11TMMFMessage @ 25 NONAME
+	_ZN14CMMFController19DoSendEventToClientERK9TMMFEvent @ 26 NONAME
+	_ZN14CMMFControllerD2Ev @ 35 NONAME
 	_ZN29CMMFFormatSelectionParameters19SetMatchToMimeTypeLERK6TDesC8 @ 118 NONAME
 	_ZN29CMMFFormatSelectionParameters5NewLCEv @ 121 NONAME
 	_ZN29CMMFPluginSelectionParameters21SetPreferredSupplierLERK7TDesC16NS_27TPreferredSupplierMatchTypeE @ 123 NONAME
@@ -7,3 +10,4 @@ EXPORTS
 	_ZNK35CMMFFormatImplementationInformation16SupportsMimeTypeERK6TDesC8 @ 166 NONAME
 	_ZNK35CMMFPluginImplementationInformation3UidEv @ 177 NONAME
 	_ZNK39CMMFControllerImplementationInformation13RecordFormatsEv @ 181 NONAME
+	_ZTI14CMMFController @ 185 NONAME

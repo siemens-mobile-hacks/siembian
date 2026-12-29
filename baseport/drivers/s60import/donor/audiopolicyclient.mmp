@@ -1,0 +1,6 @@
+target audiopolicyclient.lib
+targettype implib
+deffile ./audiopolicyclient.def
+uid 0x1000008d 0
+linkas audiopolicyclient.dll
+epocallowdlldata

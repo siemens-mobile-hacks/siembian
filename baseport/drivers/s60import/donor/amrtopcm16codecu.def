@@ -1,0 +1,4 @@
+EXPORTS
+	AmrDecoderNew @ 2 NONAME
+	AmrDecoderDecode @ 3 NONAME
+	AmrDecoderDelete @ 4 NONAME

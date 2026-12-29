@@ -1,9 +1,8 @@
-#include <e32base.h>
+#include "mmfcontroller.h"
 
 const TInt KMp3Controller = 0x101fafb7;
 const TInt KControllerHandle = -2;
 const TInt KControllerInterface = 0x101f4f47;
-const TInt KPlaybackComplete = 0x101f7ea0;
 
 enum TControllerCommand {
 	EReset = 4,
@@ -14,42 +13,7 @@ enum TControllerCommand {
 	ESetPosition = 10
 };
 
-struct TControllerMessage {
-	RMessagePtr2 iMessage;
-	TInt iFunction;
-	TInt iPadding[6];
-	TUid iInterface;
-	TInt iHandle;
-	TInt iReserved[3];
-	TBool iCompleted;
-};
-
-__ASSERT_COMPILE(sizeof(TControllerMessage) == 56);
-
-struct TEvent {
-	TUid iCategory;
-	TInt iError;
-	TInt iReserved;
-};
-
-class MEvents {
-public:
-	virtual TInt SendEventToClient(const TEvent& aEvent) = 0;
-};
-
-class CController : public CBase {
-public:
-	virtual void HandleRequestL(TControllerMessage& aMessage) = 0;
-	TAny* iMetaData;
-	TUid iDestructorKey;
-	MEvents* iEventHandler;
-	TAny* iObjects;
-	TAny* iParsers;
-};
-
-__ASSERT_COMPILE(sizeof(CController) == 24);
-
-class CAudioController : public CController {
+class CAudioController : public CMMFController {
 public:
 	virtual void AddDataSourceL(TAny*) = 0;
 	virtual void AddDataSinkL(TAny*) = 0;
@@ -57,13 +21,13 @@ public:
 	virtual void RemoveDataSinkL(TAny*) = 0;
 	virtual void ResetL() = 0;
 	virtual void PrimeL() = 0;
-	virtual void PrimeL(TControllerMessage&) = 0;
+	virtual void PrimeL(TMMFMessage&) = 0;
 	virtual void PlayL() = 0;
-	virtual void PlayL(TControllerMessage&) = 0;
+	virtual void PlayL(TMMFMessage&) = 0;
 	virtual void PauseL() = 0;
-	virtual void PauseL(TControllerMessage&) = 0;
+	virtual void PauseL(TMMFMessage&) = 0;
 	virtual void StopL() = 0;
-	virtual void StopL(TControllerMessage&) = 0;
+	virtual void StopL(TMMFMessage&) = 0;
 	virtual TTimeIntervalMicroSeconds PositionL() const = 0;
 	virtual void SetPositionL(const TTimeIntervalMicroSeconds& aPosition) = 0;
 	virtual TTimeIntervalMicroSeconds DurationL() const = 0;
@@ -71,31 +35,24 @@ public:
 
 struct TProxy {
 	TInt iUid;
-	CController* (*iFactory)();
+	CMMFController* (*iFactory)();
 };
 
-class CMp3Controller : public CController, public MEvents {
+class CMp3Controller : public CMMFController, public MAsyncEventHandler {
 public:
-	static CController* NewL();
+	static CMMFController* NewL();
 	~CMp3Controller();
-	void HandleRequestL(TControllerMessage& aMessage);
-	TInt SendEventToClient(const TEvent& aEvent);
+	void HandleRequestL(TMMFMessage& aMessage);
+	TInt SendEventToClient(const TMMFEvent& aEvent);
 private:
-	typedef void (*TDestroy)(CController*);
-	RLibrary iFramework;
 	RLibrary iPlugin;
-	TDestroy iDestroy;
 	CAudioController* iPlayer;
 	TBool iPlaying;
 };
 
-CController* CMp3Controller::NewL() {
+CMMFController* CMp3Controller::NewL() {
 	CMp3Controller* self = new(ELeave) CMp3Controller;
 	CleanupStack::PushL(self);
-	User::LeaveIfError(self->iFramework.Load(_L("MMFControllerFramework.dll")));
-	self->iDestroy = reinterpret_cast<TDestroy>(self->iFramework.Lookup(35));
-	if (!self->iDestroy)
-		User::Leave(KErrNotSupported);
 	User::LeaveIfError(self->iPlugin.Load(_L("NokiaMp3Controller.dll")));
 	typedef const TProxy* (*TGroup)(TInt&);
 	TGroup group = reinterpret_cast<TGroup>(self->iPlugin.Lookup(1));
@@ -113,23 +70,20 @@ CController* CMp3Controller::NewL() {
 
 CMp3Controller::~CMp3Controller() {
 	delete iPlayer;
-	if (iDestroy)
-		iDestroy(this);
 	iPlugin.Close();
-	iFramework.Close();
 }
 
-TInt CMp3Controller::SendEventToClient(const TEvent& aEvent) {
-	if (aEvent.iCategory.iUid != KPlaybackComplete)
+TInt CMp3Controller::SendEventToClient(const TMMFEvent& aEvent) {
+	if (aEvent.iEventType.iUid != KMMFEventCategoryPlaybackComplete)
 		return iEventHandler->SendEventToClient(aEvent);
-	TEvent event = aEvent;
-	if (iPlaying && event.iError == KErrDisconnected)
-		event.iError = KErrDied;
+	TMMFEvent event = aEvent;
+	if (iPlaying && event.iErrorCode == KErrDisconnected)
+		event.iErrorCode = KErrDied;
 	iPlaying = EFalse;
 	return iEventHandler->SendEventToClient(event);
 }
 
-void CMp3Controller::HandleRequestL(TControllerMessage& aMessage) {
+void CMp3Controller::HandleRequestL(TMMFMessage& aMessage) {
 	if (!iPlayer->iObjects) {
 		iPlayer->iObjects = iObjects;
 		iObjects = NULL;

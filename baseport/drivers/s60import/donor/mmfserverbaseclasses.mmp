@@ -1,0 +1,5 @@
+target mmfserverbaseclasses.lib
+targettype implib
+deffile ./mmfserverbaseclasses.def
+uid 0x1000008d 0
+linkas mmfserverbaseclasses.dll

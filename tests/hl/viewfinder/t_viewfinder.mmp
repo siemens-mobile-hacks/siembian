@@ -5,7 +5,7 @@ source t_viewfinder.cpp
 sourcepath ../../lib
 source tap.cpp
 userinclude ../../lib
-userinclude ../inc
+userinclude ../../../baseport/drivers/s60import/donor
 userinclude ../../../baseport/drivers/camera
 library simba_drtaeabi.lib simba_scppnwdl.lib euser.lib ecam.lib fbscli.lib
 systeminclude /epoc32/include

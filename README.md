@@ -103,7 +103,7 @@ tools/build-hybrid.sh --tests
 tools/test.sh --hl
 ```
 
-The image needs the same files as [RM-170](#nokia-e50-rm-170) and `ffmpeg`. It runs only in QEMU. A test imports a Nokia DLL through a partial `.def` file in `tests/hl/import`.
+The image needs the same files as [RM-170](#nokia-e50-rm-170) and `ffmpeg`. It runs only in QEMU. A test imports a Nokia DLL through a partial `.def` file in `tests/hl/import`, or in `baseport/drivers/s60import/donor` if Simba itself uses the DLL.
 
 ### End-to-end tests
 

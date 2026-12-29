@@ -3,9 +3,10 @@ targettype dll
 always_build_as_arm
 sourcepath .
 source accel.cpp
+userinclude ../../s60import/donor
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform
-library euser.lib
+library euser.lib fbscli.lib bitgdi.lib
 deffile ./scdv.def
 uid 0x1000008d
 capability all

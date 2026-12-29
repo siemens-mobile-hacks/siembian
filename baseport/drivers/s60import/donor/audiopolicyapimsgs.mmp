@@ -1,0 +1,5 @@
+target audiopolicyapimsgs.lib
+targettype implib
+deffile ./audiopolicyapimsgs.def
+uid 0x1000008d 0
+linkas audiopolicyapimsgs.dll

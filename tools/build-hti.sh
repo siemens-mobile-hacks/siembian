@@ -71,7 +71,8 @@ for directory in $includes; do
 	headers="$headers --headers $directory"
 done
 
-$MMPBUILD build baseport/drivers/s60import/simba_*.mmp tests/hl/import/*.mmp tests/hti/import/*.mmp
+$MMPBUILD build baseport/drivers/s60import/simba_*.mmp baseport/drivers/s60import/donor/*.mmp \
+	tests/hl/import/*.mmp tests/hti/import/*.mmp
 # shellcheck disable=SC2086
 $MMPBUILD build $headers --library simba_drtaeabi.lib --library simba_scppnwdl.lib \
 	"$HTI/HtiCfg/group/HtiCfg.mmp" \

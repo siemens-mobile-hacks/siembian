@@ -10,6 +10,7 @@ e32postlink.mk. Only the urel variant of ARMV5 is built.
 	mmpbuild.py export [--to DIR] BLD.INF... PRJ_EXPORTS
 	mmpbuild.py extension BLD.INF...         PRJ_EXTENSIONS and gnumakefile MAKMAKE
 	mmpbuild.py build [-I DIR]... MMP...     compile the resources and the sources, link and post-link
+	mmpbuild.py stub MMP...                  empty DLLs with the exports of import libraries, for rombuild
 """
 import argparse
 import os
@@ -26,6 +27,7 @@ INCLUDE = os.path.join(EPOC32, "include")
 RELEASE = os.path.join(EPOC32, "release", "armv5", "urel")
 LIBDIR = os.path.join(EPOC32, "release", "armv5", "lib")
 DATA = os.path.join(EPOC32, "data")
+DONOR_STUBS = os.path.join(BUILD, "donor-stubs")
 ELF2E32 = os.path.join(BUILD, "hosttools", "elf2e32")
 RCOMP = os.path.join(BUILD, "hosttools", "rcomp")
 SYMBIAN_LD = os.path.join(BUILD, "binutils-install", "bin", "arm-none-symbianelf-ld")
@@ -485,6 +487,33 @@ def cmd_build(args):
 			build_mmp(load_mmp(path, args), args.keep_going, output)
 
 
+def cmd_stub(args):
+	"""rombuild links an image only to DLLs of its own ROM: these stand in for the donor DLLs until romlink.py."""
+	release = os.path.join(DONOR_STUBS, "urel")
+	os.makedirs(release, exist_ok=True)
+	for path in args.mmp:
+		mmp = Mmp(path, [])
+		stem, extension = os.path.splitext(mmp.linkas)
+		objdir = os.path.join(DONOR_STUBS, "obj", stem)
+		os.makedirs(objdir, exist_ok=True)
+		deffile = fill_ordinal_gaps(mmp.resolved_deffile(), objdir)
+		base = os.path.join(objdir, stem)
+		with open(deffile) as exports, open(base + ".s", "w") as source:
+			source.write(".text\n.arm\n.hidden _E32Dll\n.global _E32Dll\n_E32Dll: bx lr\n")
+			for name in re.findall(r"^\s*(\S+)\s+@\s*\d+\s+NONAME\s*(?:;.*)?$", exports.read(), re.MULTILINE):
+				source.write(f".global {name}\n.type {name}, %function\n{name}: .word 0\n")
+			if mmp.epocallowdlldata:
+				source.write(".data\n.word 1\n")
+		image = f"{stem}{{000a0000}}{extension}"
+		run(["arm-none-eabi-as", "-march=armv5t", "-mthumb-interwork", base + ".s", "-o", base + ".o"])
+		run([SYMBIAN_LD, "-shared", "-Ttext", "0x8000", "-Tdata", "0x400000", "--default-symver", "-soname", image,
+			"--entry", "_E32Dll", base + ".o", "-o", base + ".sym"])
+		run([ELF2E32, "--sid=0", f"--version={mmp.version}", "--capability=all", f"--linkas={image}", "--fpu=softvfp",
+			"--targettype=DLL", f"--output={os.path.join(release, mmp.linkas)}", f"--elfinput={base}.sym",
+			"--uid1=0x10000079", "--uid2=0x1000008d", "--uid3=0", "--compressionmethod=inflate", f"--libpath={LIBDIR}",
+			"--dlldata", f"--definput={deffile}", f"--defoutput={base}.def", f"--dso={base}.dso"])
+
+
 def target_kind(mmp):
 	"""The settings of the target type; e32abiv2exexp.flm makes an exexp with the kc_exe first library kernel-side."""
 	kind = dict(TARGET_TYPES[mmp.targettype])
@@ -640,6 +669,9 @@ def main():
 	extension = commands.add_parser("extension")
 	extension.add_argument("bldinf", nargs="+")
 	extension.set_defaults(handler=cmd_extension)
+	stub = commands.add_parser("stub", help="build empty DLLs with the exports of import libraries, for rombuild")
+	stub.add_argument("mmp", nargs="+")
+	stub.set_defaults(handler=cmd_stub)
 	build = commands.add_parser("build")
 	build.add_argument("--standalone", action="store_true", help="link images in SIMBA_AUDIO_TEST_DIR (default build/audio) against the main build libraries")
 	build.add_argument("-I", dest="include", action="append", default=[], help="include directory for the metadata")

@@ -1,0 +1,8 @@
+EXPORTS
+	AudioPolicyMessage @ 1 NONAME
+	AudioPolicyReply @ 4 NONAME
+	AudioPolicyConnect @ 7 NONAME
+	AudioPolicyClose @ 8 NONAME
+	AudioPolicySend @ 9 NONAME
+	AudioPolicyRequest @ 10 NONAME
+	AudioPolicyConstruct @ 11 NONAME

@@ -40,8 +40,11 @@ FILESERVER="$KERNELHWSRV/userlibandfileserver/fileserver"
 ACCEL=baseport/drivers/s60display/accel
 DEVSOUND=baseport/drivers/s60devsound
 START=baseport/drivers/s60start
+IMPORT=baseport/drivers/s60import/donor
 mkdir -p "$OUT/include"
 
+python3 tools/mmpbuild.py build "$IMPORT"/*.mmp
+python3 tools/mmpbuild.py stub "$IMPORT"/*.mmp
 python3 tools/brf6150.py "$SIMBA_BASE_FULLFLASH" "$OUT/include/brf6150.inc"
 python3 tools/devsound-coefficients.py > "$OUT/include/devsound-coefficients.inc"
 python3 tools/mmpbuild.py build --standalone -I "$VARIANT_DIR" "$VARIANT_DIR/dsp.mmp" "$VARIANT_DIR/audioengine.mmp" \
@@ -76,6 +79,10 @@ file= $OUT/urel/simbaplayback.exe \\sys\\bin\\simbaplayback.exe
 device[0x09880001]= $OUT/urel/btpower.ldd \\sys\\bin\\btpower.ldd
 file= $OUT/urel/hci.dll \\sys\\bin\\hci.dll
 END
+	for mmp in "$IMPORT"/*.mmp; do
+		name="$(basename "$mmp" .mmp)"
+		echo "file= build/donor-stubs/urel/$name.dll \\donor\\$name.dll"
+	done
 } > "$OUT/files.oby"
 if [ -n "$tests" ]; then
 	. tools/hybrid-tests.sh

@@ -20,5 +20,6 @@ EXPORTS
 	_ZNK10CFbsBitmap11DisplayModeEv @ 109 NONAME
 	_ZNK10CFbsBitmap12SizeInPixelsEv @ 117 NONAME
 	_ZNK10CFbsBitmap6HandleEv @ 130 NONAME
+	_ZNK10CFbsBitmap6HeaderEv @ 131 NONAME
 	_ZNK10CFbsBitmap8LockHeapEi @ 133 NONAME
 	_ZNK11TBitmapUtil8GetPixelEv @ 136 NONAME

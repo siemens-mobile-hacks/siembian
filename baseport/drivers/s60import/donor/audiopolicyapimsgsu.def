@@ -1,0 +1,11 @@
+EXPORTS
+	AudioPolicySetPriority @ 4 NONAME
+	AudioPolicySetWord74 @ 8 NONAME
+	AudioPolicySetWord98 @ 10 NONAME
+	AudioPolicySetPreference @ 20 NONAME
+	AudioPolicySetWord94 @ 21 NONAME
+	AudioPolicySetPlayBalance @ 23 NONAME
+	AudioPolicySetRecordBalance @ 26 NONAME
+	AudioPolicySetDevice @ 32 NONAME
+	AudioPolicySetByte7D @ 33 NONAME
+	AudioPolicySetVolume @ 35 NONAME

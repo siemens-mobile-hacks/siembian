@@ -5,7 +5,7 @@ source t_devsound.cpp
 sourcepath ../../lib
 source tap.cpp
 userinclude ../../lib
-userinclude ../inc
+userinclude ../../../baseport/drivers/s60import/donor
 library simba_drtaeabi.lib simba_scppnwdl.lib euser.lib mmfdevsound.lib
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform

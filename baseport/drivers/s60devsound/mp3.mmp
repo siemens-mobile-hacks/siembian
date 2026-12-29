@@ -2,9 +2,10 @@ target mp3audioplaycontrollerplugin.dll
 targettype dll
 sourcepath .
 source mp3.cpp
+userinclude ../s60import/donor
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform
-library euser.lib
+library euser.lib mmfcontrollerframework.lib
 deffile ./mp3.def
 uid 0x10009d8d 0x101fafb6
 capability all -tcb

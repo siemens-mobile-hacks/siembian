@@ -1,4 +1,5 @@
 #include <e32base.h>
+#include "audiopolicy.h"
 #include "playback.h"
 #include "audio_decoder.h"
 #include "capture.h"
@@ -92,6 +93,7 @@ const TUint32 KControlHwDevice = 0x10206593;
 const TUint32 KAmr = 0x524d4120;
 const TUint32 KPcm16 = 0x36315020;
 const TUint32 KMp3 = 0x33504d20;
+const TInt KPcmDevice = 0x1020659d;
 const TUint32 KInputTypes[] = { KPcm16, KMp3, KAmr };
 const TUint32 KOutputTypes[] = { KPcm16, KAmr };
 
@@ -197,22 +199,6 @@ struct TDestination {
 	TInt iReserved[3];
 };
 
-struct TPolicyEvent {
-	TLinAddr iVtable;
-	TInt iType;
-	TInt iId;
-};
-
-class MPolicyObserver {
-public:
-	virtual void PolicyEvent(const TPolicyEvent& aEvent) = 0;
-	virtual void PolicyRequest(TInt aAction, TInt aId) = 0;
-};
-
-struct TPolicyClient {
-	TUint32 iWords[12];
-};
-
 class CPlaybackRequest : public CActive, private MPolicyObserver {
 	friend class CDrainRequest;
 	friend class CDevSoundSession;
@@ -244,14 +230,12 @@ private:
 	TBool iShared;
 	TBool iOutstanding;
 	TInt iFinalPosition;
-	RLibrary iLibrary;
 	TPolicyClient iPolicy;
 	TInt iPolicyId;
 	TInt iRate;
 	enum TState { ERequesting, EReserved, EPlaying, EFinished };
 	TState iState;
 	TPolicyEvent* iMessage;
-	RLibrary iMessages;
 	void SendPolicyL(TInt aType);
 	static TInt ReleasePolicy(TAny* aSelf);
 	CAsyncCallBack iRelease;
@@ -502,9 +486,8 @@ CPlaybackRequest::~CPlaybackRequest() {
 }
 
 void CPlaybackRequest::SendPolicyL(TInt aType) {
-	typedef void (*TSend)(TPolicyClient*, TPolicyEvent*);
 	iMessage->iType = aType;
-	reinterpret_cast<TSend>(iLibrary.Lookup(9))(&iPolicy, iMessage);
+	AudioPolicySend(&iPolicy, iMessage);
 }
 
 TInt CPlaybackRequest::ReleasePolicy(TAny* aSelf) {
@@ -514,12 +497,9 @@ TInt CPlaybackRequest::ReleasePolicy(TAny* aSelf) {
 		self.iMessage = NULL;
 	}
 	if (self.iConnected) {
-		typedef void (*TClose)(TPolicyClient*);
-		reinterpret_cast<TClose>(self.iLibrary.Lookup(8))(&self.iPolicy);
+		AudioPolicyClose(&self.iPolicy);
 		self.iConnected = EFalse;
 	}
-	self.iMessages.Close();
-	self.iLibrary.Close();
 	return KErrNone;
 }
 
@@ -527,56 +507,35 @@ void CPlaybackRequest::StartL(TInt aRate, TProcessId aClient) {
 	iRate = aRate;
 	if (iSession.iMp3 || iSession.iAmrPlayback) {
 		iDecoder = new (ELeave) CAudioDecoder;
-		iDecoder->OpenL(iSession.iMp3 ? CAudioDecoder::EMp3 : CAudioDecoder::EAmr, aRate);
+		iDecoder->Open(iSession.iMp3 ? CAudioDecoder::EMp3 : CAudioDecoder::EAmr, aRate);
 	}
 	iBytes = iSession.iFormat.iBufferSize;
-	User::LeaveIfError(iLibrary.Load(_L("AudioPolicyClient.dll")));
-	User::LeaveIfError(iMessages.Load(_L("AudioPolicyApiMsgs.dll")));
-	typedef void (*TConstruct)(TPolicyClient*);
-	typedef TInt (*TConnect)(TPolicyClient*, MPolicyObserver*);
-	typedef TInt (*TRequest)(TPolicyClient*, TProcessId, TInt, TInt, const RArray<TUid>&);
-	TConnect connect = reinterpret_cast<TConnect>(iLibrary.Lookup(7));
-	TRequest request = reinterpret_cast<TRequest>(iLibrary.Lookup(10));
-	if (!connect || !request || !iLibrary.Lookup(8) || !iLibrary.Lookup(4) ||
-		!iLibrary.Lookup(1) || !iLibrary.Lookup(9) || !iLibrary.Lookup(11)) {
-		User::Leave(KErrNotSupported);
-	}
-	reinterpret_cast<TConstruct>(iLibrary.Lookup(11))(&iPolicy);
-	User::LeaveIfError(connect(&iPolicy, this));
+	AudioPolicyConstruct(&iPolicy);
+	User::LeaveIfError(AudioPolicyConnect(&iPolicy, this));
 	iConnected = ETrue;
 	RArray<TUid> types;
 	CleanupClosePushL(types);
 	types.AppendL(TUid::Uid(-1));
-	iPolicyId = request(&iPolicy, aClient, 0, 0, types);
+	iPolicyId = AudioPolicyRequest(&iPolicy, aClient, 0, 0, types);
 	CleanupStack::PopAndDestroy(&types);
 	User::LeaveIfError(iPolicyId);
-	typedef TPolicyEvent* (*TMessage)(TPolicyClient*);
-	TPolicyEvent* message = reinterpret_cast<TMessage>(iLibrary.Lookup(1))(&iPolicy);
+	TPolicyEvent* message = AudioPolicyMessage(&iPolicy);
 	message->iId = iPolicyId;
-	typedef void (*TSet)(TPolicyEvent*, TInt);
-	typedef void (*TBalance)(TPolicyEvent*, TInt, TInt);
-	const TInt fields[][2] = {
-		{ 4, TInt16(iSession.iPriority.iPriority) }, { 20, iSession.iPriority.iPreference },
-		{ 33, 1 }, { 35, iSession.iVolume }, { 21, 1 }, { 10, 1 }, { 8, 1 }, { 32, 0x1020659d }
-	};
-	for (TInt i = 0; i < TInt(sizeof(fields) / sizeof(fields[0])); ++i) {
-		TSet set = reinterpret_cast<TSet>(iMessages.Lookup(fields[i][0]));
-		if (!set)
-			User::Leave(KErrNotSupported);
-		set(message, fields[i][1]);
-	}
-	TBalance play = reinterpret_cast<TBalance>(iMessages.Lookup(23));
-	TBalance record = reinterpret_cast<TBalance>(iMessages.Lookup(26));
-	if (!play || !record)
-		User::Leave(KErrNotSupported);
-	play(message, iSession.iLeft, 100 - iSession.iLeft);
-	record(message, 50, 50);
+	AudioPolicySetPriority(message, TInt16(iSession.iPriority.iPriority));
+	AudioPolicySetPreference(message, iSession.iPriority.iPreference);
+	AudioPolicySetByte7D(message, 1);
+	AudioPolicySetVolume(message, iSession.iVolume);
+	AudioPolicySetWord94(message, 1);
+	AudioPolicySetWord98(message, 1);
+	AudioPolicySetWord74(message, 1);
+	AudioPolicySetDevice(message, KPcmDevice);
+	AudioPolicySetPlayBalance(message, iSession.iLeft, 100 - iSession.iLeft);
+	AudioPolicySetRecordBalance(message, 50, 50);
 	iMessage = message;
 	SendPolicyL(1);
 }
 
 void CPlaybackRequest::PolicyRequest(TInt aAction, TInt aId) {
-	typedef TInt (*TReply)(TPolicyClient*, TInt);
 	TInt error = KErrInUse;
 	if (aId == iPolicyId && aAction == 2 && iState == ERequesting) {
 		if (iTone) {
@@ -591,7 +550,7 @@ void CPlaybackRequest::PolicyRequest(TInt aAction, TInt aId) {
 		if (!error)
 			iState = EReserved;
 	}
-	TInt result = reinterpret_cast<TReply>(iLibrary.Lookup(4))(&iPolicy, error ? 1 : 0);
+	TInt result = AudioPolicyReply(&iPolicy, error ? 1 : 0);
 	if (result < 0 || (error && aId == iPolicyId))
 		Finish(error ? error : result);
 }

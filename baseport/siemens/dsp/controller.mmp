@@ -2,9 +2,10 @@ target baemmfmidicontroller.dll
 targettype dll
 sourcepath .
 source controller.cpp midi_file.cpp
+userinclude ../../drivers/s60import/donor
 systeminclude /epoc32/include
 systeminclude /epoc32/include/platform
-library euser.lib
+library euser.lib mmfcontrollerframework.lib mmfserverbaseclasses.lib
 deffile ./controller.def
 uid 0x10009d8d 0x10202701
 capability all -tcb

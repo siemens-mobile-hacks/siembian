@@ -6,13 +6,12 @@
 class CAudioDecoder : public CBase {
 public:
 	enum TCodec { EMp3, EAmr };
-	void OpenL(TCodec aCodec, TInt aRate);
+	void Open(TCodec aCodec, TInt aRate);
 	~CAudioDecoder();
 	void Append(const TUint8* aData, TInt aBytes, TBool aLast);
 	TBool NextL(TPtrC8& aPcm, TBool& aLast);
 private:
 	typedef TInt (*TDecode)(TAny*, const TUint8*, TInt&, TInt16*, TInt&);
-	RLibrary iLibrary;
 	TAny* iCodec;
 	TDecode iDecode;
 	TCleanupOperation iDestroy;

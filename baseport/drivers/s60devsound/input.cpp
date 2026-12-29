@@ -2,29 +2,9 @@
 
 const TInt KWriteTimeoutUs = 2000000;
 
-struct TInputFormat {
-	TInt iRate;
-	TInt iEncoding;
-	TInt iChannels;
-	TInt iBytes;
-};
-
-class MRecordObserver {
+class CRecordingInput : public CControllerInput, public MCodecObserver, public MDevSoundObserver {
 public:
-	virtual void InitializeComplete(TInt aError) = 0;
-	virtual void ToneFinished(TInt) = 0;
-	virtual void BufferToBeFilled(CBase*) = 0;
-	virtual void PlayError(TInt) = 0;
-	virtual void BufferToBeEmptied(CBase* aBuffer) = 0;
-	virtual void RecordError(TInt aError) = 0;
-	virtual void ConvertError(TInt) = 0;
-	virtual void DeviceMessage(TUid, const TDesC8&) = 0;
-	virtual TInt SendEvent(const TInputEvent& aEvent) = 0;
-};
-
-class CRecordingInput : public CControllerInput, public MCodecObserver, public MRecordObserver {
-public:
-	void ConstructL(const TInputPriority& aPriority, MInputSink& aSink, CBase* aDevice);
+	void ConstructL(const TMMFPrioritySettings& aPriority, MInputSink& aSink, CBase* aDevice);
 	~CRecordingInput();
 	void PrimeL();
 	void PauseL();
@@ -43,18 +23,19 @@ public:
 	void SetFormatL(TInt aRate, TInt aChannels, TUint32 aFourCC, const RArray<TUint>& aRates);
 	void SetCodec(CRecordCodec* aCodec);
 	void SetBitRateL(TInt aRate, RArray<TUint>& aRates);
-	void SetPriority(const TInputPriority& aPriority);
+	void SetPriority(const TMMFPrioritySettings& aPriority);
 
 private:
 	void InitializeComplete(TInt aError);
 	void ToneFinished(TInt) {}
-	void BufferToBeFilled(CBase*) {}
+	void BufferToBeFilled(CMMFBuffer*) {}
 	void PlayError(TInt) {}
-	void BufferToBeEmptied(CBase* aBuffer);
+	void BufferToBeEmptied(CMMFBuffer* aBuffer);
 	void RecordError(TInt aError);
 	void ConvertError(TInt) {}
 	void DeviceMessage(TUid, const TDesC8&) {}
-	TInt SendEvent(const TInputEvent& aEvent);
+	void SendEventToClient(const TMMFEvent& aEvent);
+	TInt SendEvent(const TMMFEvent& aEvent);
 	void RequestData();
 	void OutputReady(CBase* aBuffer);
 	void CopyRatesL(const RArray<TUint>& aRates);
@@ -66,33 +47,19 @@ private:
 	TBool iPending;
 	MInputSink* iSink;
 	CRecordCodec* iCodec;
-	CBase* iDevice;
+	CMMFDevSound* iDevice;
 	RPointerArray<CRecordingBuffer>* iBuffers;
-	RLibrary iLibrary;
 	TInt iRate;
 	TInt iChannels;
 	TUint32 iFourCC;
 	RArray<TUint> iRates;
-	typedef void (*TCommand)(CBase*);
-	typedef TInt (*TQuery)(CBase*);
-	typedef void (*TInitialize)(CBase*, MRecordObserver&, TUint32, TInt);
-	typedef void (*TSetConfig)(CBase*, const TInputFormat&);
-	typedef void (*TSetPriority)(CBase*, const TInputPriority&);
-	typedef void (*TSetGain)(CBase*, TInt);
-	TCommand iNext;
-	TCommand iRecord;
-	TCommand iStop;
-	TCommand iPause;
-	TInitialize iInitialize;
-	TSetConfig iConfigure;
-	TSetPriority iSetPriority;
-	TQuery iMaxGain;
-	TQuery iGain;
-	TSetGain iSetGain;
-	TQuery iSamples;
 };
 
-extern "C" EXPORT_C CRecordingInput* NewRecordingInputL(const TInputPriority& aPriority, MInputSink& aSink, CBase* aDevice) {
+extern "C" EXPORT_C CRecordingInput* NewRecordingInputL(
+	const TMMFPrioritySettings& aPriority,
+	MInputSink& aSink,
+	CBase* aDevice
+) {
 	CRecordingInput* input = new (ELeave) CRecordingInput;
 	CleanupStack::PushL(input);
 	input->ConstructL(aPriority, aSink, aDevice);
@@ -100,34 +67,17 @@ extern "C" EXPORT_C CRecordingInput* NewRecordingInputL(const TInputPriority& aP
 	return input;
 }
 
-void CRecordingInput::ConstructL(const TInputPriority&, MInputSink& aSink, CBase* aDevice) {
-	User::LeaveIfError(iLibrary.Load(_L("MMFDevSound.dll")));
-	iNext = reinterpret_cast<TCommand>(iLibrary.Lookup(2));
-	iConfigure = reinterpret_cast<TSetConfig>(iLibrary.Lookup(3));
-	iInitialize = reinterpret_cast<TInitialize>(iLibrary.Lookup(5));
-	iRecord = reinterpret_cast<TCommand>(iLibrary.Lookup(7));
-	iSamples = reinterpret_cast<TQuery>(iLibrary.Lookup(17));
-	iSetPriority = reinterpret_cast<TSetPriority>(iLibrary.Lookup(25));
-	iSetGain = reinterpret_cast<TSetGain>(iLibrary.Lookup(32));
-	iStop = reinterpret_cast<TCommand>(iLibrary.Lookup(28));
-	iPause = reinterpret_cast<TCommand>(iLibrary.Lookup(29));
-	iMaxGain = reinterpret_cast<TQuery>(iLibrary.Lookup(31));
-	iGain = reinterpret_cast<TQuery>(iLibrary.Lookup(26));
-	if (!iNext || !iConfigure || !iInitialize || !iRecord || !iSamples || !iSetPriority ||
-		!iSetGain || !iStop || !iPause || !iMaxGain || !iGain) {
-		User::Leave(KErrNotSupported);
-	}
-	iDevice = aDevice;
+void CRecordingInput::ConstructL(const TMMFPrioritySettings&, MInputSink& aSink, CBase* aDevice) {
+	iDevice = static_cast<CMMFDevSound*>(aDevice);
 	iSink = &aSink;
 }
 
 CRecordingInput::~CRecordingInput() {
 	iState = EStopped;
 	if (iDevice)
-		iStop(iDevice);
+		iDevice->Stop();
 	delete iCodec;
 	iRates.Close();
-	iLibrary.Close();
 }
 
 void CRecordingInput::SetCodec(CRecordCodec* aCodec) {
@@ -139,7 +89,7 @@ void CRecordingInput::SetCodec(CRecordCodec* aCodec) {
 void CRecordingInput::PrimeL() {
 	if (!iCodec)
 		User::Leave(KErrNotReady);
-	iInitialize(iDevice, *this, iCodec->IsEncoded() ? iFourCC : 0x36315020, 3);
+	iDevice->InitializeL(*this, iCodec->IsEncoded() ? iFourCC : KPcm16, EMMFStateRecording);
 	iState = EReady;
 }
 
@@ -153,9 +103,9 @@ void CRecordingInput::RecordL(RPointerArray<CRecordingBuffer>& aBuffers) {
 	iCodec->SetBuffers(aBuffers);
 	iCodec->PrepareL();
 	iCodec->ConfigureL(iRate, iChannels, iRate, iChannels, iRates);
-	TInputFormat config = { 1, 2, 1, 0 };
-	iConfigure(iDevice, config);
-	iRecord(iDevice);
+	TMMFCapabilities config = { ERate8000Hz, KEncodingPcm16, 1, 0 };
+	iDevice->SetConfigL(config);
+	iDevice->RecordInitL();
 	iState = ERecording;
 }
 
@@ -174,12 +124,12 @@ void CRecordingInput::PauseL() {
 		if (error) {
 			iPending = EFalse;
 			iState = EStopped;
-			iStop(iDevice);
+			iDevice->Stop();
 			User::Leave(error);
 		}
 	}
 	if (iState == EDraining) {
-		iPause(iDevice);
+		iDevice->Pause();
 		iState = EPaused;
 	}
 }
@@ -197,7 +147,7 @@ void CRecordingInput::StopL() {
 	if (!error)
 		TRAP(error, iCodec->StopL());
 	iPending = EFalse;
-	iStop(iDevice);
+	iDevice->Stop();
 	User::LeaveIfError(error);
 }
 
@@ -234,7 +184,7 @@ void CRecordingInput::WaitForWritesL() {
 		User::Leave(KErrTimedOut);
 }
 
-void CRecordingInput::BufferToBeEmptied(CBase* aBuffer) {
+void CRecordingInput::BufferToBeEmptied(CMMFBuffer* aBuffer) {
 	if (iState == ERecording || iState == EDraining) {
 		iPending = ETrue;
 		iCodec->Submit(aBuffer);
@@ -244,7 +194,7 @@ void CRecordingInput::BufferToBeEmptied(CBase* aBuffer) {
 void CRecordingInput::RequestData() {
 	iPending = EFalse;
 	if (iState == ERecording)
-		iNext(iDevice);
+		iDevice->RecordData();
 }
 
 void CRecordingInput::OutputReady(CBase* aBuffer) {
@@ -256,13 +206,17 @@ void CRecordingInput::OutputReady(CBase* aBuffer) {
 void CRecordingInput::RecordError(TInt aError) {
 	iPending = EFalse;
 	iState = EStopped;
-	iStop(iDevice);
-	TInputEvent event = { { 0x101f7ea0 }, aError };
+	iDevice->Stop();
+	TMMFEvent event = { { KMMFEventCategoryPlaybackComplete }, aError, 0 };
 	iSink->SendEvent(event);
 }
 
-TInt CRecordingInput::SendEvent(const TInputEvent& aEvent) {
+TInt CRecordingInput::SendEvent(const TMMFEvent& aEvent) {
 	return iSink->SendEvent(aEvent);
+}
+
+void CRecordingInput::SendEventToClient(const TMMFEvent& aEvent) {
+	iSink->SendEvent(aEvent);
 }
 
 void CRecordingInput::CopyRatesL(const RArray<TUint>& aRates) {
@@ -283,24 +237,24 @@ void CRecordingInput::SetBitRateL(TInt aRate, RArray<TUint>& aRates) {
 	CopyRatesL(aRates);
 }
 
-void CRecordingInput::SetPriority(const TInputPriority& aPriority) {
-	iSetPriority(iDevice, aPriority);
+void CRecordingInput::SetPriority(const TMMFPrioritySettings& aPriority) {
+	iDevice->SetPrioritySettings(aPriority);
 }
 
 TInt CRecordingInput::MaxGain() {
-	return iMaxGain(iDevice);
+	return iDevice->MaxGain();
 }
 
 TInt CRecordingInput::Gain() {
-	return iGain(iDevice);
+	return iDevice->Gain();
 }
 
 void CRecordingInput::SetGain(TInt aGain) {
-	iSetGain(iDevice, aGain);
+	iDevice->SetGain(aGain);
 }
 
 TInt64 CRecordingInput::Position() {
-	return TInt64(iSamples(iDevice)) * 125;
+	return TInt64(iDevice->SamplesRecorded()) * 125;
 }
 
 void CRecordingInput::RatesL(RArray<TUint>& aValues) {
@@ -312,7 +266,7 @@ void CRecordingInput::ChannelsL(RArray<TUint>& aValues) {
 }
 
 void CRecordingInput::FormatsL(RArray<TUint>& aValues) {
-	User::LeaveIfError(aValues.Append(0x36315020));
+	User::LeaveIfError(aValues.Append(KPcm16));
 }
 
 void CRecordingInput::SupportedRatesL(RArray<TUint>& aValues) {

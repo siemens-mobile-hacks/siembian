@@ -1,0 +1,4 @@
+EXPORTS
+	Mp3DecoderNew @ 3 NONAME
+	Mp3DecoderDecode @ 5 NONAME
+	Mp3DecoderDelete @ 10 NONAME
