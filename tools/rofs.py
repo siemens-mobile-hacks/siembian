@@ -4,6 +4,7 @@ import re
 import struct
 
 BLOCK_SIZE = 16 * 1024
+BLOCK_ALIGNMENT = 4
 HC_LEVEL = 12
 
 
@@ -23,8 +24,17 @@ def single_acm_port(settings: bytes) -> bytes:
 	return settings.replace(count, b"NumberOfAcmFunctions= 1")
 
 
+def directory_blocks(image: bytes) -> range:
+	"""The blocks with the directory that the file system uses: that of the ROFx extension, if there is one."""
+	extension, = struct.unpack_from("<I", image, 44)
+	header = extension if image[extension:extension + 4] == b"ROFx" else 0
+	tree, tree_size, files, files_size = struct.unpack_from("<4I", image, header + 8)
+	return range(min(tree, files) // BLOCK_SIZE, (max(tree + tree_size, files + files_size) - 1) // BLOCK_SIZE + 1)
+
+
 def pack(image: bytes) -> bytes:
-	if not 0 < len(image) <= 0x7FFFFFFF:
+	"""The blocks of the directory stay as they are, for the file system reads them in place."""
+	if not 0 < len(image) <= 0x7FFFFFFF or len(image) % BLOCK_ALIGNMENT:
 		raise ValueError("invalid ROFS volume size")
 	try:
 		lz4 = ctypes.CDLL("liblz4.so.1")
@@ -34,12 +44,15 @@ def pack(image: bytes) -> bytes:
 	compress.argtypes = [ctypes.c_char_p, ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int]
 	compress.restype = ctypes.c_int
 	buf = ctypes.create_string_buffer(BLOCK_SIZE)
+	plain = directory_blocks(image)
 	data = bytearray()
 	offsets = [0]
 	for pos in range(0, len(image), BLOCK_SIZE):
 		block = image[pos:pos + BLOCK_SIZE]
-		size = compress(block, buf, len(block), len(block) - 1, HC_LEVEL)
-		data.extend(buf[:size] if size else block)
+		size = 0
+		if pos // BLOCK_SIZE not in plain:
+			size = compress(block, buf, len(block), len(block) - BLOCK_ALIGNMENT, HC_LEVEL)
+		data.extend(buf[:size] + bytes(-size % BLOCK_ALIGNMENT) if size else block)
 		offsets.append(len(data))
 	data.extend(struct.pack(f"<{len(offsets)}I", *offsets))
 	data.extend(struct.pack("<4sI", b"RFL4", len(image)))

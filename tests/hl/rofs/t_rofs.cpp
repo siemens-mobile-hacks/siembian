@@ -1,5 +1,6 @@
 #include <d32locd.h>
 #include <f32file.h>
+#include <rofs.h>
 #include "tap.h"
 
 _LIT(KExpectedCrc, "Z:\\tests\\rofs.crc");
@@ -49,6 +50,25 @@ static void TestFiles(RFs& aFs) {
 	file.Close();
 }
 
+// The file system reads the directory in place, which saves its copy in RAM.
+static void TestDirectory(TBusLocalDrive& aDrive) {
+	TPckgBuf<TRofsHeader> header;
+	Tap::Equal(aDrive.Read(0, sizeof(TRofsHeader), header), KErrNone, "read the header of the volume");
+	Tap::Equal(aDrive.Read(header().iMaxImageSize, sizeof(TRofsHeader), header), KErrNone, "read the extension header");
+	TLocalDriveMapping mapping;
+	mapping.iPos = header().iDirTreeOffset;
+	mapping.iLength = header().iDirTreeSize;
+	mapping.iAddress = NULL;
+	Tap::Equal(aDrive.ControlIO(KLocalDriveControlMap, &mapping, NULL), KErrNone, "the directory tree is mapped");
+	mapping.iPos = header().iDirFileEntriesOffset;
+	mapping.iLength = header().iDirFileEntriesSize;
+	Tap::Equal(aDrive.ControlIO(KLocalDriveControlMap, &mapping, NULL), KErrNone, "the file entries are mapped");
+	TBuf8<sizeof(TRofsEntry)> entry;
+	Tap::Equal(aDrive.Read(mapping.iPos, sizeof(TRofsEntry), entry), KErrNone, "read the first file entry");
+	Tap::Check(mapping.iAddress && entry == TPtrC8(mapping.iAddress, sizeof(TRofsEntry)),
+		"the mapped entry is the same");
+}
+
 static void TestVolume(RFs& aFs, TDes8& aBuffer) {
 	TBusLocalDrive drive;
 	TBool changed;
@@ -65,6 +85,7 @@ static void TestVolume(RFs& aFs, TDes8& aBuffer) {
 	TUint32 crc;
 	Tap::Equal(ReadVolumeCrc(drive, I64LOW(caps().iSize), aBuffer, crc), KErrNone, "read the volume in unaligned blocks");
 	Tap::Equal(crc, expected, "every block unpacks to the original data");
+	TestDirectory(drive);
 	drive.Close();
 }
 

@@ -7,6 +7,7 @@ _LIT(KRofsDriveName, "Rofs");
 _LIT(KRofsCacheLock, "RofsCache");
 const TInt KRofsDrive = ROFS_DRIVELIST;
 const TInt KBlockSize = 16 * 1024;
+const TInt KBlockAlignment = 4;
 const TUint32 KLz4Magic = 0x344C4652;
 
 struct TRofsFooter {
@@ -36,6 +37,9 @@ public:
 	virtual void NotifyEmergencyPowerDown();
 private:
 	TInt Read(TLocDrvRequest& aRequest);
+	TInt Map(TLocalDriveMapping& aMapping) const;
+	TBool IsPacked(TInt aBlock) const;
+	TInt BlockLength(TInt aBlock) const;
 	TInt LoadBlock(TInt aBlock);
 private:
 	const TUint32* iOffsets;
@@ -72,8 +76,8 @@ static TInt DecodeBlock(const TUint8* aSrc, TInt aSize, TUint8* aDst, TInt aLeng
 		memcpy(aDst + written, aSrc, literals);
 		written += literals;
 		aSrc += literals;
-		if (aSrc == end)
-			return written == aLength ? KErrNone : KErrCorrupt;
+		if (written == aLength)
+			return end - aSrc < KBlockAlignment ? KErrNone : KErrCorrupt;
 
 		if (end - aSrc < 2)
 			return KErrCorrupt;
@@ -152,8 +156,8 @@ TInt DMediaDriverRofs::DoCreate() {
 	if (iOffsets[0] != 0 || iOffsets[blocks] > rom.iRomSize - indexSize)
 		return KErrCorrupt;
 	for (TInt i = 0; i < blocks; ++i) {
-		TUint32 length = Min(KBlockSize, iSize - i * KBlockSize);
-		if (iOffsets[i + 1] <= iOffsets[i] || iOffsets[i + 1] - iOffsets[i] > length)
+		if (iOffsets[i + 1] <= iOffsets[i] || iOffsets[i + 1] - iOffsets[i] > (TUint32) BlockLength(i) ||
+				iOffsets[i + 1] % KBlockAlignment)
 			return KErrCorrupt;
 	}
 	iData = reinterpret_cast<const TUint8*>(iOffsets) - iOffsets[blocks];
@@ -161,19 +165,26 @@ TInt DMediaDriverRofs::DoCreate() {
 	return Kern::MutexCreate(iLock, KRofsCacheLock, KMutexOrdGeneral1);
 }
 
+TInt DMediaDriverRofs::BlockLength(TInt aBlock) const {
+	return Min(KBlockSize, iSize - aBlock * KBlockSize);
+}
+
+TBool DMediaDriverRofs::IsPacked(TInt aBlock) const {
+	return iOffsets[aBlock + 1] - iOffsets[aBlock] != (TUint32) BlockLength(aBlock);
+}
+
 TInt DMediaDriverRofs::LoadBlock(TInt aBlock) {
 	if (iCachedBlock == aBlock)
 		return KErrNone;
 	iCachedBlock = -1;
-	TInt length = Min(KBlockSize, iSize - aBlock * KBlockSize);
+	TInt length = BlockLength(aBlock);
 	const TUint8* src = iData + iOffsets[aBlock];
-	TInt size = iOffsets[aBlock + 1] - iOffsets[aBlock];
-	if (size == length) {
-		memcpy(iCache, src, length);
-	} else {
-		TInt r = DecodeBlock(src, size, iCache, length);
+	if (IsPacked(aBlock)) {
+		TInt r = DecodeBlock(src, iOffsets[aBlock + 1] - iOffsets[aBlock], iCache, length);
 		if (r != KErrNone)
 			return r;
+	} else {
+		memcpy(iCache, src, length);
 	}
 	iCachedBlock = aBlock;
 	return KErrNone;
@@ -202,6 +213,21 @@ TInt DMediaDriverRofs::Read(TLocDrvRequest& aRequest) {
 	return KErrNone;
 }
 
+// Blocks that are not packed follow each other in the ROM as they do on the media
+TInt DMediaDriverRofs::Map(TLocalDriveMapping& aMapping) const {
+	TUint size = iSize;
+	if (!aMapping.iLength || aMapping.iPos >= size || aMapping.iLength > size - aMapping.iPos)
+		return KErrArgument;
+	TInt first = aMapping.iPos / KBlockSize;
+	TInt last = (aMapping.iPos + aMapping.iLength - 1) / KBlockSize;
+	for (TInt i = first; i <= last; ++i) {
+		if (IsPacked(i))
+			return KErrNotSupported;
+	}
+	aMapping.iAddress = iData + iOffsets[first] + aMapping.iPos % KBlockSize;
+	return KErrNone;
+}
+
 TInt DMediaDriverRofs::Request(TLocDrvRequest& aRequest) {
 	switch (aRequest.Id()) {
 		case DLocalDrive::ECaps: {
@@ -223,6 +249,16 @@ TInt DMediaDriverRofs::Request(TLocDrvRequest& aRequest) {
 			TInt r = Read(aRequest);
 			Kern::MutexSignal(*iLock);
 			NKern::ThreadLeaveCS();
+			return r;
+		}
+		case DLocalDrive::EControlIO: {
+			if (aRequest.Int0() != KLocalDriveControlMap)
+				return KErrNotSupported;
+			TLocalDriveMapping mapping;
+			kumemget32(&mapping, aRequest.Ptr1(), sizeof(mapping));
+			TInt r = Map(mapping);
+			if (r == KErrNone)
+				kumemput32(aRequest.Ptr1(), &mapping, sizeof(mapping));
 			return r;
 		}
 		case DLocalDrive::EWrite:
