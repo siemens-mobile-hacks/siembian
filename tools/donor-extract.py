@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Unpack the Nokia E50 RM-170 v07.36 firmware package (FPSX files) into core.rom and one combined ROFS volume."""
 import argparse
+import shutil
 import struct
 from collections.abc import Callable, Iterator
 from fnmatch import fnmatchcase
@@ -13,6 +14,9 @@ BLOCK_CERT = 0x27
 BLOCK_CORE_CERT = 0x28
 BLOCK_USER_AREA = 0x2E
 OFFERED_LANGUAGES = ("01", "16")
+# The browser and the Java runtime
+FREE_RAM_REQUIREMENTS = ("0x1020724D,4200000", "0x101F9F6C,8000000")
+FREE_RAM_NEEDED = 2500000
 BLOCK_LENGTH_OFFSET = {
 	BLOCK_CODE: 6,
 	BLOCK_CERT: 37,
@@ -189,11 +193,21 @@ def offered_languages(languages: bytes) -> bytes:
 	return "\r\n".join(kept).encode("utf-16")
 
 
+def lower_free_ram_requirements(requirements: bytes) -> bytes:
+	"""Let the browser and Java start with less free RAM. Their code, which the donor copies to RAM, runs in place."""
+	text = requirements.decode("utf-16")
+	for requirement in FREE_RAM_REQUIREMENTS:
+		if text.count(requirement) != 1:
+			raise SystemExit("unexpected RM-170 AppMemRequList.txt")
+		text = text.replace(requirement, f"{requirement.split(',')[0]},{FREE_RAM_NEEDED}")
+	return text.encode("utf-16")
+
+
 def read_patterns(path: Path) -> list[str]:
 	return [line for line in path.read_text().splitlines() if line and not line.startswith("#")]
 
 
-def extract_rm170(package: Path, removed: list[str], out: Path) -> None:
+def extract_rm170(package: Path, removed: list[str], in_place: list[str], out: Path) -> None:
 	"""RM-170 v07.36 has uncompressed XIP at NOR offset 0x381000 and ROFS/ROFx on the second flash."""
 	nor = bytearray()
 	volume = bytearray()
@@ -223,23 +237,31 @@ def extract_rm170(package: Path, removed: list[str], out: Path) -> None:
 		raise SystemExit("truncated RM-170 ROFx extension")
 	replace_rofs_file(volume, extension, image_size, "/system/data/wsini.ini", portrait_wsini)
 	replace_rofs_file(volume, 0, extension, "/private/101fe1db/numberofacmfunctions.ini", single_acm_port)
+	replace_rofs_file(volume, 0, extension, "/system/data/appmemrequlist.txt", lower_free_ram_requirements)
 	replace_rofs_file(volume, extension, image_size, "/resource/bootdata/languages.txt", offered_languages)
 	remove_rofs_files(volume, extension, removed)
+	in_place_files = remove_rofs_files(volume, extension, in_place)
 
 	fix_sip_push_start(core)
 	fix_adn_write(core)
 	(out / "core.rom").write_bytes(core)
 	(out / "rofs.img").write_bytes(volume)
+	in_place_dir = out / "in-place"
+	shutil.rmtree(in_place_dir, ignore_errors=True)
+	in_place_dir.mkdir()
+	for name, content in in_place_files.items():
+		(in_place_dir / name).write_bytes(content)
 
 
 def main() -> None:
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("package", type=Path, help="directory containing the donor firmware package")
 	parser.add_argument("removed", type=Path, help="patterns of the ROFS files to leave out, one a line")
+	parser.add_argument("in_place", type=Path, help="paths of the ROFS executables to extract for the ROM, one a line")
 	parser.add_argument("out", type=Path)
 	args = parser.parse_args()
 	args.out.mkdir(parents=True, exist_ok=True)
-	extract_rm170(args.package, read_patterns(args.removed), args.out)
+	extract_rm170(args.package, read_patterns(args.removed), read_patterns(args.in_place), args.out)
 
 
 if __name__ == "__main__":

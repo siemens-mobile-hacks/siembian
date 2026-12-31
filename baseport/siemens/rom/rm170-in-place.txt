@@ -1,0 +1,21 @@
+# Programs and DLLs of the donor's ROFS volume that run in place from the NOR flash instead of a copy in RAM.
+# An image in the ROM can only link with images in the ROM, so the DLLs of a program come with it.
+
+# Browser.
+/sys/bin/browserng.exe
+/sys/bin/javascriptcore.dll
+/sys/bin/memman.dll
+/sys/bin/pagescaler.dll
+/sys/bin/webcore.dll
+/sys/bin/webkit.dll
+
+# Java.
+/sys/bin/lcdui.dll
+/sys/bin/midp2.exe
+
+# Text input.
+/sys/bin/avkonfep.dll
+/sys/bin/t9core.dll
+/sys/bin/t9english.dll
+/sys/bin/t9rel.dll
+/sys/bin/t9russian.dll

@@ -7,12 +7,16 @@ file to a dropped user-side DLL (resolved import slots, vtable entries and TDllR
 redirected by export ordinal to our DLL of the same name. Our files import donor DLLs through the stubs
 of mmpbuild.py in \\donor, whose exports are replaced by those of the donor DLL. Our ROM is built by
 rombuild at a linear base above the donor ROM; its bootstrap and header become the start of the result,
-and a merged root directory and exception search table are appended. Layouts follow kernel/eka/include/e32rom.h and rombuild r_dir.cpp / r_rom.cpp.
+and a merged root directory and exception search table are appended. The E32Image files of --in-place
+are linked against that ROM by rombuild, as an extension ROM, to run in place too.
+Layouts follow kernel/eka/include/e32rom.h and rombuild r_dir.cpp / r_rom.cpp.
 """
 import argparse
 import bisect
 import re
 import struct
+import subprocess
+from pathlib import Path
 
 import rofs
 
@@ -22,6 +26,7 @@ HDR = {
 	"iRestartVector": 0x7C, "iRomBase": 0x8C, "iRomSize": 0x90, "iRomRootDirectoryList": 0x94,
 	"iKernDataAddress": 0x98, "iKernelLimit": 0x9C, "iPrimaryFile": 0xA0, "iSecondaryFile": 0xA4,
 	"iCheckSum": 0xA8, "iRomExceptionSearchTable": 0xBC, "iVariantFile": 0xCC, "iExtensionFile": 0xD0,
+	"iUserDataAddress": 0xDC, "iTotalUserDataSize": 0xE0,
 	"iCompressedSize": 0xF0, "iUncompressedSize": 0xF4,
 }
 IMG_ENTRY_POINT = 0x10
@@ -39,13 +44,16 @@ IMG_NEXT_EXTENSION = 0x64
 IMG_HARDWARE_VARIANT = 0x68
 IMG_EXCEPTION_DESCRIPTOR = 0x74
 IMG_HEADER_SIZE = 0x78
-UID_EXECUTABLE_TYPES = (0x10000079, 0x1000007A)
+UID_DLL = 0x10000079
+UID_EXECUTABLE_TYPES = (UID_DLL, 0x1000007A)
 E32IMAGE_SIGNATURE = 0x434F5045
 KROM_IMAGE_FLAGS_KERNEL_MASK = 0xF0000000
 # LDR PC, [PC, #-4]: the import stub of a DLL, with the address of the export in the next word
 ARM_IMPORT_STUB = 0xE51FF004
 VTABLE_ADDEND_MAX = 0x40
 EXCEPTION_DESCRIPTOR_RO_SEGMENT_LIMIT = 12
+EXTENSION_ROOT_DIRECTORY_LIST = 0x0C
+EXTENSION_SIZE_LIMIT = 0x1000000
 
 
 class Rom:
@@ -225,12 +233,47 @@ def donor_imports(donor, donor_files, ours, ours_files, stubs) -> dict:
 	return words
 
 
+def dll_data_base(images: list, top: int) -> int:
+	"""The lowest address of the static data that the user-side DLLs of the ROM have below `top`."""
+	return min((rom.u32(addr + IMG_DATA_BSS_LINEAR_BASE) for rom, addr in images
+		if rom.u32(addr) == UID_DLL and not is_kernel_side(rom, addr) and has_static_data(rom, addr)), default=top)
+
+
+def link_in_place(core: bytes, files: list, base: int, data_top: int, work: Path) -> tuple:
+	"""Link E32Image files at `base` against the ROM `core` and return the extension ROM and the entries of the files."""
+	core_image = work / "core.img"
+	# rombuild identifies a core ROM by the TRomLoaderHeader that it puts before the image itself
+	core_image.write_bytes(b"EPOC".ljust(8, b"\0") + b"ROM".ljust(248, b"\0") + core)
+	image = work / "in-place.img"
+	image.unlink(missing_ok=True)
+	oby = work / "in-place.oby"
+	oby.write_text("\n".join([
+		f"extensionrom={image}",
+		"version=0.01",
+		f"romlinearbase={base:#x}",
+		f"romsize={EXTENSION_SIZE_LIMIT:#x}",
+		"romalign=0x10",
+		"dataaddress=0x400000",
+		f"dlldatatop={data_top:#x}",
+		*(f"file={file} \\sys\\bin\\{file.name}" for file in files),
+	]) + "\n")
+	rombuild = Path(__file__).parent.parent / "build/hosttools/rombuild"
+	subprocess.run([rombuild, f"-coreimage={core_image}", f"-logfile={work / 'in-place.log'}", oby], check=True)
+
+	extension = Rom(image.read_bytes(), base)
+	whole = bytearray(core[:base - ROM_BASE].ljust(base - ROM_BASE, b"\xff") + extension.data)
+	struct.pack_into("<I", whole, HDR["iRomRootDirectoryList"], extension.u32(base + EXTENSION_ROOT_DIRECTORY_LIST))
+	return extension, [f for f in Rom(bytes(whole), ROM_BASE).files() if f[3] >= base]
+
+
 def main() -> None:
 	parser = argparse.ArgumentParser()
 	parser.add_argument("donor", help="donor XIP core ROM linked at 0xF8000000")
 	parser.add_argument("ours", help="our rombuild ROM")
 	parser.add_argument("output")
 	parser.add_argument("--rofs", help="ROFS volume to compress and append to the ROM")
+	parser.add_argument("--in-place", type=Path, metavar="DIRECTORY",
+		help="E32Image files to link into \\sys\\bin of the ROM instead of loading them into RAM")
 	parser.add_argument("--keep-both", action="append", default=[],
 		help="a file name present in both ROMs that each side keeps for itself; ours gets the --rename prefix")
 	parser.add_argument("--rename-donor", nargs=2, action="append", default=[], metavar=("NAME", "ALIAS"),
@@ -429,28 +472,50 @@ def main() -> None:
 		sort_info += b"".join(struct.pack("<H", o[2]) for o in offsets)
 		return emit(struct.pack("<i", len(entries)) + bytes(entries) + sort_info)
 
-	root_dir = write_dir(tree)
-	variant = ours.u32(ours.header("iRomRootDirectoryList") + 4)
-	root_list = emit(struct.pack("<iII", 1, variant, root_dir))
-
-	code_bases = []
-	limit = 0
-	for rom, items in ((donor, kept), (ours, ours_files)):
-		for path, entry, size, addr, att in items:
-			if not is_executable(rom, addr, size):
-				continue
-			descriptor = rom.u32(addr + IMG_EXCEPTION_DESCRIPTOR)
-			if descriptor and descriptor != 0xFFFFFFFF:
-				code_bases.append(rom.u32(addr + IMG_CODE_ADDRESS))
-				limit = max(limit, rom.u32(descriptor + EXCEPTION_DESCRIPTOR_RO_SEGMENT_LIMIT))
-	code_bases.sort()
-	exception_table = emit(struct.pack("<i", len(code_bases)) + b"".join(struct.pack("<I", c) for c in code_bases)
-		+ struct.pack("<I", limit or 0xFFFFFFFF))
+	def write_root_directory() -> None:
+		variant = ours.u32(ours.header("iRomRootDirectoryList") + 4)
+		put32(ROM_BASE + HDR["iRomRootDirectoryList"], emit(struct.pack("<iII", 1, variant, write_dir(tree))))
 
 	boot = ours.data[:ours.header("iRomRootDirectoryList") - ours.base]
 	if len(boot) > min(addr for _, _, size, addr, _ in donor_files if size) - ROM_BASE:
 		raise SystemExit(f"our bootstrap ({len(boot):#x} bytes) overlaps the first donor file")
 	out[0:len(boot)] = boot
+	put32(ROM_BASE + HDR["iRomBase"], ROM_BASE)
+
+	images = [(rom, addr) for rom, files in ((donor, kept), (ours, ours_files))
+		for _, _, size, addr, _ in files if is_executable(rom, addr, size)]
+	data_top = ours.header("iUserDataAddress")
+	data_base = dll_data_base(images, data_top)
+	if args.in_place:
+		end = len(out)
+		write_root_directory()
+		base = ROM_BASE + ((end + 0xFFF) & ~0xFFF)
+		extension, linked = link_in_place(bytes(out), sorted(args.in_place.iterdir()), base, data_base,
+			Path(args.output).parent)
+		first = min(addr for _, _, _, addr, _ in linked) - base
+		# rombuild leaves the image header out of the size of an executable
+		last = max(addr + IMG_HEADER_SIZE + size for _, _, size, addr, _ in linked) - base
+		del out[end:]
+		out += b"\xff" * (base - ROM_BASE + first - end) + extension.data[first:last]
+		out += b"\0" * (-len(out) & 3)
+		cursor[0] = len(out)
+		for path, _, size, addr, att in linked:
+			add(path, (size, addr, att))
+			images.append((extension, addr))
+		data_base = dll_data_base(images, data_top)
+
+	write_root_directory()
+	code_bases = []
+	limit = 0
+	for rom, addr in images:
+		descriptor = rom.u32(addr + IMG_EXCEPTION_DESCRIPTOR)
+		if descriptor and descriptor != 0xFFFFFFFF:
+			code_bases.append(rom.u32(addr + IMG_CODE_ADDRESS))
+			limit = max(limit, rom.u32(descriptor + EXCEPTION_DESCRIPTOR_RO_SEGMENT_LIMIT))
+	code_bases.sort()
+	exception_table = emit(struct.pack("<i", len(code_bases)) + b"".join(struct.pack("<I", c) for c in code_bases)
+		+ struct.pack("<I", limit or 0xFFFFFFFF))
+
 	packed = b""
 	if args.rofs:
 		with open(args.rofs, "rb") as source:
@@ -460,11 +525,10 @@ def main() -> None:
 	out += b"\xff" * (-(len(out) + len(packed)) & 0xFFF)
 	out += packed
 	total = len(out)
-	put32(ROM_BASE + HDR["iRomBase"], ROM_BASE)
 	put32(ROM_BASE + HDR["iRomSize"], total)
 	put32(ROM_BASE + HDR["iCompressedSize"], total)
 	put32(ROM_BASE + HDR["iUncompressedSize"], total)
-	put32(ROM_BASE + HDR["iRomRootDirectoryList"], root_list)
+	put32(ROM_BASE + HDR["iTotalUserDataSize"], (data_top - data_base + 0xFFF) & ~0xFFF)
 	put32(ROM_BASE + HDR["iRomExceptionSearchTable"], exception_table)
 	put32(ROM_BASE + HDR["iKernelLimit"], max(ours.header("iKernelLimit"), donor.header("iKernelLimit")))
 	put32(ROM_BASE + HDR["iCheckSum"], 0)

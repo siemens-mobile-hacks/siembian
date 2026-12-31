@@ -65,7 +65,7 @@ removed_plugins="CfmwPocSrv PoCUiAiwPlugin PoCUiEComPlugin TeamUiAppPocPlugin
 	PoCAdapter PocController PoCEngine PoCEngineResolver PoCIntegrationPlugin PoCSIPClientResolver
 	imclient ImLauncher IMPSIPCIRWATCHER IMPSPUSHHANDLER PEngAOPlugin PEngOpenPresence
 	102055EC CatRcgzr T9Bulgarian T9German T9Romanian T9Ukrainian"
-python3 tools/donor-extract.py "$SIMBA_DONOR" "$ROM/rm170-remove.txt" "$DONOR"
+python3 tools/donor-extract.py "$SIMBA_DONOR" "$ROM/rm170-remove.txt" "$ROM/rm170-in-place.txt" "$DONOR"
 # shellcheck disable=SC2046,SC2086
 python3 tools/ecom-register.py "$DONOR/rofs.img" BAEMmfMidiController BAEMmfStructuredFormat nsmlobexdmplugin \
 	$(printf -- '--remove %s ' $removed_plugins)
@@ -106,6 +106,7 @@ sed -E -e "s/^romsize=.*/romsize=$OURS_SIZE/" -e "s/^romlinearbase=.*/romlinearb
 	sed -E "s@$RELEASE/(_sg2_dsp.dll|_sg2_audioengine.dll|_sg2_isi.dll|audiostream.ldd|aamdaifdriver.ldd|scdv.dll)@$OUT/urel/\\1@g" > "$OUT/ours.oby"
 build/hosttools/rombuild -logfile="$OUT/rombuild.log" "$OUT/ours.oby"
 python3 tools/romlink.py "$DONOR/core.rom" "$OUT/ours.img" "$OUT/hybrid.img" --rofs "$DONOR/rofs.img" \
+	--in-place "$DONOR/in-place" \
 	--keep-both drtaeabi.dll --keep-both scppnwdl.dll --keep-both scdv.dll \
 	--share scdv.dll "$ACCEL/donor.def" "$ACCEL/scdvu.def" \
 	--share drtaeabi.dll "$COMPSUPP/drtaeabiu.def" "$COMPSUPP/drtaeabi_gcceu.def" \
