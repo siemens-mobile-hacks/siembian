@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Put ECom plugins into the registry of the RM-170 ROFS volume: ECom ignores the plugins of a ROM that are not in it.
 
-The entry of a plugin replaces the one that the donor has under the same name."""
+The entry of a plugin replaces the one that the donor has under the same name. Plugins that are not in the image any more
+leave the registry."""
 import argparse
 import importlib
 import os
@@ -26,22 +27,27 @@ def spi_entry(plugin: str) -> bytes:
 	return entry + bytes(-len(entry) % BLOCK_SIZE)
 
 
-def register(registry: bytes, plugin: str) -> bytes:
+def replace(registry: bytes, plugin: str, entry: bytes) -> bytes:
+	"""Put the entry in place of the one that the plugin has. An empty entry removes it."""
 	pos = REGISTRY_HEADER_SIZE
 	while pos < len(registry):
 		name_size, resource_size = struct.unpack_from("<II", registry, pos)
 		size = 8 + name_size + resource_size
 		size += -size % BLOCK_SIZE
 		if registry[pos + 8:pos + 8 + name_size].decode("ascii").lower() == plugin.lower():
-			return registry[:pos] + spi_entry(plugin) + registry[pos + size:]
+			return registry[:pos] + entry + registry[pos + size:]
 		pos += size
-	return registry + spi_entry(plugin)
+	if not entry:
+		raise SystemExit(f"{plugin} is not in the ECom registry")
+	return registry + entry
 
 
 def main() -> None:
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("rofs", help="ROFS volume with its ROFx extension, changed in place")
 	parser.add_argument("plugin", nargs="+", help="name of a plugin DLL without its extension")
+	parser.add_argument("--remove", action="append", default=[], metavar="PLUGIN",
+		help="take a plugin of the donor out of the registry")
 	args = parser.parse_args()
 
 	with open(args.rofs, "rb") as file:
@@ -53,7 +59,9 @@ def main() -> None:
 	start = extension + offset
 	registry = bytes(volume[start:start + size])
 	for plugin in args.plugin:
-		registry = register(registry, plugin)
+		registry = replace(registry, plugin, spi_entry(plugin))
+	for plugin in args.remove:
+		registry = replace(registry, plugin, b"")
 
 	if offset != max(file_offset for _, file_offset, _ in files.values()):
 		raise SystemExit(f"{REGISTRY} is not the last file of the volume and has no room to grow")

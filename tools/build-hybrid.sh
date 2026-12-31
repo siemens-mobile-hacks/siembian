@@ -60,8 +60,15 @@ python3 tools/mmpbuild.py build -I "$VARIANT_DIR" "$VARIANT_DIR/s60ekdata.mmp" "
 python3 tools/mmpbuild.py build -I "$VARIANT_DIR" -I "$FILESERVER/smassstorage" -I "$FILESERVER/group" \
 	"$FILESERVER/smassstorage/smassstorage.mmp"
 
-python3 tools/donor-extract.py "$SIMBA_DONOR" "$DONOR"
-python3 tools/ecom-register.py "$DONOR/rofs.img" BAEMmfMidiController BAEMmfStructuredFormat nsmlobexdmplugin
+# The plugins of the programs in rm170-remove.txt. The core ROM keeps the files of the first four.
+removed_plugins="CfmwPocSrv PoCUiAiwPlugin PoCUiEComPlugin TeamUiAppPocPlugin
+	PoCAdapter PocController PoCEngine PoCEngineResolver PoCIntegrationPlugin PoCSIPClientResolver
+	imclient ImLauncher IMPSIPCIRWATCHER IMPSPUSHHANDLER PEngAOPlugin PEngOpenPresence
+	102055EC CatRcgzr T9Bulgarian T9German T9Romanian T9Ukrainian"
+python3 tools/donor-extract.py "$SIMBA_DONOR" "$ROM/rm170-remove.txt" "$DONOR"
+# shellcheck disable=SC2046,SC2086
+python3 tools/ecom-register.py "$DONOR/rofs.img" BAEMmfMidiController BAEMmfStructuredFormat nsmlobexdmplugin \
+	$(printf -- '--remove %s ' $removed_plugins)
 cp "$ROM/estart.txt" "$OUT/estart.txt"
 echo "Z: 2  EROFS Rofs 0 FS_COMPOSITE" >> "$OUT/estart.txt"
 startup=s60start

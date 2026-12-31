@@ -3,6 +3,7 @@
 import argparse
 import struct
 from collections.abc import Callable, Iterator
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from rofs import portrait_wsini, single_acm_port
@@ -11,6 +12,7 @@ BLOCK_CODE = 0x17
 BLOCK_CERT = 0x27
 BLOCK_CORE_CERT = 0x28
 BLOCK_USER_AREA = 0x2E
+OFFERED_LANGUAGES = ("01", "16")
 BLOCK_LENGTH_OFFSET = {
 	BLOCK_CODE: 6,
 	BLOCK_CERT: 37,
@@ -131,41 +133,67 @@ def replace_rofs_file(volume: bytearray, base: int, size: int, path: str, transf
 	volume[base + offset:base + offset + len(content)] = content
 
 
-def remove_rofs_file(volume: bytearray, base: int, directories: list[str], file: str) -> None:
-	"""Take a file out of the directory tree of the ROFS image at `base`, so that it does not hide a file of the ROM."""
-	directory = base + volume[base + 4]
-	for part in directories:
-		dir_size, _pad, first = struct.unpack_from("<HBB", volume, directory)
-		subdirectories = {name.lower(): address
-			for _, _, _, address, name in rofs_entries(volume, directory + first, directory + dir_size)}
-		if part not in subdirectories:
-			raise SystemExit(f"RM-170 {part} missing")
-		directory = subdirectories[part]
-	files, length = struct.unpack_from("<II", volume, directory + 4)
-	found = [(pos, size)
-		for pos, size, _, _, name in rofs_entries(volume, files, files + length) if name.lower() == file]
-	if len(found) != 1:
-		raise SystemExit(f"RM-170 {file} missing")
-	(pos, size), = found
-	volume[pos:files + length] = volume[pos + size:files + length] + bytes(size)
-	struct.pack_into("<I", volume, directory + 8, length - size)
+def remove_rofs_files(volume: bytearray, base: int, patterns: list[str]) -> dict[str, bytes]:
+	"""Take the files that match the patterns out of the directory tree of the ROFS image at `base`.
+	Return their contents by name.
 
-	# The counts of the directories and the files follow a directory, then the offsets of all entries in words by name.
-	dir_size, = struct.unpack_from("<H", volume, directory)
-	index = directory + dir_size
-	directory_count, file_count = struct.unpack_from("<HH", volume, index)
-	index_format = f"<{file_count}H"
-	file_offsets = index + 4 + 2 * directory_count
-	removed = (pos - files) // 4
-	offsets = [offset - size // 4 if offset > removed else offset
-		for offset in struct.unpack_from(index_format, volume, file_offsets) if offset != removed]
-	if len(offsets) != file_count - 1:
-		raise SystemExit(f"RM-170 {file} is not in the ROFS index")
-	struct.pack_into("<H", volume, index + 2, len(offsets))
-	struct.pack_into(index_format, volume, file_offsets, *offsets, 0)
+	Their data is erased, so that it packs to almost nothing. The addresses of the other files do not change."""
+	unused = set(patterns)
+	removed = {}
+
+	def walk(directory: int, path: str) -> None:
+		dir_size, _pad, first, files, length = struct.unpack_from("<HBBII", volume, directory)
+		for _, _, _, address, name in rofs_entries(volume, directory + first, directory + dir_size):
+			walk(address, f"{path}/{name.lower()}")
+
+		kept = bytearray()
+		moved = {}
+		for pos, size, file_size, address, name in rofs_entries(volume, files, files + length):
+			matching = {pattern for pattern in patterns if fnmatchcase(f"{path}/{name.lower()}", pattern)}
+			if matching:
+				unused.difference_update(matching)
+				removed[name] = bytes(volume[address:address + file_size])
+				volume[address:address + file_size] = b"\xff" * file_size
+			else:
+				moved[(pos - files) // 4] = len(kept) // 4
+				kept += volume[pos:pos + size]
+		if len(kept) >= length:
+			return
+		volume[files:files + length] = kept + bytes(length - len(kept))
+		struct.pack_into("<I", volume, directory + 8, len(kept))
+
+		# The counts of the directories and the files follow a directory, then the offsets of all entries in words by name.
+		index = directory + dir_size
+		directory_count, file_count = struct.unpack_from("<HH", volume, index)
+		index_format = f"<{file_count}H"
+		file_offsets = index + 4 + 2 * directory_count
+		offsets = [moved[offset]
+			for offset in struct.unpack_from(index_format, volume, file_offsets) if offset in moved]
+		if len(offsets) != len(moved):
+			raise SystemExit(f"the ROFS index of {path} does not list all files")
+		struct.pack_into("<H", volume, index + 2, len(offsets))
+		struct.pack_into(index_format, volume, file_offsets, *offsets, *[0] * (file_count - len(offsets)))
+
+	walk(base + volume[base + 4], "")
+	if unused:
+		raise SystemExit(f"no RM-170 file matches {', '.join(sorted(unused))}")
+	return removed
 
 
-def extract_rm170(package: Path, out: Path) -> None:
+def offered_languages(languages: bytes) -> bytes:
+	"""Leave English, the default, and Russian: the resources of the other languages are not in the image."""
+	lines = languages.decode("utf-16").splitlines()
+	kept = [line for line in lines if line.split(",")[0] in OFFERED_LANGUAGES]
+	if len(kept) != len(OFFERED_LANGUAGES):
+		raise SystemExit(f"unexpected RM-170 languages {lines}")
+	return "\r\n".join(kept).encode("utf-16")
+
+
+def read_patterns(path: Path) -> list[str]:
+	return [line for line in path.read_text().splitlines() if line and not line.startswith("#")]
+
+
+def extract_rm170(package: Path, removed: list[str], out: Path) -> None:
 	"""RM-170 v07.36 has uncompressed XIP at NOR offset 0x381000 and ROFS/ROFx on the second flash."""
 	nor = bytearray()
 	volume = bytearray()
@@ -195,7 +223,8 @@ def extract_rm170(package: Path, out: Path) -> None:
 		raise SystemExit("truncated RM-170 ROFx extension")
 	replace_rofs_file(volume, extension, image_size, "/system/data/wsini.ini", portrait_wsini)
 	replace_rofs_file(volume, 0, extension, "/private/101fe1db/numberofacmfunctions.ini", single_acm_port)
-	remove_rofs_file(volume, extension, ["sys", "bin"], "msfs.fsy")
+	replace_rofs_file(volume, extension, image_size, "/resource/bootdata/languages.txt", offered_languages)
+	remove_rofs_files(volume, extension, removed)
 
 	fix_sip_push_start(core)
 	fix_adn_write(core)
@@ -206,10 +235,11 @@ def extract_rm170(package: Path, out: Path) -> None:
 def main() -> None:
 	parser = argparse.ArgumentParser(description=__doc__)
 	parser.add_argument("package", type=Path, help="directory containing the donor firmware package")
+	parser.add_argument("removed", type=Path, help="patterns of the ROFS files to leave out, one a line")
 	parser.add_argument("out", type=Path)
 	args = parser.parse_args()
 	args.out.mkdir(parents=True, exist_ok=True)
-	extract_rm170(args.package, args.out)
+	extract_rm170(args.package, read_patterns(args.removed), args.out)
 
 
 if __name__ == "__main__":

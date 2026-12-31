@@ -153,6 +153,13 @@ export SIMBA_DONOR=/path/to/RM-170
 tools/build-hybrid.sh
 ```
 
+The build leaves out the donor files that `baseport/siemens/rom/rm170-remove.txt` lists:
+
+- infrared, Catalogs, instant messaging and push to talk;
+- the German, Bulgarian, Romanian and Ukrainian languages. English and Russian stay.
+
+C: starts right after the ROM. When the size of the image changes, C: moves and its data can be lost.
+
 The RM-170 image uses Simba DevSound. The build recompiles DSP and
 ISI drivers under `build/hybrid-rm170` and verifies the linked audio
 components. It writes `build/simba-hybrid-rm170-sg2.bin`.
@@ -271,7 +278,7 @@ POWER_OFF. S60 then calls `UserHal::SwitchOff()`, which requests `EPwOff`.
 
 After the USB cable is plugged in, choose **Data transfer** to offer the memory card to the computer as a USB disk. The phone is offline in this mode. USB has been checked only in QEMU.
 
-**PC Suite** gives the computer the Phonet link and the OBEX servers of the phone. The link is built from SymbianSource, in place of Nokia's `USBISA.LDD`. The modem port opens but does not answer AT commands, because Simba has no AT interpreter. The second serial port of the E50, which S60 applications use, is missing: the USB controller has five IN endpoints, and both ports need seven. For the same reason the device management service (SyncML DM) is offered over Bluetooth and infrared only.
+**PC Suite** gives the computer the Phonet link and the OBEX servers of the phone. The link is built from SymbianSource, in place of Nokia's `USBISA.LDD`. The modem port opens but does not answer AT commands, because Simba has no AT interpreter. The second serial port of the E50, which S60 applications use, is missing: the USB controller has five IN endpoints, and both ports need seven. For the same reason the device management service (SyncML DM) is offered over Bluetooth only.
 
 ### Bluetooth
 
