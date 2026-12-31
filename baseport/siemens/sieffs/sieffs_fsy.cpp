@@ -15,12 +15,12 @@ const char KVolumeName[] = "FFS_C";
 // The index takes 3/4 of its slots: 256 slots a block hold what the EL71's own volume keeps in a block (about 180
 // records)
 const TInt KIndexSlotsPerBlock = 256;
-const TInt KMinIndexSlots = 32768;
+const TInt KMinIndexSlots = 16384;
 const TInt KDefaultChunkSize = 2048;
 const TInt KCopySize = 4096;
 // sieffs reads its records a few bytes at a time, and each local drive request costs tens of microseconds
 const TInt KCachePageSize = 4096;
-const TInt KCachePages = 32;
+const TInt KCachePages = 8;
 // The header of an ELKA block is in its last 32 bytes. The headers of a volume are looked for at the ends of the
 // smallest block a flash can have
 const TInt KBlockHeaderSize = 32;
@@ -243,8 +243,8 @@ public:
 	TInt Read(CProxyDrive& aDrive, TUint32 aOffset, TUint8* aBuffer, TUint32 aLength);
 	void Drop(TUint32 aOffset, TUint32 aLength);
 private:
+	// iLastUse is zero in a free page
 	struct TPage {
-		TBool iValid;
 		TUint32 iOffset;
 		TUint32 iLastUse;
 	};
@@ -666,7 +666,7 @@ void CSieFfsMountCB::ReadSectionL(const TDesC& aName, TInt aPos, TAny* aTrg, TIn
 
 TFlashCache::TFlashCache() : iUseCount(0) {
 	for (TInt i = 0; i < KCachePages; ++i)
-		iPages[i].iValid = EFalse;
+		iPages[i].iLastUse = 0;
 }
 
 TInt TFlashCache::Read(CProxyDrive& aDrive, TUint32 aOffset, TUint8* aBuffer, TUint32 aLength) {
@@ -688,20 +688,19 @@ TInt TFlashCache::Read(CProxyDrive& aDrive, TUint32 aOffset, TUint8* aBuffer, TU
 TInt TFlashCache::PageFor(CProxyDrive& aDrive, TUint32 aOffset) {
 	TInt oldest = 0;
 	for (TInt i = 0; i < KCachePages; ++i) {
-		if (iPages[i].iValid && iPages[i].iOffset == aOffset) {
+		if (iPages[i].iLastUse && iPages[i].iOffset == aOffset) {
 			iPages[i].iLastUse = ++iUseCount;
 			return i;
 		}
-		if (!iPages[i].iValid || iPages[i].iLastUse < iPages[oldest].iLastUse)
+		if (iPages[i].iLastUse < iPages[oldest].iLastUse)
 			oldest = i;
 	}
 	TPage& page = iPages[oldest];
 	TPtr8 data(iData[oldest], KCachePageSize);
-	page.iValid = EFalse;
+	page.iLastUse = 0;
 	TInt r = aDrive.Read(aOffset, KCachePageSize, data);
 	if (r != KErrNone)
 		return r;
-	page.iValid = ETrue;
 	page.iOffset = aOffset;
 	page.iLastUse = ++iUseCount;
 	return oldest;
@@ -710,8 +709,8 @@ TInt TFlashCache::PageFor(CProxyDrive& aDrive, TUint32 aOffset) {
 void TFlashCache::Drop(TUint32 aOffset, TUint32 aLength) {
 	for (TInt i = 0; i < KCachePages; ++i) {
 		TPage& page = iPages[i];
-		if (page.iValid && page.iOffset < aOffset + aLength && aOffset < page.iOffset + KCachePageSize)
-			page.iValid = EFalse;
+		if (page.iLastUse && page.iOffset < aOffset + aLength && aOffset < page.iOffset + KCachePageSize)
+			page.iLastUse = 0;
 	}
 }
 
