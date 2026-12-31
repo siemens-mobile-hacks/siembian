@@ -29,6 +29,8 @@ struct TDisplayGeometry {
 	TInt iHeight;
 	TInt iWidthInTwips;
 	TInt iHeightInTwips;
+	// Rows of the vertical blanking, which starts with the frame sync pulse. 0: the panel gives no pulse
+	TInt iBlankRows;
 };
 
 // A panel takes frames of 16-bit pixels sent high byte first

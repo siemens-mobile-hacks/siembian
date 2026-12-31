@@ -80,8 +80,11 @@ const TUint16 KJbtDisplayIdle = 0xC010;
 const TUint16 KJbtDisplayOn = 0xF7FE;
 const TUint16 KJbtDisplayOff = 0x0010;
 
+// The reset value of display mode 2 gives 8 rows to each porch
+const TInt KJbtBlankRows = 8 + 8;
+
 // No source at hand gives the physical size of the panel: this assumes a 2.2 inch 3:4 panel
-static const TDisplayGeometry KJbtGeometry = {240, 320, 1901, 2534};
+static const TDisplayGeometry KJbtGeometry = {240, 320, 1901, 2534, KJbtBlankRows};
 
 static const TDisplayBusTiming KJbtBusTiming = {0, 4, 0, 0, 4, 0, 2};
 

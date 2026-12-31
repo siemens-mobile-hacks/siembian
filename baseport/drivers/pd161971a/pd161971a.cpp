@@ -23,7 +23,7 @@ const TInt KPdSettleMs = 9;
 const TInt KPdDisplayOffMs = 692;
 
 // No source at hand gives the physical size of the panel: this assumes a 2.2 inch 3:4 panel
-static const TDisplayGeometry KPdGeometry = {240, 320, 1901, 2534};
+static const TDisplayGeometry KPdGeometry = {240, 320, 1901, 2534, 0};
 
 static const TDisplayBusTiming KPdBusTiming = {0, 4, 1, 0, 4, 1, 3};
 

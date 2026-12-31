@@ -19,6 +19,7 @@ sourcepath			specific
 source				board_display.cpp
 
 library				VariantTarget(kapmb8876,lib)
+library				VariantTarget(gpio,lib)
 library				dma2.lib
 library				VariantTarget(pmic,lib)
 deffile				./~/lcd.def

@@ -9,6 +9,7 @@ struct TDifWiring {
 	TUint32 iChipSelect;
 	TInt iChipSelectPin;
 	TInt iResetPin;
+	TInt iFrameSyncPin;
 };
 
 // The DIF as an 8-bit parallel bus
