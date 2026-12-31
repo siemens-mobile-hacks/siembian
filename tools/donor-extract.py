@@ -17,6 +17,9 @@ OFFERED_LANGUAGES = ("01", "16")
 # The browser and the Java runtime
 FREE_RAM_REQUIREMENTS = ("0x1020724D,4200000", "0x101F9F6C,8000000")
 FREE_RAM_NEEDED = 2500000
+# Servers that start when a client connects to them
+SERVERS_STARTED_ON_DEMAND = (b"DMUtilServer.exe", b"WimServer.exe")
+RSC_COMPRESSED_RESOURCES_OFFSET = 19
 BLOCK_LENGTH_OFFSET = {
 	BLOCK_CODE: 6,
 	BLOCK_CERT: 37,
@@ -203,6 +206,60 @@ def lower_free_ram_requirements(requirements: bytes) -> bytes:
 	return text.encode("utf-16")
 
 
+def resource_runs(resource: bytes) -> list[bytes]:
+	"""Split a resource with compressed text into its runs: text and other data by turns, text first."""
+	runs = []
+	pos = 0
+	while pos < len(resource):
+		length = resource[pos]
+		pos += 1
+		if length & 0x80:
+			length = (length & 0x7F) << 8 | resource[pos]
+			pos += 1
+		runs.append(resource[pos:pos + length])
+		pos += length
+	return runs
+
+
+def join_runs(runs: list[bytes]) -> bytes:
+	resource = bytearray()
+	for run in runs:
+		resource += struct.pack(">H", 0x8000 | len(run)) if len(run) >= 0x80 else bytes([len(run)])
+		resource += run
+	return bytes(resource)
+
+
+def start_servers_on_demand(starter: bytes) -> bytes:
+	"""Take SERVERS_STARTED_ON_DEMAND out of the start-up lists in the resource file of Starter.
+
+	A list is the 16-bit number of its entries and the entries: a 16-bit type, the name with its 8-bit length, and 6 bytes
+	of parameters."""
+	index, = struct.unpack_from("<H", starter, len(starter) - 2)
+	offsets = struct.unpack_from(f"<{(len(starter) - index) // 2}H", starter, index)
+	result = bytearray(starter[:offsets[0]])
+	new_offsets = [offsets[0]]
+	removed = set()
+	for number, (start, end) in enumerate(zip(offsets, offsets[1:])):
+		resource = starter[start:end]
+		if starter[RSC_COMPRESSED_RESOURCES_OFFSET + number // 8] >> number % 8 & 1:
+			runs = resource_runs(resource)
+			for server in SERVERS_STARTED_ON_DEMAND:
+				path = b"z:\\sys\\bin\\" + server
+				if path not in runs:
+					continue
+				name = runs.index(path)
+				runs[name - 1:name + 2] = [runs[name - 1][:-3] + runs[name + 1][6:]]
+				count, = struct.unpack_from("<H", runs[1])
+				runs[1] = struct.pack("<H", count - 1) + runs[1][2:]
+				removed.add(server)
+			resource = join_runs(runs)
+		result += resource
+		new_offsets.append(len(result))
+	if len(removed) != len(SERVERS_STARTED_ON_DEMAND):
+		raise SystemExit("unexpected RM-170 Starter_Arm.rsc")
+	return bytes(result) + struct.pack(f"<{len(new_offsets)}H", *new_offsets)
+
+
 def read_patterns(path: Path) -> list[str]:
 	return [line for line in path.read_text().splitlines() if line and not line.startswith("#")]
 
@@ -239,6 +296,7 @@ def extract_rm170(package: Path, removed: list[str], in_place: list[str], out: P
 	replace_rofs_file(volume, 0, extension, "/private/101fe1db/numberofacmfunctions.ini", single_acm_port)
 	replace_rofs_file(volume, 0, extension, "/system/data/appmemrequlist.txt", lower_free_ram_requirements)
 	replace_rofs_file(volume, extension, image_size, "/resource/bootdata/languages.txt", offered_languages)
+	replace_rofs_file(volume, extension, image_size, "/resource/starter_arm.rsc", start_servers_on_demand)
 	remove_rofs_files(volume, extension, removed)
 	in_place_files = remove_rofs_files(volume, extension, in_place)
 

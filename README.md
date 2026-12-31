@@ -162,6 +162,8 @@ C: starts right after the ROM. When the size of the image changes, C: moves and 
 
 The browser, Java and the text input with T9 run in place from the NOR flash, and their code takes no RAM. `baseport/siemens/rom/rm170-in-place.txt` lists their files. rombuild links them against the finished ROM. Run `tools/build-hosttools.sh` again if your rombuild is older than this list.
 
+The servers `DMUtilServer` and `WimServer` do not start with the phone. They start when a client connects to them.
+
 The RM-170 image uses Simba DevSound. The build recompiles DSP and
 ISI drivers under `build/hybrid-rm170` and verifies the linked audio
 components. It writes `build/simba-hybrid-rm170-sg2.bin`.
