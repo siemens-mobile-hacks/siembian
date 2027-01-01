@@ -33,7 +33,10 @@ public:
 	// The module needs aSettleMs before the next step
 	virtual TInt PowerOn(TInt& aSettleMs) = 0;
 	virtual TInt StartClock(TInt& aSettleMs) = 0;
+	// Starts the setup of the sensor that answers
+	virtual TInt FindSensor() = 0;
 	virtual void PowerOff() = 0;
+	// The sensor that FindSensor found
 	virtual MCameraSensor& Sensor() = 0;
 };
 
@@ -45,8 +48,8 @@ public:
 	// aFrame runs when a capture ends
 	virtual TInt Open(TDfc& aFrame) = 0;
 	virtual TInt Capture(const TCameraFrameSize& aFrame, const TCameraFrameSize& aSource) = 0;
-	// aFrame stays valid until the next capture
-	virtual TInt Result(TPtrC8& aFrame) = 0;
+	// Writes the captured frame to a descriptor of aClient. The frame stays until the next capture.
+	virtual TInt Read(DThread* aClient, TAny* aOutput) = 0;
 	virtual void Stop() = 0;
 	virtual void Close() = 0;
 };

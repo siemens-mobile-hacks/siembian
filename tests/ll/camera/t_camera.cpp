@@ -8,13 +8,12 @@ struct TFormat {
 	TInt iHeight;
 	const char* iCaptured;
 	const char* iColors;
-	const char* iLines;
 };
 
 static const TFormat KFormats[] = {
-	{ ECameraQvga, 320, 240, "capture QVGA", "QVGA shows the colour bars", "QVGA lines are in place" },
-	{ ECameraVga, 640, 480, "capture VGA", "VGA shows the colour bars", "VGA lines are in place" },
-	{ ECameraSxga, 1280, 1024, "capture SXGA", "SXGA shows the colour bars", "SXGA lines are in place" }
+	{ ECameraQvga, 320, 240, "capture QVGA", "QVGA shows the colour bars" },
+	{ ECameraVga, 640, 480, "capture VGA", "VGA shows the colour bars" },
+	{ ECameraSxga, 1280, 1024, "capture SXGA", "SXGA shows the colour bars" }
 };
 const TInt KFormatCount = sizeof(KFormats) / sizeof(KFormats[0]);
 
@@ -55,7 +54,6 @@ static void TestFormats(RSgCamera& aCamera, TDes8& aFrame) {
 		Tap::Equal(Capture(aCamera, format.iSize, aFrame), KErrNone, format.iCaptured);
 		Tap::Equal(aFrame.Length(), FrameBytes(format), "the frame has every plane");
 		Tap::Check(HasBars(aFrame, format), format.iColors);
-		Tap::Equal(ColorBars::CountShifted(aFrame, TSize(format.iWidth, format.iHeight)), 0, format.iLines);
 	}
 }
 

@@ -33,7 +33,7 @@ private:
 	void Finish(TInt aResult);
 	TInt Reserve(TInt aHandle);
 	void Detach();
-	void Deliver(const TDesC8& aFrame, TInt aResult);
+	void Deliver();
 	void PowerOff();
 
 	DThread* iClient;
@@ -252,7 +252,7 @@ void DCameraChannel::Timer(TAny* aSelf) {
 			self.iState = EClocking;
 	} else {
 		if (self.iState == EClocking) {
-			r = board.Sensor().StartSetup(board);
+			r = board.FindSensor();
 			self.iState = EInitializing;
 		}
 		if (r == KErrNone)
@@ -275,22 +275,17 @@ void DCameraChannel::Timer(TAny* aSelf) {
 
 void DCameraChannel::Frame(TAny* aSelf) {
 	DCameraChannel& self = *static_cast<DCameraChannel*>(aSelf);
-	TPtrC8 frame;
-	TInt r = self.iCamera.iPort->Result(frame);
 	self.iTimer.Cancel();
 	self.iTimerDfc.Cancel();
 	self.iState = EReady;
-	self.Deliver(frame, r);
+	self.Deliver();
 	if (self.iPeer)
-		self.iPeer->Deliver(frame, r);
+		self.iPeer->Deliver();
 }
 
-void DCameraChannel::Deliver(const TDesC8& aFrame, TInt aResult) {
-	if (!iStatus)
-		return;
-	if (aResult == KErrNone)
-		aResult = Kern::ThreadDesWrite(iClient, iOutput, aFrame, 0, KChunkShiftBy0, NULL);
-	Kern::RequestComplete(iClient, iStatus, aResult);
+void DCameraChannel::Deliver() {
+	if (iStatus)
+		Kern::RequestComplete(iClient, iStatus, iCamera.iPort->Read(iClient, iOutput));
 }
 
 void DCameraChannel::Finish(TInt aResult) {

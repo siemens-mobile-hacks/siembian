@@ -179,8 +179,9 @@ python3 tools/mmpbuild.py build -I baseport/siemens baseport/siemens/dsp.mmp bas
 The RM-170 build provides ECam over the SG2 camera driver. The board controls
 the sensor supply and CLKOUT2. The IIC channel switches pins for a complete
 sensor transaction and restores the PASIC route on completion or timeout.
-The driver probes OV9650 (PID/VER 0x9652) and captures planar Y, Cb, Cr
-through the PMB8876 CIF. The emulator's E71 board has this sensor.
+The driver probes OV9650 (PID/VER 0x9652), then MT9M111 (ID 0x143A), as the
+EL71 firmware does. Clients get planar Y, Cb, Cr from the PMB8876
+CIF. The emulator's E71 board has OV9650.
 
 Build the kernel and user side first. For an E71 in QEMU use an E71 v45
 base image, set SIMBA_DONOR as above, and provide a scene with the launcher

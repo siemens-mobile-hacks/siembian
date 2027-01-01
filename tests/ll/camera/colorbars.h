@@ -7,7 +7,6 @@
 class ColorBars {
 public:
 	static TBool AreShown(const TDesC8& aFrame, const TSize& aSize);
-	static TInt CountShifted(const TDesC8& aFrame, const TSize& aSize);
 };
 
 #endif

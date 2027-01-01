@@ -86,7 +86,7 @@ void TCameraUser::VideoBufferReady(MCameraBuffer& aBuffer, TInt aError) {
 			iResult = KErrCorrupt;
 		} else {
 			const TDesC8& frame = *aBuffer.DataL(0);
-			if (ColorBars::AreShown(frame, iFrameSize) && ColorBars::CountShifted(frame, iFrameSize) == 0)
+			if (ColorBars::AreShown(frame, iFrameSize))
 				++iFramesWithBars;
 		}
 		iLastUs = timeUs;

@@ -13,7 +13,7 @@ source              board_camera.cpp
 sourcepath          ../pmb8876/specific
 source              cif.cpp
 sourcepath          ../drivers/camera
-source              camera.cpp ov9650.cpp
+source              camera.cpp mt9m111.cpp ov9650.cpp
 
 library             iic.lib
 library             VariantTarget(kapmb8876,lib)
