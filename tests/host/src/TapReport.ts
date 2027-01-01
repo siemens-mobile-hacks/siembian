@@ -15,14 +15,31 @@ export class TapReport {
 		}
 		if (line.startsWith("Bail out!") || line.startsWith("FAULT: "))
 			this.#abortReason = line;
-		this.#current = /^# Subtest: (.*)$/.exec(line)?.[1] ?? this.#current;
+		this.#current = /^# HOST-CMD: RUN (.*)$/.exec(line)?.[1] ?? this.#current;
 
-		const result = /^(not )?ok \d+ - (.*)$/.exec(line);
-		if (result) {
-			this.#finished++;
-			if (result[1])
-				this.#failed.push(result[2] ?? "");
+		const result = /^(not )?ok (\d+) - (.*?)(?: # SKIP.*)?$/.exec(line);
+		if (result)
+			this.#addResult(Number(result[2]), result[3] ?? "", !result[1]);
+	}
+
+	/** The host reports the power off, because the phone cannot. */
+	addPowerOff(isPassed: boolean) {
+		this.#finished++;
+		if (!isPassed)
+			this.#failed.push("power off");
+	}
+
+	/** A check that lost its indent looks like the result of a test, and a lost line leaves a gap in the numbers. */
+	#addResult(number: number, name: string, isPassed: boolean) {
+		if (name != this.#current) {
+			this.#failed.push(`damaged output of ${this.#current}`);
+			return;
 		}
+		if (number != this.#finished + 1)
+			this.#failed.push(`lost results before ${name}`);
+		this.#finished = number;
+		if (!isPassed)
+			this.#failed.push(name);
 	}
 
 	/** A failure that only the host sees, such as a wrong interval. */

@@ -90,11 +90,10 @@ static TBool RunTest(const TDesC& aName) {
 	return passed;
 }
 
-// Without an answer from the host every test runs.
-static TBool IsSelected(const TDesC8& aName) {
+static TInt AskToRun(const TDesC8& aName) {
 	TBuf8<sizeof("RUN ") + KMaxTestName> command(_L8("RUN "));
 	command.Append(aName);
-	return HostLink::Run(reinterpret_cast<const char*>(command.PtrZ())) != KErrNotSupported;
+	return HostLink::Run(reinterpret_cast<const char*>(command.PtrZ()));
 }
 
 // The last test of the plan is the power off, which only the host can report.
@@ -106,8 +105,13 @@ static void RunTests(const TDesC8& aList) {
 		TPtrC8 name = rest.Left(end);
 		rest.Set(rest.Mid(end + 1));
 		++number;
-		if (!IsSelected(name)) {
+		TInt r = AskToRun(name);
+		if (r == KErrNotSupported) {
 			Tap::Print("ok %d - %S # SKIP not selected\n", number, &name);
+			continue;
+		}
+		if (r != KErrNone) {
+			Tap::Print("# no answer from the host: %d\nnot ok %d - %S\n", r, number, &name);
 			continue;
 		}
 		TFileName file;

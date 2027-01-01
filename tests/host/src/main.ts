@@ -155,9 +155,8 @@ async function runTests(port: AsyncSerialPort) {
 	const output = (pending + await readUntilPowerOff(port)).replaceAll("\0", "");
 	if (output)
 		console.log(output);
-	const result = `${output ? "not " : ""}ok ${report.nextNumber} - power off`;
-	console.log(result);
-	report.addLine(result);
+	console.log(`${output ? "not " : ""}ok ${report.nextNumber} - power off`);
+	report.addPowerOff(!output);
 	if (commands.missingTests.length)
 		return `the image has no ${commands.missingTests.join(", ")}`;
 	return report.failure;

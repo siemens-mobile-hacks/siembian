@@ -4,6 +4,8 @@ import type { Emulator } from "./Emulator.ts";
 import { checkUsbExchange } from "./usbExchange.ts";
 
 const PREFIX = "# HOST-CMD: ";
+/** The speed of HostLink on the phone. A PTY accepts any speed, so only a phone notices a wrong one. */
+const LINK_SPEED = 115200;
 const HANDSHAKE_MS = 50;
 const HANDSHAKE_TRIES = 100;
 const TRANSFER_TIMEOUT_MS = 5000;
@@ -134,11 +136,13 @@ export class HostCommands {
 	}
 
 	async #answer(isAccepted: boolean) {
-		if (!await connect(this.#port))
-			return "the test did not open its port";
-		await this.#port.write(isAccepted ? ACCEPTED : REJECTED);
-		await this.#port.drain();
-		return undefined;
+		return withSpeed(this.#port, LINK_SPEED, async () => {
+			if (!await connect(this.#port))
+				return "the test did not open its port";
+			await this.#port.write(isAccepted ? ACCEPTED : REJECTED);
+			await this.#port.drain();
+			return undefined;
+		});
 	}
 }
 
@@ -157,11 +161,20 @@ function checkInterval(measuredMs: number, expectedMs: number) {
 	return `the interval took ${measuredMs.toFixed(0)} ms instead of ${expectedMs} ms`;
 }
 
-/** Sends the payload at the given rate and expects the same data back. */
-async function exchange(port: AsyncSerialPort, baudRate: number, payload: Buffer) {
+/** Runs the action at another speed of the port and returns to the speed of the debug output. */
+async function withSpeed<T>(port: AsyncSerialPort, baudRate: number, action: () => Promise<T>) {
 	const debugBaudRate = port.baudRate;
 	await port.update({ baudRate });
 	try {
+		return await action();
+	} finally {
+		await port.update({ baudRate: debugBaudRate });
+	}
+}
+
+/** Sends the payload at the given rate and expects the same data back. */
+async function exchange(port: AsyncSerialPort, baudRate: number, payload: Buffer) {
+	return withSpeed(port, baudRate, async () => {
 		if (!await connect(port))
 			return "the test did not open its port";
 		await port.write(payload);
@@ -170,9 +183,7 @@ async function exchange(port: AsyncSerialPort, baudRate: number, payload: Buffer
 		await port.write(isAccepted ? ACCEPTED : REJECTED);
 		await port.drain();
 		return isAccepted ? undefined : describeMismatch(payload, received);
-	} finally {
-		await port.update({ baudRate: debugBaudRate });
-	}
+	});
 }
 
 /** The test only listens after it opens the port, so the host asks until it answers. */
